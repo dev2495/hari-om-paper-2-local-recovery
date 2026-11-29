@@ -122,7 +122,11 @@ Roles: Store, Planner, Plant Manager, Owner, Admin (GRN and others only read).
 2. **Amend** (Owner or Admin; amendments are numbered from 1, the first amendment is 1): change a rate, a quantity, the total, the valid-till date or the terms and type the **Reason for the amendment** (reason list **Open PO amend / extra call-off**: OA-RATE-AGREED New rate agreed with the vendor, OA-MARKET Market rate changed, OA-QTY-ADDED Quantity added to the agreement, OA-EXTRA-NEED Extra need beyond the open PO, OA-VALIDITY Validity extended, OA-TERMS Terms or spec corrected, OA-OTHER). The page lists the changes ("Rate: ₹35.00 / kg → ₹35.35 / kg") before **Save amendment**. A new rate counts only for dated POs made after it; dated POs already made keep their rate unless they are revised.
 3. **Short close** (plant head or Owner): pick a reason and press **Short close the open PO**. No new delivery can be booked on it; dated POs already made stay as they are.
 4. **Cancel open PO** (only when nothing has been called off from it): pick a reason; it stays in the register as cancelled.
-5. **Print PDF** prints the open PO in the same layout as a dated PO: every grade, "–" where no quantity was given, and the total kg and amount. Its title is PURCHASE ORDER.
+![Alt: Open PO page with terms and the History list](../screens/open-order-history.jpg)
+*Figure: the lower part of an open PO page: the terms as they print, a Print preview, and the History with each step, who did it (by name) and when.*
+
+5. The **History** reads as sentences (who, when in IST, why, what changed). A dated PO's automatic revision on a moved delivery prints "Automatic revision: delivery moved by <name> on <date>, approved as part of the open PO".
+5a. **Print PDF** prints the open PO in the same layout as a dated PO: every grade, "–" where no quantity was given, and the total kg and amount. Its title is PURCHASE ORDER.
 6. **Schedule delivery** books a dated PO from it (Purchase planner chapter).
 
 ### How to submit a PO for approval
@@ -160,6 +164,13 @@ Roles: Store, Planner, Plant Manager, Owner, Admin.
 
 A draft that was never approved or sent is just edited: the button says **Save draft** and no reason is needed.
 
+### How to edit a dated PO
+A dated PO (a delivery from an open PO) stays on its open PO. On **Edit / vendor change**:
+1. The vendor, GSTIN and address are locked.
+2. Only the open PO's grades can be added, at the open PO's rate. Terms and contact are the open PO's; to change them, amend the open PO.
+3. A new delivery date moves the chip on the Purchase planner and the date on the print.
+4. A rate takes at most 2 decimals and kg at most 3.
+
 ### How to short-close or cancel a PO
 Roles: Plant Manager, Owner (Admin also passes).
 1. **Short-close**: on an approved or partly received PO, pick the **Close reason** from **PO cancel / short close** (PC-SUPPLIER-CANNOT Supplier cannot supply, PC-NOT-NEEDED Balance not needed, PC-RATE Rate changed or not agreed, PC-DELAY Supplier delayed too long, PC-QUALITY Quality problems with the supplier, PC-DUPLICATE Duplicate PO, PC-ENTRY-ERROR PO made by mistake, PC-OTHER) and click **Short-close remaining quantities**. The open balance is closed and its delivery rows are cancelled.
@@ -178,6 +189,9 @@ Roles: Plant Manager, Owner (Admin also passes).
 - **BLOCKS:** only Store, Plant Manager, Owner and Admin can create a PO. Only the Owner or an Admin can approve or reject one ("Only the Owner or an Admin may decide purchase order approval").
 - **BLOCKS:** a rejection needs a **Purchase approval rejected** code; short-close and cancel need a **PO cancel / short close** code. Codes with OTHER need a note of at least 5 characters, and free text alone is refused. The **Change reason** of a PO revision is still typed in words (at least 3 characters).
 - **BLOCKS:** no PO is approved with a zero or blank rate on any line, hand-made or scheduled: "Fill the rate for … first (Edit / vendor change)." (Before 29 Nov only scheduled POs were checked.)
+- **BLOCKS:** the open PO prefix cannot be any spelling of RP-PM or OT. A rate takes at most 2 decimals and kg at most 3.
+- **ALL PLANTS:** with All plants chosen, Open POs lists every plant read-only; pick a plant to open or raise one.
+- **PRINT:** a normal PO prints "Expected: <date>", or "As agreed" when no date was set.
 - **BLOCKS:** an open PO needs a vendor and a total above 0 kg; a rate cannot be below zero; valid till cannot be before the PO date. Only the Owner or an Admin approves, returns or amends an open PO; the plant head or Owner short closes it; it cannot be cancelled once anything is called off.
 - **WARNS:** calling off more than an open PO line or its total warns. The Owner may go up to +10% with a reason; beyond that, or for anyone else, the open PO must be amended first.
 - **AUTOMATIC:** a dated PO's number is the open PO's number plus a serial (OPO/17/03), the rate comes from the open PO, and the open PO's called off / received / balance update live from its dated POs. If the PO is short closed, the kg not received go back to the open PO's balance and can be booked again.

@@ -49,7 +49,7 @@ What you see:
 
 The **trip page** shows **Challans on this trip**, the opening and closing km, **Actual km** and the route km, the expenses, the cost and its history. Open trips have the close form; closed trips show **Edit trip** for the plant head.
 
-The **close form** has: **Opening km** (from the last closing km), **Closing km**, **Actual km** (worked out), **Toll / Fastag**, **Unloading**, **Lunch / dinner**, **Misc**, **Driver incentive** (starts at the driver's usual amount), **Helper pay**, helpers, notes and the button **Close trip**. A transporter trip shows **Freight** and **Transporter's bill no.** instead, and km is optional.
+The **close form** has: **Opening km** (from the last closing km), **Closing km**, **Actual km** (worked out), **Toll / Fastag**, **Unloading**, **Lunch / dinner**, **Misc**, **Driver incentive** (starts at the driver's usual amount), **Helper pay**, helpers, notes and the button **Close trip**. A transporter trip shows **Freight** (per LR when it carried several challans) and **Transporter's bill no.** instead, and km is optional. On a laptop some columns of the trip, vehicle and monthly cost tables sit on a second line; **Download Excel** keeps every column.
 
 ### Challan Transport section
 ![Alt: The Transport section of a delivery challan with a company vehicle picked](../screens/dispatch-challan-transport.jpg)
@@ -114,12 +114,19 @@ Roles: Plant Manager, Transport, Owner, Admin.
 2. For each position type the serial no. (kept exactly as typed), make, fitted-on date and rate. Save.
 3. This works only while the vehicle has no tyre history. After that, tyres change through a spare change on **Maintenance**.
 
+### How to link a challan that has no trip (Trips desk panels)
+Roles: Transport, Dispatch, Plant Manager (Owner and Admin too).
+The Trips page shows three panels only when they have something in them.
+1. **Unlinked challans**: "Sealed and gone, but not on a trip yet. Link each one so its kg and cost count." For each challan pick **Link to a vehicle** (search the vehicle, or **Add vehicle** if it is "Vehicle not in the master"), then join the vehicle's open trip, or close it with its closing km and **Start a new trip**, or press **Retry**. A challan sealed with a typed vehicle number waits here until the vehicle is in the master.
+2. **Expenses to add**: trips that a challan closed ("Start a new trip") with their closing km. Add toll, unloading, food and incentive once; no reason is needed ("Expenses saved.").
+3. **Gate: out with no open trip**: a truck went out at the gate with no open trip. "The truck was not held. If it carried our goods, link its challan or open its trip; the note clears once the vehicle has a trip that day." Transport and the plant head get one notification per vehicle per day.
+
 ### How to close a trip
 Roles: Transport, Dispatch, Plant Manager, Owner, Admin.
 1. Open **Transport › Trips**. Click the **Awaiting km** tile, then **Open it** on the trip.
 2. Check the challans on it. Check **Opening km** and type **Closing km**. **Actual km** is worked out.
 3. Click **Add km or expenses (optional)** if hidden, and fill **Toll / Fastag**, **Unloading**, **Lunch / dinner**, **Misc**, **Driver incentive**, **Helper pay**.
-4. For a transporter's trip type the freight (₹0 or more) and **Transporter's bill no.**; km is optional.
+4. For a transporter's trip type the freight (₹0 or more) and **Transporter's bill no.**; km is optional. If a hired truck carried several challans, the form shows **Freight per LR**: type each challan's LR no. and freight. Transporter payable lists every LR.
 5. If the actual km is more than 1,500 a message asks you to tick the box if that is right. If it is more than 25% over the route you see a warning; the trip is flagged and can still be closed.
 6. Click **Close trip**. The trip shows its cost and ₹/kg.
 
@@ -164,6 +171,10 @@ Roles: Transport, Plant Manager (Owner and Admin too).
 At gate goods-out the watchman types the vehicle number and the screen shows the vehicle's open trip and challans, or an amber "No open trip for this vehicle". It never stops the truck. See the Gate desk chapter.
 
 ## Rules the system enforces
+- **ONE OPEN TRIP PER VEHICLE:** **New trip** says so if the vehicle already has an open trip ("Has open trip TR/26/0412. A vehicle has one open trip at a time."). A trip whose km are below the vehicle's last reading, or overlap another trip's km, is refused with the reason. A gap is allowed (it shows as unlogged km).
+- **BLOCKS:** impossible figures and dates: very large amounts, a date more than 1 day ahead or more than about 2 years back are refused with a plain message.
+- **Maintenance:** an odometer below the vehicle's last reading is saved and flagged **Below last reading**; next service ignores it. A spare change dated before the tyre already fitted at that position is refused. Forklift tyres show **days fitted** (a forklift has no trips).
+- **Reminders:** a document or licence that has expired is reminded **weekly** (daily before it expires).
 - **BLOCKS:** closing km below the opening km ("Closing km (68,100) is less than opening km (68,246). Check the odometer.").
 - **BLOCKS (until ticked):** a trip over 1,500 km needs the confirmation tick.
 - **FLAGS:** a trip more than 25% over its route km (twice the customer's route km, the largest of the customers on the trip) gets the flag **Km over route**. It is never refused.
@@ -184,19 +195,19 @@ At gate goods-out the watchman types the vehicle number and the screen shows the
 | Step | Working | Result |
 |---|---|---|
 | Fuel cost of the month | 707.87 kg x ₹82.16 | ₹58,159 |
-| Fuel rate per km | ₹58,159 / 4,221 km | ₹13.78 per km |
+| Fuel rate per km | ₹58,158.60 / 4,221 km | ₹13.778 per km (the app keeps the exact figure and rounds only at the end) |
 | Mileage | 4,221 km / 707.87 kg | 5.96 km per kg |
 
 **One trip, two customers.** Trip TR/26/0412, vehicle GJ-15AV-7527, driver Anil Kumar, carries SO/26/11/14 for Sharma Tubes Pvt Ltd (1,200 kg) and a second challan for Bharat Paper Mills (800 kg). Opening km 67,971, closing km 68,246, so the actual km is 275 (the route is 2 x 135 = 270, so +2%, no flag). Expenses: ₹200 unloading and ₹200 lunch / dinner (₹400) and ₹150 driver incentive.
 
 | Step | Working | Result |
 |---|---|---|
-| Fuel part | 275 km x ₹13.78 | ₹3,790 |
+| Fuel part | 275 km x ₹13.778 | ₹3,789.06 |
 | Trip expenses and incentive | ₹400 + ₹150 | ₹550 |
-| Trip cost | ₹3,790 + ₹550 | ₹4,340 |
-| Cost per kg | ₹4,340 / 2,000 kg | ₹2.17 per kg |
-| Sharma Tubes Pvt Ltd | 1,200 kg of 2,000 kg | ₹2,604 |
-| Bharat Paper Mills | 800 kg of 2,000 kg | ₹1,736 |
+| Trip cost | ₹3,789.06 + ₹550 | ₹4,339.06 |
+| Cost per kg | ₹4,339.06 / 2,000 kg | ₹2.17 per kg |
+| Sharma Tubes Pvt Ltd | 1,200 kg of 2,000 kg | ₹2,603.44 |
+| Bharat Paper Mills | 800 kg of 2,000 kg | ₹1,735.62 |
 
 **Mileage check.** A vehicle with 120 km of closed trips in a month and 12 L of fuel shows a mileage of 10 km/L.
 
@@ -204,6 +215,8 @@ At gate goods-out the watchman types the vehicle number and the screen shows the
 
 ## Common questions
 **Q: The vehicle I need is not on the challan list.** A: Add it in Masters › Transport (plant head or Transport). For a hired vehicle use the **Transporter** mode and type its number.
+
+**Q: The vehicle is not in the master but the truck must go.** A: On the challan type its number and press **Use number** (and the driver's name with **Use name**). The challan seals. The challan then waits in **Unlinked challans** on Trips until the vehicle is added in Masters › Transport and linked.
 
 **Q: Two challans left on one vehicle. Is that one trip or two?** A: One trip. The second challan joins the open trip. If it is really a separate run, tick **Start a new trip instead** on the challan.
 

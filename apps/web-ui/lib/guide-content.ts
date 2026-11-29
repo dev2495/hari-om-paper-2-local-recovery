@@ -591,6 +591,7 @@ const guides: GuideContent[] = [
       "Lots received before 7 Nov 2026 that are still on hold must be weighed before release.",
       "A saved decision is locked and shows who and when (Accepted · usable · Yash, 28 Nov 18:00). Accept all weighed fills only undecided rows.",
       "Change decision (QC, Plant Manager, Owner) moves a reel to Hold or Reject with a reason from Incoming QC decision change; it is not allowed once the reel is issued.",
+      "Change decision only moves a lot to Hold or Reject; only QC or the Owner can move a rejected lot back to Hold. Release a held lot by typing fresh readings (Re-test box) with Close the earlier hold if it passes ticked; out of band it stays held and can go for a concession.",
     ],
     primaryActions: [
       "Accept all weighed accepts every weighed row with no out-of-band reading.",
@@ -761,6 +762,7 @@ const guides: GuideContent[] = [
       "Chips per challan: Not out of gate, Out · Tally T-1189 ✓, Photos missing. Add Tally no. (Store, Dispatch, plant head) types the number before the truck leaves. Only the plant head, Owner or Admin can Unlink, with a reason; a wrong Tally no. is fixed by unlink and relink.",
       "Transport section: Company vehicle (vehicle, driver, helpers; joins the vehicle's open trip or Start a new trip instead), Transporter (transporter, vehicle no., driver, Lorry receipt no., Freight), 2/4-wheeler, Customer pickup (Customer's vehicle no.).",
       "If the trip link fails the challan is still sealed; press Retry on Transport not linked. Dispatch is never held.",
+      "A vehicle or driver not in the master can be typed (Use number, Use name); Start a new trip instead needs the closing km of the open trip.",
     ],
     primaryActions: [
       "Filter by Customer, Job card or Challan (All, No challan yet, Draft challan, Sealed).",
@@ -801,6 +803,11 @@ const guides: GuideContent[] = [
       "Fuel odometer below the previous fill is flagged, not refused. A spare change needs at least one spare; two tyres cannot share a position.",
       "Driver pay: Total = incentive + helper pay + food + allowance + fixed pay + other (Extra pay groups the last three); advances are taken off in Net payable. Payments are recorded with the top Record payment button or from the driver's month sheet.",
       "Roles: Transport runs the module; Dispatch fills the challan and closes trips; Accounts reads the reports only.",
+      "Challan: a company vehicle not in the master can be typed (Use number), and the driver too (Use name); the challan seals and Transport links the vehicle later. Start a new trip instead asks for the closing km of the open trip.",
+      "Trips desk panels: Unlinked challans (link to a vehicle, join or close and start a new trip, or retry), Expenses to add (trips a challan closed) and Gate: out with no open trip.",
+      "One open trip per vehicle; km below the last reading or overlapping another trip is refused, a gap is allowed. A hired truck with several challans has an LR no. and freight per challan.",
+      "Maintenance: an odometer below the last reading is saved and flagged Below last reading; a spare change dated before the fitted tyre is refused. Impossible figures and dates are refused with a plain message.",
+      "Reminders: an expired document or licence is reminded weekly, before expiry daily.",
     ],
     primaryActions: ["Close trip", "New trip (no challan)", "Record a fuel fill", "Record maintenance", "Record a driver payment", "Download Excel"],
     controlChecks: [
@@ -840,6 +847,7 @@ const guides: GuideContent[] = [
       "OT series, tools and other items need an Owner-approved requisition first.",
       "No PO is approved with a zero or blank rate on any line.",
       "Every PO prints in the client's format; the prefix, terms and letterhead come from System › Plants › Purchase order print. Dated POs are numbered after their open PO (OPO/17/03).",
+      "A dated PO stays on its open PO: vendor, GSTIN and address are locked; only the open PO's grades can be added, at its rate; terms and contact are the open PO's. Rates take at most 2 decimals, kg at most 3.",
     ],
     primaryActions: [
       "Edit / vendor change on an approved PO saves a new revision with a Change reason; it needs approval again, and a sent PO shows Send again.",
@@ -936,6 +944,7 @@ const guides: GuideContent[] = [
       "A dated PO's number continues the open PO's, for example OPO/17/03. Vendors quote it on the invoice.",
       "Received or closed deliveries cannot be moved. A moved delivery makes a new PO revision; a sent PO must be sent again.",
       "Order lines with no approved spec are not counted in the need; the amber note says how many.",
+      "Cheapest open PO lists only open POs with kg left and shows the kg left; with no rate it says rate not agreed yet. An Owner booking at another rate asks Why a rate other than the open PO's.",
     ],
     primaryActions: [
       "New delivery, Schedule, click a day or drag a red shortage to book.",
@@ -1017,6 +1026,8 @@ const guides: GuideContent[] = [
       "Calling off more than the open PO warns; the Owner may go +10% with a reason, beyond that amend first.",
       "The number is given on save from the plant's open PO series (System › Plants › Purchase order print).",
       "Terms start from the plant's template and print numbered on every PO.",
+      "Valid till: booking or moving past it still works with a warning and a flag; the Owner extends it with Amend. Any spelling of RP-PM or OT is refused as a prefix. With All plants the register is read-only; pick a plant to open one.",
+      "History reads as sentences; an automatic revision prints Automatic revision: delivery moved by <name>, approved as part of the open PO.",
     ],
     primaryActions: [
       "New open PO, Edit draft, Approve, Return with reason.",
@@ -1058,6 +1069,7 @@ const guides: GuideContent[] = [
     fieldRules: [
       "Only dated POs made from open POs are counted.",
       "Dated POs made at the gate with Make dated PO from open PO count as Unscheduled.",
+      "Only kg QC accepted count. Columns: Due, On time in full, Late, Short, Not delivered, Still open, Unscheduled. Moved, closed-early, gate-made and not-yet-approved dated POs are in the notes, not the counts.",
     ],
     primaryActions: [
       "Change the months or the vendor.",
@@ -1408,6 +1420,7 @@ const guides: GuideContent[] = [
       "Goods go to an active store location of this plant (Put in location; the RM store by default). Parchment is received as coils.",
       "A challan number this vendor already used shows a warning, not a block.",
       "Open PO actions: Pull next delivery into this PO moves the next dated PO's open kg of a grade into this one (reason needed); Make dated PO from open PO makes an unscheduled dated PO dated today.",
+      "After Pull next delivery the later dated PO reads Moved into <PO> (one truck), not Short closed, and never counts against the vendor.",
     ],
     primaryActions: [
       "Manual GRN · without PO needs a Reason for no PO; the plant head or Accounts (not the maker) approves it in the GRN register after the invoice is attached.",
@@ -1495,6 +1508,7 @@ const guides: GuideContent[] = [
       "Parchment is issued by colour and kg on Material issue, not by coil number here.",
       "A saved slitting card is corrected only by the Plant Manager, Owner or Admin, with a reason.",
       "Issued on: pick the business date and Shift A or B when the issue is typed in late. Default is the running shift. Store can go back 3 days, Plant Manager and Owner further; never a future shift, a closed month or before the lot passed incoming QC.",
+      "Within a day, Shift A comes before Shift B, then rows in the order typed. A back-dated issue typed into a counted month shows under changed after the count on the month-end figures.",
     ],
     primaryActions: [
       "Issue reels and coils.",
@@ -1529,6 +1543,7 @@ const guides: GuideContent[] = [
       "A quantity above the cleared stock is refused; a chosen lot cannot give more than it holds.",
       "Nothing comes back from the floor.",
       "Issued on: pick the business date and Shift A or B when the issue is typed in late. Default is the running shift. Store can go back 3 days, Plant Manager and Owner further; never a future shift, a closed month or before the lot passed incoming QC.",
+      "Within a day, Shift A comes before Shift B, then rows in the order typed. A back-dated issue typed into a counted month shows under changed after the count on the month-end figures.",
     ],
     primaryActions: [
       "Issue a material to the floor.",
@@ -1561,6 +1576,7 @@ const guides: GuideContent[] = [
       "Read-only: an issue cannot be undone or returned here.",
       "Shift day is the day the shift started: 01:30 on 7 Nov is Shift B of 6 Nov.",
       "Back-dated rows show who typed the issue in and when; the CSV has Back-dated and Typed in (IST) columns.",
+      "Within a day, Shift A comes before Shift B, then rows in the order typed. A back-dated issue typed into a counted month shows under changed after the count on the month-end figures.",
     ],
     primaryActions: ["Filter and export issues.", "Open Genealogy to trace one reel."],
     controlChecks: ["Compare issues with the slitting report and the stock book before month-end close."],

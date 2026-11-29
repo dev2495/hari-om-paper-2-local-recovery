@@ -123,7 +123,7 @@ Roles: Planner, Store, Plant Manager, Owner.
 
 ### How to see vendor on-time performance
 1. Open **Purchase reports › Vendor on-time deliveries**. Pick **From month**, **To month** and optionally one vendor.
-2. Per vendor and month the table gives the dated POs due, how many came on time and in full (**On time in full**), late, short, and **Still open**. **Unscheduled** counts the dated POs made at the gate for material that came unbooked. The top shows the **OTIF over the range**. The current month's row reads "<Mon YYYY> so far".
+2. Per vendor and month the table gives the dated POs due, how many came on time and in full (**On time in full**), **Late**, **Short**, **Not delivered** and **Still open**. Only kg that QC accepted count. Dated POs that were moved into another delivery (one truck), closed early, made at the gate, or not yet approved are not in the counts; they appear in the notes under the table. **Unscheduled** counts the dated POs made at the gate for material that came unbooked. The top shows the **OTIF over the range**. The current month's row reads "<Mon YYYY> so far".
 
 ### How to use the RM inward calendar (older proposal flow)
 The tasks below this heading belong to the RM inward calendar at /purchase/scheduler/calendar. Use it for grades that no open PO carries, to propose an arrival and have the Owner approve it into a draft PO.
@@ -182,6 +182,9 @@ Roles: GRN, Store, Plant Manager, Owner, Admin.
 - **BLOCKS:** a delivery can only be booked from an **active** open PO that carries the grade; kg must be entered for every ticked grade; a delivery date is required; the date cannot be in the past.
 - **WARNS / BLOCKS:** booking past an open PO line or its total warns. The Owner may go up to +10% with a reason from **Open PO amend / extra call-off**; beyond +10%, or for anyone else, it is refused until the open PO is amended.
 - **AUTOMATIC:** an Owner's booking is approved at once; a booking by anyone else is a draft in the Owner's PO approvals. A dated PO takes its rate from the open PO; no dated PO is approved with a zero rate.
+- **WARNS (valid till):** booking or moving a delivery past the open PO's valid-till date still works, with a warning and a flag; the Owner extends the date with Amend.
+- **BLOCKS:** a rate takes at most 2 decimals and kg at most 3. An Owner booking at a rate other than the open PO's needs **Why a rate other than the open PO's**; the reason is saved on the PO and in the open PO history.
+- **AUTOMATIC:** the planner's **Cheapest open PO** lists only open POs with kg left, shows the kg left, and says "rate not agreed yet" when there is no rate.
 - **AUTOMATIC:** a moved delivery makes a new PO revision and records the reason; a sent PO must be sent again. Received or closed deliveries cannot be moved.
 - **AUTOMATIC:** called off, received and balance on the open PO update from its dated POs; a short closed dated PO gives its unreceived kg back to the balance.
 - **WARNS:** the planner warns when a PO line's COBB differs from the master band, and counts order lines with no approved spec (their paper is not in the need).
@@ -210,6 +213,12 @@ The Owner clicks **Review** and **Approve all**: "1 arrival approved. 1 PO draft
 | Wed 4 Nov | 120 kg | 450 kg | 13 kg |
 
 ## Common questions
+**Q: The planner says "Cheapest open PO … rate not agreed yet".** A: The open PO carries the grade but has no rate yet. The planner lists only open POs that still have kg left and shows the kg left. Amend the open PO to add the rate.
+
+**Q: I booked a delivery at a different rate.** A: Only the Owner can. The drawer asks **Why a rate other than the open PO's**; the reason is saved on the PO and in the open PO history, and the open PO keeps its own rate.
+
+**Q: The open PO's valid-till date has passed.** A: Booking or moving a delivery past it still works, with a warning and a flag. The Owner extends the date with **Amend**.
+
 **Q: Where did the RM inward calendar go?** A: It is still there: the tab **RM inward calendar** on the planner, or /purchase/scheduler/calendar. It is for proposing arrivals of grades that no open PO carries. Old links with the review view open it directly.
 
 **Q: Schedule says "No open PO carries this grade".** A: Raise an open PO that includes the grade, or make a one-off PO from **Create purchase order**, or propose an arrival on the RM inward calendar.

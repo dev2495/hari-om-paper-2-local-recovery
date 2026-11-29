@@ -137,6 +137,8 @@ Roles: Owner, Admin, Plant Manager, Planner.
 
 **Old links.** /production/reconciliation/actuals, /drift and /history now open Month-end close (the running month's "so far" view or the **Past months** tab).
 
+- **Back-dated issues.** An issue typed in later for a counted month appears under "changed after the count" on the figures and still counts on the day chosen.
+
 ## Sample
 September 2026, Plant A. Paper limits are standard (7 % wastage, 7 % gap, minimum 5 kg).
 

@@ -159,6 +159,8 @@ There is no undo: an issue to the floor is final and the reel counts as used.
 - **BLOCKS:** no issue can be dated inside a month that has been closed.
 - **BLOCKS:** an issue cannot be dated in the future ("… has not started yet. An issue can't be dated in a future shift."), nor before the reel or lot came in or passed incoming QC (the message names the reel and the shift it was ready from).
 - **BLOCKS:** Store cannot go back more than 3 days ("… is 5 days back. Store can date an issue up to 3 days back; …"). The Plant Manager and Owner can. The server checks every date again, so a stale screen cannot get round it.
+- **FLAGS:** a back-dated issue typed into a month that was already counted (after the count was approved) is listed under "changed after the count" on the month-end figures, and still counts on the chosen day.
+- **ORDER:** in Issue history and the ledger lists, within a day Shift A comes before Shift B, then the rows in the order they were typed.
 - **AUTOMATIC:** a back-dated issue is tagged **Back-dated** in Issue history with who typed it and when; for a back-dated batch, first-in-first-out takes only the lots that were already in and cleared on the chosen shift.
 - **BLOCKS:** a slitting card needs coils made above 0 and wastage between 0 and the reel weight; a written card is corrected only by the Plant Manager, Owner or Admin with a reason.
 - **BLOCKS:** material issued to the floor cannot be returned ("Material issued to the floor is consumed in full; nothing comes back. Record the slitting card instead.").

@@ -363,6 +363,12 @@ Accurate as of 8 November 2026.
 
 ## From chapter 21: Purchase planner, RM inward calendar and expected arrivals
 
+**Q: The planner says "Cheapest open PO … rate not agreed yet".** A: The open PO carries the grade but has no rate yet. The planner lists only open POs that still have kg left and shows the kg left. Amend the open PO to add the rate.
+
+**Q: I booked a delivery at a different rate.** A: Only the Owner can. The drawer asks **Why a rate other than the open PO's**; the reason is saved on the PO and in the open PO history, and the open PO keeps its own rate.
+
+**Q: The open PO's valid-till date has passed.** A: Booking or moving a delivery past it still works, with a warning and a flag. The Owner extends the date with **Amend**.
+
 **Q: Where did the RM inward calendar go?** A: It is still there: the tab **RM inward calendar** on the planner, or /purchase/scheduler/calendar. It is for proposing arrivals of grades that no open PO carries. Old links with the review view open it directly.
 
 **Q: Schedule says "No open PO carries this grade".** A: Raise an open PO that includes the grade, or make a one-off PO from **Create purchase order**, or propose an arrival on the RM inward calendar.
@@ -533,6 +539,10 @@ Accurate as of 8 November 2026.
 
 ## From chapter 27: Reports
 
+**Q: Which kg does the vendor on-time report count?** A: Only kg that QC accepted. The table has Due, On time in full, Late, Short, Not delivered, Still open and Unscheduled. Moved (one truck), closed-early, gate-made and not-yet-approved dated POs are in the notes below the table, not in the counts.
+
+**Q: Transporter payable shows several LR numbers for one trip.** A: A hired truck that carried several challans has an LR no. and freight per challan; the report lists every LR. On a laptop some columns sit on a second line; Excel keeps every column.
+
 **Q: The transport cost per customer looks low for a customer who collects the goods.** A: A customer pickup is a trip at ₹0 by design; its kg appear in the report at ₹0.
 
 **Q: Mileage is blank for a vehicle.** A: No fuel was entered for it in that month. Record the fills on Transport › Fuel.
@@ -665,6 +675,8 @@ Accurate as of 8 November 2026.
 ## From chapter 33: Transport and vehicles
 
 **Q: The vehicle I need is not on the challan list.** A: Add it in Masters › Transport (plant head or Transport). For a hired vehicle use the **Transporter** mode and type its number.
+
+**Q: The vehicle is not in the master but the truck must go.** A: On the challan type its number and press **Use number** (and the driver's name with **Use name**). The challan seals. The challan then waits in **Unlinked challans** on Trips until the vehicle is added in Masters › Transport and linked.
 
 **Q: Two challans left on one vehicle. Is that one trip or two?** A: One trip. The second challan joins the open trip. If it is really a separate run, tick **Start a new trip instead** on the challan.
 

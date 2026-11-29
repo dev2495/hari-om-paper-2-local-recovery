@@ -263,6 +263,10 @@ For each vendor and month: dated POs due, **On time in full** (the share receive
 | Sales pulse, closures by reason | SO-QTY-REDUCED: 3 orders, 0 cancelled, 3 short-closed, 4,200 pcs lost | Customers cutting quantity is the biggest cause of lost pcs |
 
 ## Common questions
+**Q: Which kg does the vendor on-time report count?** A: Only kg that QC accepted. The table has Due, On time in full, Late, Short, Not delivered, Still open and Unscheduled. Moved (one truck), closed-early, gate-made and not-yet-approved dated POs are in the notes below the table, not in the counts.
+
+**Q: Transporter payable shows several LR numbers for one trip.** A: A hired truck that carried several challans has an LR no. and freight per challan; the report lists every LR. On a laptop some columns sit on a second line; Excel keeps every column.
+
 **Q: The transport cost per customer looks low for a customer who collects the goods.** A: A customer pickup is a trip at ₹0 by design; its kg appear in the report at ₹0.
 
 **Q: Mileage is blank for a vehicle.** A: No fuel was entered for it in that month. Record the fills on Transport › Fuel.

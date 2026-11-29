@@ -168,7 +168,9 @@ Roles: Dispatch, Owner, Admin (plant head too). Masters for vehicles, drivers an
    - **2/4-wheeler**: pick the company's own bike or car, or type its number and press **Use number**.
    - **Customer pickup**: type **Customer's vehicle no.** Our cost is nothing.
 2. Seal the challan as usual. In the same step the system attaches the challan to a trip: a company vehicle joins its open trip (or opens a new one), a transporter vehicle makes a trip for that challan, and a customer pickup makes a trip that is closed at once at ₹0 so the kg still count in the reports.
-3. If the trip link fails, the challan is still sealed and the Transport section shows **Transport not linked — Retry**. Press **Retry**. Nothing is held back.
+3. If the vehicle or driver is not in the master, type the vehicle number and press **Use number** (and the driver's name with **Use name**): the challan still seals, and Transport links the vehicle later (**Unlinked challans** on the Trips page).
+3a. **Start a new trip instead** asks for the **closing km** of the vehicle's open trip. That trip closes at that km and the new one starts from it. If the open trip is from an earlier day, the closing-km box is offered directly. A closing km below the trip's opening km is refused ("The closing km is less than the trip's opening km … Check the odometer.").
+3b. If the trip link fails, the challan is still sealed and the Transport section shows **Transport not linked — Retry**. Press **Retry**. Nothing is held back.
 4. The trip is then closed by the transport desk with km and expenses (Transport chapter).
 
 ![Alt: Challan Transport section](../screens/dispatch-challan-transport.jpg)

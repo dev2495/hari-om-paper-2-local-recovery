@@ -112,7 +112,7 @@ Roles: GRN, Store, Plant Manager, Owner, Admin.
 Roles: GRN, Store, Plant Manager, Owner, Admin. Shown only when the PO is a dated PO of an open PO.
 1. On **Goods inward**, with the PO picked, find the box **Open PO actions**: "One truck brought the next delivery too? Pull it into this PO, then receive both together."
 2. Click **Pull next delivery into this PO**. Pick **Which grade** (every grade on this PO) and the reason (reason list **Purchase order revision**, for example PV-ONE-TRUCK "One truck brought two deliveries").
-3. The next dated PO of the same open PO gives its open kg of that grade to this PO. Both POs get a revision with your reason; no over-receipt is created. The message says "Next delivery pulled into this PO." Receive the whole truck on one GRN as usual. If the PO was sent, the revision needs approving again before it can be received.
+3. The next dated PO of the same open PO gives its open kg of that grade to this PO. Both POs get a revision with your reason; no over-receipt is created. The later dated PO then reads "Moved into U-II/17/03 (one truck)", not "Short closed", and it never counts against the vendor in the on-time report. The message says "Next delivery pulled into this PO." Receive the whole truck on one GRN as usual. If the PO was sent, the revision needs approving again before it can be received.
 
 ### How to make a dated PO at the gate for material nobody booked
 Roles: GRN, Store, Plant Manager, Owner, Admin (the Owner's is approved at once; anyone else's waits for the Owner before it can be received).

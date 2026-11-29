@@ -364,19 +364,19 @@ Later the plant head sees two identical photos of one challan in **Unlinked**. H
 | Step | Working | Result |
 |---|---|---|
 | Fuel cost of the month | 707.87 kg x ₹82.16 | ₹58,159 |
-| Fuel rate per km | ₹58,159 / 4,221 km | ₹13.78 per km |
+| Fuel rate per km | ₹58,158.60 / 4,221 km | ₹13.778 per km (the app keeps the exact figure and rounds only at the end) |
 | Mileage | 4,221 km / 707.87 kg | 5.96 km per kg |
 
 **One trip, two customers.** Trip TR/26/0412, vehicle GJ-15AV-7527, driver Anil Kumar, carries SO/26/11/14 for Sharma Tubes Pvt Ltd (1,200 kg) and a second challan for Bharat Paper Mills (800 kg). Opening km 67,971, closing km 68,246, so the actual km is 275 (the route is 2 x 135 = 270, so +2%, no flag). Expenses: ₹200 unloading and ₹200 lunch / dinner (₹400) and ₹150 driver incentive.
 
 | Step | Working | Result |
 |---|---|---|
-| Fuel part | 275 km x ₹13.78 | ₹3,790 |
+| Fuel part | 275 km x ₹13.778 | ₹3,789.06 |
 | Trip expenses and incentive | ₹400 + ₹150 | ₹550 |
-| Trip cost | ₹3,790 + ₹550 | ₹4,340 |
-| Cost per kg | ₹4,340 / 2,000 kg | ₹2.17 per kg |
-| Sharma Tubes Pvt Ltd | 1,200 kg of 2,000 kg | ₹2,604 |
-| Bharat Paper Mills | 800 kg of 2,000 kg | ₹1,736 |
+| Trip cost | ₹3,789.06 + ₹550 | ₹4,339.06 |
+| Cost per kg | ₹4,339.06 / 2,000 kg | ₹2.17 per kg |
+| Sharma Tubes Pvt Ltd | 1,200 kg of 2,000 kg | ₹2,603.44 |
+| Bharat Paper Mills | 800 kg of 2,000 kg | ₹1,735.62 |
 
 **Mileage check.** A vehicle with 120 km of closed trips in a month and 12 L of fuel shows a mileage of 10 km/L.
 

@@ -154,10 +154,11 @@ Roles: QC, Inward QC, Owner, Admin (Store and Plant Manager can open the page an
 Roles: QC, Plant Manager, Owner (Admin as Owner). Inward QC and Store cannot.
 
 1. Open the bill. A decided row is read-only and shows the decision with who and when. A small **Change decision** link sits on it.
-2. Click **Change decision**. Under **New decision** pick **Hold** or **Reject** (a reel can only be moved to one of these; the dialog shows what is allowed for that lot).
+2. Click **Change decision**. Under **New decision** pick **Hold** or **Reject** (it only moves a lot to Hold or Reject; a held lot can go to Reject) (a reel can only be moved to one of these; the dialog shows what is allowed for that lot).
 3. Pick **Why the decision changes** from the list (reason code list **QC decision change**, code QC_DECISION_CHANGE). A reason is required; a **Hold** or **Reject** also asks for its own QC reason, as in the first decision.
 4. Save. The row shows the new decision with your name and time, and the reel is no longer issuable if it was moved to Hold or Reject.
-5. Once the reel has been issued to the floor, the link is gone: "… is already issued to the floor; its QC decision can no longer change."
+5. Only QC or the Owner can move a rejected lot back to Hold; the plant head can hold or reject but not undo a rejection. A conceded, returned or issued lot shows why its decision cannot change.
+6. Once the reel has been issued to the floor, the link is gone: "… is already issued to the floor; its QC decision can no longer change."
 
 ### How to fix a weight typo (Re-weigh)
 1. Click the pencil beside the saved weight (**Re-weigh**).
@@ -167,6 +168,13 @@ Roles: QC, Plant Manager, Owner (Admin as Owner). Inward QC and Store cannot.
 ### How to release a lot that was held before go-live
 1. Lots received before 7 Nov 2026 that are still on QC hold need their actual weight before they can be released.
 2. Open the bill under **Held**, type the actual weight of each lot, choose **Accept** and save.
+
+### How to release a held lot by a re-test
+Roles: QC, Inward QC, Owner, Admin.
+
+1. Open the bill. On the held lot, type fresh readings on the bill sheet. The **Re-test** box lists which checks to read again.
+2. Keep **Close the earlier hold if it passes** ticked and save.
+3. In band: the earlier hold is closed and the lot is released. Out of band: it stays held with a reason, and can go for a concession (next task).
 
 ### How to resolve a held lot
 1. Open the lot (**Decide** on the QC desk or Holds & inspections).

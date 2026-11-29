@@ -2753,9 +2753,10 @@ section.sec,.flow li,.chapter blockquote,th{-webkit-print-color-adjust:exact;pri
 <p>Roles: QC, Plant Manager, Owner (Admin as Owner). Inward QC and Store cannot.</p>
 <ol>
 <li>Open the bill. A decided row is read-only and shows the decision with who and when. A small <strong>Change decision</strong> link sits on it.</li>
-<li>Click <strong>Change decision</strong>. Under <strong>New decision</strong> pick <strong>Hold</strong> or <strong>Reject</strong> (a reel can only be moved to one of these; the dialog shows what is allowed for that lot).</li>
+<li>Click <strong>Change decision</strong>. Under <strong>New decision</strong> pick <strong>Hold</strong> or <strong>Reject</strong> (it only moves a lot to Hold or Reject; a held lot can go to Reject) (a reel can only be moved to one of these; the dialog shows what is allowed for that lot).</li>
 <li>Pick <strong>Why the decision changes</strong> from the list (reason code list <strong>QC decision change</strong>, code QC_DECISION_CHANGE). A reason is required; a <strong>Hold</strong> or <strong>Reject</strong> also asks for its own QC reason, as in the first decision.</li>
 <li>Save. The row shows the new decision with your name and time, and the reel is no longer issuable if it was moved to Hold or Reject.</li>
+<li>Only QC or the Owner can move a rejected lot back to Hold; the plant head can hold or reject but not undo a rejection. A conceded, returned or issued lot shows why its decision cannot change.</li>
 <li>Once the reel has been issued to the floor, the link is gone: "… is already issued to the floor; its QC decision can no longer change."</li>
 </ol>
 <h3 id="14-quality-how-to-fix-a-weight-typo-re-weigh">How to fix a weight typo (Re-weigh)</h3>
@@ -2768,6 +2769,13 @@ section.sec,.flow li,.chapter blockquote,th{-webkit-print-color-adjust:exact;pri
 <ol>
 <li>Lots received before 7 Nov 2026 that are still on QC hold need their actual weight before they can be released.</li>
 <li>Open the bill under <strong>Held</strong>, type the actual weight of each lot, choose <strong>Accept</strong> and save.</li>
+</ol>
+<h3 id="14-quality-how-to-release-a-held-lot-by-a-re-test">How to release a held lot by a re-test</h3>
+<p>Roles: QC, Inward QC, Owner, Admin.</p>
+<ol>
+<li>Open the bill. On the held lot, type fresh readings on the bill sheet. The <strong>Re-test</strong> box lists which checks to read again.</li>
+<li>Keep <strong>Close the earlier hold if it passes</strong> ticked and save.</li>
+<li>In band: the earlier hold is closed and the lot is released. Out of band: it stays held with a reason, and can go for a concession (next task).</li>
 </ol>
 <h3 id="14-quality-how-to-resolve-a-held-lot">How to resolve a held lot</h3>
 <ol>
@@ -3051,6 +3059,9 @@ section.sec,.flow li,.chapter blockquote,th{-webkit-print-color-adjust:exact;pri
 <li><strong>Late card entry</strong> = typed more than 6 hours after the card time; shown in time reconciliation only. (Flag only.)</li>
 </ul>
 <p><strong>Old links.</strong> /production/reconciliation/actuals, /drift and /history now open Month-end close (the running month's "so far" view or the <strong>Past months</strong> tab).</p>
+<ul>
+<li><strong>Back-dated issues.</strong> An issue typed in later for a counted month appears under "changed after the count" on the figures and still counts on the day chosen.</li>
+</ul>
 </section><section class="sec sample"><h2 id="15-month-end-close-sample">Sample</h2>
 <p>September 2026, Plant A. Paper limits are standard (7 % wastage, 7 % gap, minimum 5 kg).</p>
 <table>
@@ -3262,8 +3273,14 @@ section.sec,.flow li,.chapter blockquote,th{-webkit-print-color-adjust:exact;pri
    - <strong>2/4-wheeler</strong>: pick the company's own bike or car, or type its number and press <strong>Use number</strong>.
    - <strong>Customer pickup</strong>: type <strong>Customer's vehicle no.</strong> Our cost is nothing.</li>
 <li>Seal the challan as usual. In the same step the system attaches the challan to a trip: a company vehicle joins its open trip (or opens a new one), a transporter vehicle makes a trip for that challan, and a customer pickup makes a trip that is closed at once at ₹0 so the kg still count in the reports.</li>
-<li>If the trip link fails, the challan is still sealed and the Transport section shows <strong>Transport not linked — Retry</strong>. Press <strong>Retry</strong>. Nothing is held back.</li>
-<li>The trip is then closed by the transport desk with km and expenses (Transport chapter).</li>
+<li>
+<p>If the vehicle or driver is not in the master, type the vehicle number and press <strong>Use number</strong> (and the driver's name with <strong>Use name</strong>): the challan still seals, and Transport links the vehicle later (<strong>Unlinked challans</strong> on the Trips page).
+3a. <strong>Start a new trip instead</strong> asks for the <strong>closing km</strong> of the vehicle's open trip. That trip closes at that km and the new one starts from it. If the open trip is from an earlier day, the closing-km box is offered directly. A closing km below the trip's opening km is refused ("The closing km is less than the trip's opening km … Check the odometer.").
+3b. If the trip link fails, the challan is still sealed and the Transport section shows <strong>Transport not linked — Retry</strong>. Press <strong>Retry</strong>. Nothing is held back.</p>
+</li>
+<li>
+<p>The trip is then closed by the transport desk with km and expenses (Transport chapter).</p>
+</li>
 </ol>
 <figure><img loading="lazy" data-zoom alt="Challan Transport section" src="screens/dispatch-challan-transport.jpg"><figcaption>Figure: the challan's Transport section with the four choices and the company vehicle fields, and the line "Starts a new trip · opening km 1,350 km (last reading)".</figcaption></figure>
 <h3 id="16-dispatch-how-to-print-or-reprint-a-challan">How to print or reprint a challan</h3>
@@ -3461,9 +3478,18 @@ section.sec,.flow li,.chapter blockquote,th{-webkit-print-color-adjust:exact;pri
 <li>Open <strong>Open POs</strong> and click the row. The page shows <strong>Open PO facts</strong>, the <strong>Grades</strong> table (rate, own quantity, <strong>Called off · received · balance</strong> per grade), the dated POs called off from it, the terms and the history of every step (who, when in IST, why).</li>
 <li><strong>Amend</strong> (Owner or Admin; amendments are numbered from 1, the first amendment is 1): change a rate, a quantity, the total, the valid-till date or the terms and type the <strong>Reason for the amendment</strong> (reason list <strong>Open PO amend / extra call-off</strong>: OA-RATE-AGREED New rate agreed with the vendor, OA-MARKET Market rate changed, OA-QTY-ADDED Quantity added to the agreement, OA-EXTRA-NEED Extra need beyond the open PO, OA-VALIDITY Validity extended, OA-TERMS Terms or spec corrected, OA-OTHER). The page lists the changes ("Rate: ₹35.00 / kg → ₹35.35 / kg") before <strong>Save amendment</strong>. A new rate counts only for dated POs made after it; dated POs already made keep their rate unless they are revised.</li>
 <li><strong>Short close</strong> (plant head or Owner): pick a reason and press <strong>Short close the open PO</strong>. No new delivery can be booked on it; dated POs already made stay as they are.</li>
-<li><strong>Cancel open PO</strong> (only when nothing has been called off from it): pick a reason; it stays in the register as cancelled.</li>
-<li><strong>Print PDF</strong> prints the open PO in the same layout as a dated PO: every grade, "–" where no quantity was given, and the total kg and amount. Its title is PURCHASE ORDER.</li>
-<li><strong>Schedule delivery</strong> books a dated PO from it (Purchase planner chapter).</li>
+<li>
+<p><strong>Cancel open PO</strong> (only when nothing has been called off from it): pick a reason; it stays in the register as cancelled.
+<img loading="lazy" data-zoom alt="Alt: Open PO page with terms and the History list" src="screens/open-order-history.jpg" style="max-width:100%">
+<em>Figure: the lower part of an open PO page: the terms as they print, a Print preview, and the History with each step, who did it (by name) and when.</em></p>
+</li>
+<li>
+<p>The <strong>History</strong> reads as sentences (who, when in IST, why, what changed). A dated PO's automatic revision on a moved delivery prints "Automatic revision: delivery moved by <name> on <date>, approved as part of the open PO".
+5a. <strong>Print PDF</strong> prints the open PO in the same layout as a dated PO: every grade, "–" where no quantity was given, and the total kg and amount. Its title is PURCHASE ORDER.</p>
+</li>
+<li>
+<p><strong>Schedule delivery</strong> books a dated PO from it (Purchase planner chapter).</p>
+</li>
 </ol>
 <h3 id="20-purchase-orders-how-to-submit-a-po-for-approval">How to submit a PO for approval</h3>
 <p>Roles: Store, Planner, Plant Manager (Owner and Admin also can).</p>
@@ -3504,6 +3530,14 @@ section.sec,.flow li,.chapter blockquote,th{-webkit-print-color-adjust:exact;pri
 <li>Click <strong>Save revision for reapproval</strong>. A new revision number is made with status <strong>Draft</strong>; submit it for approval again. If it had been sent, the PO must be sent again.</li>
 </ol>
 <p>A draft that was never approved or sent is just edited: the button says <strong>Save draft</strong> and no reason is needed.</p>
+<h3 id="20-purchase-orders-how-to-edit-a-dated-po">How to edit a dated PO</h3>
+<p>A dated PO (a delivery from an open PO) stays on its open PO. On <strong>Edit / vendor change</strong>:</p>
+<ol>
+<li>The vendor, GSTIN and address are locked.</li>
+<li>Only the open PO's grades can be added, at the open PO's rate. Terms and contact are the open PO's; to change them, amend the open PO.</li>
+<li>A new delivery date moves the chip on the Purchase planner and the date on the print.</li>
+<li>A rate takes at most 2 decimals and kg at most 3.</li>
+</ol>
 <h3 id="20-purchase-orders-how-to-short-close-or-cancel-a-po">How to short-close or cancel a PO</h3>
 <p>Roles: Plant Manager, Owner (Admin also passes).</p>
 <ol>
@@ -3526,6 +3560,9 @@ section.sec,.flow li,.chapter blockquote,th{-webkit-print-color-adjust:exact;pri
 <li><strong>BLOCKS:</strong> only Store, Plant Manager, Owner and Admin can create a PO. Only the Owner or an Admin can approve or reject one ("Only the Owner or an Admin may decide purchase order approval").</li>
 <li><strong>BLOCKS:</strong> a rejection needs a <strong>Purchase approval rejected</strong> code; short-close and cancel need a <strong>PO cancel / short close</strong> code. Codes with OTHER need a note of at least 5 characters, and free text alone is refused. The <strong>Change reason</strong> of a PO revision is still typed in words (at least 3 characters).</li>
 <li><strong>BLOCKS:</strong> no PO is approved with a zero or blank rate on any line, hand-made or scheduled: "Fill the rate for … first (Edit / vendor change)." (Before 29 Nov only scheduled POs were checked.)</li>
+<li><strong>BLOCKS:</strong> the open PO prefix cannot be any spelling of RP-PM or OT. A rate takes at most 2 decimals and kg at most 3.</li>
+<li><strong>ALL PLANTS:</strong> with All plants chosen, Open POs lists every plant read-only; pick a plant to open or raise one.</li>
+<li><strong>PRINT:</strong> a normal PO prints "Expected: <date>", or "As agreed" when no date was set.</li>
 <li><strong>BLOCKS:</strong> an open PO needs a vendor and a total above 0 kg; a rate cannot be below zero; valid till cannot be before the PO date. Only the Owner or an Admin approves, returns or amends an open PO; the plant head or Owner short closes it; it cannot be cancelled once anything is called off.</li>
 <li><strong>WARNS:</strong> calling off more than an open PO line or its total warns. The Owner may go up to +10% with a reason; beyond that, or for anyone else, the open PO must be amended first.</li>
 <li><strong>AUTOMATIC:</strong> a dated PO's number is the open PO's number plus a serial (OPO/17/03), the rate comes from the open PO, and the open PO's called off / received / balance update live from its dated POs. If the PO is short closed, the kg not received go back to the open PO's balance and can be booked again.</li>
@@ -3688,7 +3725,7 @@ section.sec,.flow li,.chapter blockquote,th{-webkit-print-color-adjust:exact;pri
 <h3 id="21-rm-calendar-and-arrivals-how-to-see-vendor-on-time-performance">How to see vendor on-time performance</h3>
 <ol>
 <li>Open <strong>Purchase reports › Vendor on-time deliveries</strong>. Pick <strong>From month</strong>, <strong>To month</strong> and optionally one vendor.</li>
-<li>Per vendor and month the table gives the dated POs due, how many came on time and in full (<strong>On time in full</strong>), late, short, and <strong>Still open</strong>. <strong>Unscheduled</strong> counts the dated POs made at the gate for material that came unbooked. The top shows the <strong>OTIF over the range</strong>. The current month's row reads "<Mon YYYY> so far".</li>
+<li>Per vendor and month the table gives the dated POs due, how many came on time and in full (<strong>On time in full</strong>), <strong>Late</strong>, <strong>Short</strong>, <strong>Not delivered</strong> and <strong>Still open</strong>. Only kg that QC accepted count. Dated POs that were moved into another delivery (one truck), closed early, made at the gate, or not yet approved are not in the counts; they appear in the notes under the table. <strong>Unscheduled</strong> counts the dated POs made at the gate for material that came unbooked. The top shows the <strong>OTIF over the range</strong>. The current month's row reads "<Mon YYYY> so far".</li>
 </ol>
 <h3 id="21-rm-calendar-and-arrivals-how-to-use-the-rm-inward-calendar-older-proposal-flow">How to use the RM inward calendar (older proposal flow)</h3>
 <p>The tasks below this heading belong to the RM inward calendar at /purchase/scheduler/calendar. Use it for grades that no open PO carries, to propose an arrival and have the Owner approve it into a draft PO.</p>
@@ -3752,6 +3789,9 @@ section.sec,.flow li,.chapter blockquote,th{-webkit-print-color-adjust:exact;pri
 <li><strong>BLOCKS:</strong> a delivery can only be booked from an <strong>active</strong> open PO that carries the grade; kg must be entered for every ticked grade; a delivery date is required; the date cannot be in the past.</li>
 <li><strong>WARNS / BLOCKS:</strong> booking past an open PO line or its total warns. The Owner may go up to +10% with a reason from <strong>Open PO amend / extra call-off</strong>; beyond +10%, or for anyone else, it is refused until the open PO is amended.</li>
 <li><strong>AUTOMATIC:</strong> an Owner's booking is approved at once; a booking by anyone else is a draft in the Owner's PO approvals. A dated PO takes its rate from the open PO; no dated PO is approved with a zero rate.</li>
+<li><strong>WARNS (valid till):</strong> booking or moving a delivery past the open PO's valid-till date still works, with a warning and a flag; the Owner extends the date with Amend.</li>
+<li><strong>BLOCKS:</strong> a rate takes at most 2 decimals and kg at most 3. An Owner booking at a rate other than the open PO's needs <strong>Why a rate other than the open PO's</strong>; the reason is saved on the PO and in the open PO history.</li>
+<li><strong>AUTOMATIC:</strong> the planner's <strong>Cheapest open PO</strong> lists only open POs with kg left, shows the kg left, and says "rate not agreed yet" when there is no rate.</li>
 <li><strong>AUTOMATIC:</strong> a moved delivery makes a new PO revision and records the reason; a sent PO must be sent again. Received or closed deliveries cannot be moved.</li>
 <li><strong>AUTOMATIC:</strong> called off, received and balance on the open PO update from its dated POs; a short closed dated PO gives its unreceived kg back to the balance.</li>
 <li><strong>WARNS:</strong> the planner warns when a PO line's COBB differs from the master band, and counts order lines with no approved spec (their paper is not in the need).</li>
@@ -3796,6 +3836,9 @@ On 31 Oct the Planner opens <strong>Paper</strong> on the calendar. <strong>Kraf
 </tbody>
 </table>
 </section><section class="sec common-questions"><h2 id="21-rm-calendar-and-arrivals-common-questions">Common questions</h2>
+<details class="qa"><summary>The planner says "Cheapest open PO … rate not agreed yet".</summary><div>The open PO carries the grade but has no rate yet. The planner lists only open POs that still have kg left and shows the kg left. Amend the open PO to add the rate.</div></details>
+<details class="qa"><summary>I booked a delivery at a different rate.</summary><div>Only the Owner can. The drawer asks <strong>Why a rate other than the open PO's</strong>; the reason is saved on the PO and in the open PO history, and the open PO keeps its own rate.</div></details>
+<details class="qa"><summary>The open PO's valid-till date has passed.</summary><div>Booking or moving a delivery past it still works, with a warning and a flag. The Owner extends the date with <strong>Amend</strong>.</div></details>
 <details class="qa"><summary>Where did the RM inward calendar go?</summary><div>It is still there: the tab <strong>RM inward calendar</strong> on the planner, or /purchase/scheduler/calendar. It is for proposing arrivals of grades that no open PO carries. Old links with the review view open it directly.</div></details>
 <details class="qa"><summary>Schedule says "No open PO carries this grade".</summary><div>Raise an open PO that includes the grade, or make a one-off PO from <strong>Create purchase order</strong>, or propose an arrival on the RM inward calendar.</div></details>
 <details class="qa"><summary>I booked a delivery but cannot send it to the vendor.</summary><div>You are not the Owner, so it waits in PO approvals. Once approved, send it from the PO page.</div></details>
@@ -4120,7 +4163,7 @@ On 31 Oct the Planner opens <strong>Paper</strong> on the calendar. <strong>Kraf
 <ol>
 <li>On <strong>Goods inward</strong>, with the PO picked, find the box <strong>Open PO actions</strong>: "One truck brought the next delivery too? Pull it into this PO, then receive both together."</li>
 <li>Click <strong>Pull next delivery into this PO</strong>. Pick <strong>Which grade</strong> (every grade on this PO) and the reason (reason list <strong>Purchase order revision</strong>, for example PV-ONE-TRUCK "One truck brought two deliveries").</li>
-<li>The next dated PO of the same open PO gives its open kg of that grade to this PO. Both POs get a revision with your reason; no over-receipt is created. The message says "Next delivery pulled into this PO." Receive the whole truck on one GRN as usual. If the PO was sent, the revision needs approving again before it can be received.</li>
+<li>The next dated PO of the same open PO gives its open kg of that grade to this PO. Both POs get a revision with your reason; no over-receipt is created. The later dated PO then reads "Moved into U-II/17/03 (one truck)", not "Short closed", and it never counts against the vendor in the on-time report. The message says "Next delivery pulled into this PO." Receive the whole truck on one GRN as usual. If the PO was sent, the revision needs approving again before it can be received.</li>
 </ol>
 <h3 id="23-goods-inward-and-grn-how-to-make-a-dated-po-at-the-gate-for-material-nobody-booked">How to make a dated PO at the gate for material nobody booked</h3>
 <p>Roles: GRN, Store, Plant Manager, Owner, Admin (the Owner's is approved at once; anyone else's waits for the Owner before it can be received).</p>
@@ -4437,6 +4480,8 @@ On 31 Oct the Planner opens <strong>Paper</strong> on the calendar. <strong>Kraf
 <li><strong>BLOCKS:</strong> no issue can be dated inside a month that has been closed.</li>
 <li><strong>BLOCKS:</strong> an issue cannot be dated in the future ("… has not started yet. An issue can't be dated in a future shift."), nor before the reel or lot came in or passed incoming QC (the message names the reel and the shift it was ready from).</li>
 <li><strong>BLOCKS:</strong> Store cannot go back more than 3 days ("… is 5 days back. Store can date an issue up to 3 days back; …"). The Plant Manager and Owner can. The server checks every date again, so a stale screen cannot get round it.</li>
+<li><strong>FLAGS:</strong> a back-dated issue typed into a month that was already counted (after the count was approved) is listed under "changed after the count" on the month-end figures, and still counts on the chosen day.</li>
+<li><strong>ORDER:</strong> in Issue history and the ledger lists, within a day Shift A comes before Shift B, then the rows in the order they were typed.</li>
 <li><strong>AUTOMATIC:</strong> a back-dated issue is tagged <strong>Back-dated</strong> in Issue history with who typed it and when; for a back-dated batch, first-in-first-out takes only the lots that were already in and cleared on the chosen shift.</li>
 <li><strong>BLOCKS:</strong> a slitting card needs coils made above 0 and wastage between 0 and the reel weight; a written card is corrected only by the Plant Manager, Owner or Admin with a reason.</li>
 <li><strong>BLOCKS:</strong> material issued to the floor cannot be returned ("Material issued to the floor is consumed in full; nothing comes back. Record the slitting card instead.").</li>
@@ -5226,6 +5271,8 @@ For each vendor and month: dated POs due, <strong>On time in full</strong> (the 
 </tbody>
 </table>
 </section><section class="sec common-questions"><h2 id="27-reports-common-questions">Common questions</h2>
+<details class="qa"><summary>Which kg does the vendor on-time report count?</summary><div>Only kg that QC accepted. The table has Due, On time in full, Late, Short, Not delivered, Still open and Unscheduled. Moved (one truck), closed-early, gate-made and not-yet-approved dated POs are in the notes below the table, not in the counts.</div></details>
+<details class="qa"><summary>Transporter payable shows several LR numbers for one trip.</summary><div>A hired truck that carried several challans has an LR no. and freight per challan; the report lists every LR. On a laptop some columns sit on a second line; Excel keeps every column.</div></details>
 <details class="qa"><summary>The transport cost per customer looks low for a customer who collects the goods.</summary><div>A customer pickup is a trip at ₹0 by design; its kg appear in the report at ₹0.</div></details>
 <details class="qa"><summary>Mileage is blank for a vehicle.</summary><div>No fuel was entered for it in that month. Record the fills on Transport › Fuel.</div></details>
 <details class="qa"><summary>Why does a tile say "Not reported"?</summary><div>Either your role cannot read that source (pack figures need Owner, Admin, Planner or Plant Manager), or the source did not answer. Refresh after a minute; it never shows a false zero.</div></details>
@@ -6346,7 +6393,7 @@ For each vendor and month: dated POs due, <strong>On time in full</strong> (the 
 <li><strong>Table</strong>: trip number (for example TR/26/0412), vehicle, driver or transporter, the customers and kg on it, chips for flags (Awaiting km, Previous day open, Km over route, Opening gap), and an <strong>Open it</strong> link. A trip with no challan says <strong>No challan</strong>.</li>
 </ol>
 <p>The <strong>trip page</strong> shows <strong>Challans on this trip</strong>, the opening and closing km, <strong>Actual km</strong> and the route km, the expenses, the cost and its history. Open trips have the close form; closed trips show <strong>Edit trip</strong> for the plant head.</p>
-<p>The <strong>close form</strong> has: <strong>Opening km</strong> (from the last closing km), <strong>Closing km</strong>, <strong>Actual km</strong> (worked out), <strong>Toll / Fastag</strong>, <strong>Unloading</strong>, <strong>Lunch / dinner</strong>, <strong>Misc</strong>, <strong>Driver incentive</strong> (starts at the driver's usual amount), <strong>Helper pay</strong>, helpers, notes and the button <strong>Close trip</strong>. A transporter trip shows <strong>Freight</strong> and <strong>Transporter's bill no.</strong> instead, and km is optional.</p>
+<p>The <strong>close form</strong> has: <strong>Opening km</strong> (from the last closing km), <strong>Closing km</strong>, <strong>Actual km</strong> (worked out), <strong>Toll / Fastag</strong>, <strong>Unloading</strong>, <strong>Lunch / dinner</strong>, <strong>Misc</strong>, <strong>Driver incentive</strong> (starts at the driver's usual amount), <strong>Helper pay</strong>, helpers, notes and the button <strong>Close trip</strong>. A transporter trip shows <strong>Freight</strong> (per LR when it carried several challans) and <strong>Transporter's bill no.</strong> instead, and km is optional. On a laptop some columns of the trip, vehicle and monthly cost tables sit on a second line; <strong>Download Excel</strong> keeps every column.</p>
 <h3 id="33-transport-and-vehicles-challan-transport-section">Challan Transport section</h3>
 <figure><img loading="lazy" data-zoom alt="The Transport section of a delivery challan with a company vehicle picked" src="screens/dispatch-challan-transport.jpg"><figcaption>Figure: the Transport section of the challan. A heading "How the goods leave" with four choices: Company vehicle, Transporter, 2/4-wheeler, Customer pickup. For Company vehicle: Vehicle (search the vehicle number), Driver, Driver phone, Helpers, and a line "Joins open trip TR/26/0412 · left 09:40 · carries SO/26/11/12 Dodhia (800 kg) · opening km 67,971" with Start a new trip instead.</figcaption></figure>
 <p>See the Dispatch chapter, <strong>How to fill the Transport section of the challan</strong>.</p>
@@ -6390,13 +6437,21 @@ For each vendor and month: dated POs due, <strong>On time in full</strong> (the 
 <li>For each position type the serial no. (kept exactly as typed), make, fitted-on date and rate. Save.</li>
 <li>This works only while the vehicle has no tyre history. After that, tyres change through a spare change on <strong>Maintenance</strong>.</li>
 </ol>
+<h3 id="33-transport-and-vehicles-how-to-link-a-challan-that-has-no-trip-trips-desk-panels">How to link a challan that has no trip (Trips desk panels)</h3>
+<p>Roles: Transport, Dispatch, Plant Manager (Owner and Admin too).
+The Trips page shows three panels only when they have something in them.</p>
+<ol>
+<li><strong>Unlinked challans</strong>: "Sealed and gone, but not on a trip yet. Link each one so its kg and cost count." For each challan pick <strong>Link to a vehicle</strong> (search the vehicle, or <strong>Add vehicle</strong> if it is "Vehicle not in the master"), then join the vehicle's open trip, or close it with its closing km and <strong>Start a new trip</strong>, or press <strong>Retry</strong>. A challan sealed with a typed vehicle number waits here until the vehicle is in the master.</li>
+<li><strong>Expenses to add</strong>: trips that a challan closed ("Start a new trip") with their closing km. Add toll, unloading, food and incentive once; no reason is needed ("Expenses saved.").</li>
+<li><strong>Gate: out with no open trip</strong>: a truck went out at the gate with no open trip. "The truck was not held. If it carried our goods, link its challan or open its trip; the note clears once the vehicle has a trip that day." Transport and the plant head get one notification per vehicle per day.</li>
+</ol>
 <h3 id="33-transport-and-vehicles-how-to-close-a-trip">How to close a trip</h3>
 <p>Roles: Transport, Dispatch, Plant Manager, Owner, Admin.</p>
 <ol>
 <li>Open <strong>Transport › Trips</strong>. Click the <strong>Awaiting km</strong> tile, then <strong>Open it</strong> on the trip.</li>
 <li>Check the challans on it. Check <strong>Opening km</strong> and type <strong>Closing km</strong>. <strong>Actual km</strong> is worked out.</li>
 <li>Click <strong>Add km or expenses (optional)</strong> if hidden, and fill <strong>Toll / Fastag</strong>, <strong>Unloading</strong>, <strong>Lunch / dinner</strong>, <strong>Misc</strong>, <strong>Driver incentive</strong>, <strong>Helper pay</strong>.</li>
-<li>For a transporter's trip type the freight (₹0 or more) and <strong>Transporter's bill no.</strong>; km is optional.</li>
+<li>For a transporter's trip type the freight (₹0 or more) and <strong>Transporter's bill no.</strong>; km is optional. If a hired truck carried several challans, the form shows <strong>Freight per LR</strong>: type each challan's LR no. and freight. Transporter payable lists every LR.</li>
 <li>If the actual km is more than 1,500 a message asks you to tick the box if that is right. If it is more than 25% over the route you see a warning; the trip is flagged and can still be closed.</li>
 <li>Click <strong>Close trip</strong>. The trip shows its cost and ₹/kg.</li>
 </ol>
@@ -6447,6 +6502,10 @@ For each vendor and month: dated POs due, <strong>On time in full</strong> (the 
 <p>At gate goods-out the watchman types the vehicle number and the screen shows the vehicle's open trip and challans, or an amber "No open trip for this vehicle". It never stops the truck. See the Gate desk chapter.</p>
 </section><section class="sec rules-the-system-enforces"><h2 id="33-transport-and-vehicles-rules-the-system-enforces">Rules the system enforces</h2>
 <ul>
+<li><strong>ONE OPEN TRIP PER VEHICLE:</strong> <strong>New trip</strong> says so if the vehicle already has an open trip ("Has open trip TR/26/0412. A vehicle has one open trip at a time."). A trip whose km are below the vehicle's last reading, or overlap another trip's km, is refused with the reason. A gap is allowed (it shows as unlogged km).</li>
+<li><strong>BLOCKS:</strong> impossible figures and dates: very large amounts, a date more than 1 day ahead or more than about 2 years back are refused with a plain message.</li>
+<li><strong>Maintenance:</strong> an odometer below the vehicle's last reading is saved and flagged <strong>Below last reading</strong>; next service ignores it. A spare change dated before the tyre already fitted at that position is refused. Forklift tyres show <strong>days fitted</strong> (a forklift has no trips).</li>
+<li><strong>Reminders:</strong> a document or licence that has expired is reminded <strong>weekly</strong> (daily before it expires).</li>
 <li><strong>BLOCKS:</strong> closing km below the opening km ("Closing km (68,100) is less than opening km (68,246). Check the odometer.").</li>
 <li><strong>BLOCKS (until ticked):</strong> a trip over 1,500 km needs the confirmation tick.</li>
 <li><strong>FLAGS:</strong> a trip more than 25% over its route km (twice the customer's route km, the largest of the customers on the trip) gets the flag <strong>Km over route</strong>. It is never refused.</li>
@@ -6479,8 +6538,8 @@ For each vendor and month: dated POs due, <strong>On time in full</strong> (the 
 </tr>
 <tr>
 <td>Fuel rate per km</td>
-<td>₹58,159 / 4,221 km</td>
-<td>₹13.78 per km</td>
+<td>₹58,158.60 / 4,221 km</td>
+<td>₹13.778 per km (the app keeps the exact figure and rounds only at the end)</td>
 </tr>
 <tr>
 <td>Mileage</td>
@@ -6501,8 +6560,8 @@ For each vendor and month: dated POs due, <strong>On time in full</strong> (the 
 <tbody>
 <tr>
 <td>Fuel part</td>
-<td>275 km x ₹13.78</td>
-<td>₹3,790</td>
+<td>275 km x ₹13.778</td>
+<td>₹3,789.06</td>
 </tr>
 <tr>
 <td>Trip expenses and incentive</td>
@@ -6511,23 +6570,23 @@ For each vendor and month: dated POs due, <strong>On time in full</strong> (the 
 </tr>
 <tr>
 <td>Trip cost</td>
-<td>₹3,790 + ₹550</td>
-<td>₹4,340</td>
+<td>₹3,789.06 + ₹550</td>
+<td>₹4,339.06</td>
 </tr>
 <tr>
 <td>Cost per kg</td>
-<td>₹4,340 / 2,000 kg</td>
+<td>₹4,339.06 / 2,000 kg</td>
 <td>₹2.17 per kg</td>
 </tr>
 <tr>
 <td>Sharma Tubes Pvt Ltd</td>
 <td>1,200 kg of 2,000 kg</td>
-<td>₹2,604</td>
+<td>₹2,603.44</td>
 </tr>
 <tr>
 <td>Bharat Paper Mills</td>
 <td>800 kg of 2,000 kg</td>
-<td>₹1,736</td>
+<td>₹1,735.62</td>
 </tr>
 </tbody>
 </table>
@@ -6535,6 +6594,7 @@ For each vendor and month: dated POs due, <strong>On time in full</strong> (the 
 <p><strong>Spare change.</strong> On 31 Oct the forklift gets 4 new tyres: one <strong>Spare change</strong> entry, four spares (positions FL, FR, RL, RR, serials typed as printed, such as 00B17), total ₹48,000. The tyre register shows each tyre with its serial and, later, its km run.</p>
 </section><section class="sec common-questions"><h2 id="33-transport-and-vehicles-common-questions">Common questions</h2>
 <details class="qa"><summary>The vehicle I need is not on the challan list.</summary><div>Add it in Masters › Transport (plant head or Transport). For a hired vehicle use the <strong>Transporter</strong> mode and type its number.</div></details>
+<details class="qa"><summary>The vehicle is not in the master but the truck must go.</summary><div>On the challan type its number and press <strong>Use number</strong> (and the driver's name with <strong>Use name</strong>). The challan seals. The challan then waits in <strong>Unlinked challans</strong> on Trips until the vehicle is added in Masters › Transport and linked.</div></details>
 <details class="qa"><summary>Two challans left on one vehicle. Is that one trip or two?</summary><div>One trip. The second challan joins the open trip. If it is really a separate run, tick <strong>Start a new trip instead</strong> on the challan.</div></details>
 <details class="qa"><summary>A trip says "Previous day open". What do I do?</summary><div>The vehicle's earlier trip was never closed. Close it with its closing km (the challan can also ask for it). The dispatch was never stopped; the flag is only information.</div></details>
 <details class="qa"><summary>The closing km is refused.</summary><div>It is below the opening km. Check the odometer. If the opening km itself is wrong, the plant head can correct the earlier trip, or the vehicle's opening reading.</div></details>

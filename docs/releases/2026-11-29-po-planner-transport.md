@@ -41,7 +41,7 @@ Branch `feat/2026-11-29-po-transport`, built on the release live since 26 Nov (7
 - **Transport › Trips:** close with km and expenses. Closing km below opening is refused; over 1,500 km needs a tick; over 25% above twice the route km is flagged. Transporter trips record freight and bill no. Manual trips for pickup, return, service. Void only without challans. Only the plant head edits a closed trip, with a reason.
 - **Driver pay** columns: Trips · km, Incentive, Helper pay, Food, Extra pay, Total, Advances, Net payable (Total minus advances); payments from the top button or the driver's month sheet.
 - **Fuel** (with station account balance and payments), **Maintenance** (service, spare change with serials exactly as typed, breakdown with days off-road, expenses such as Fastag), tyre and battery register, bill photos in the Doc Vault, **Driver pay**.
-- **Reports:** eight, with Excel: cost ₹/kg per customer, monthly cost per vehicle, mileage, km run, driver benefit, maintenance history, tyre life, transporter payable. Worked check: 275 km at ₹13.78 plus ₹550 is ₹4,340 over 2,000 kg, ₹2.17/kg (1,200 kg: ₹2,604; 800 kg: ₹1,736). 120 km on 12 L is 10 km/L.
+- **Reports:** eight, with Excel: cost ₹/kg per customer, monthly cost per vehicle, mileage, km run, driver benefit, maintenance history, tyre life, transporter payable. Worked check: 275 km at ₹13.778 plus ₹550 is ₹13.778/km exact, so 275 km = ₹3,789.06 + ₹550 = ₹4,339.06 over 2,000 kg, ₹2.17/kg (1,200 kg: ₹2,603.44; 800 kg: ₹1,735.62); the app rounds only at the end. 120 km on 12 L is 10 km/L.
 - **Gate goods-out** shows the matching trip and never holds the truck.
 - **Reminders** once a day: trip open over 24 h; vehicle documents or driver licence within 15 days; service due.
 - **New roles:** **Transport** (lands on Trips) and **Accounts** (lands on Transport reports, read only).
@@ -71,3 +71,29 @@ Chapters updated: 00, 01, 06, 10, 14, 16, 20, 21 (now Purchase planner, RM inwar
 - Vendor on-time: the current month is labelled "<Mon YYYY> so far".
 - Vehicle form has tyre presets: Tempo / truck (6 + stepney), 4-wheeler / single rear (4 + stepney), forklift, 2-wheeler.
 - People are shown by name everywhere (QC lock, open PO history, back-dated issue, trips, PO and debit note prints).
+
+## Review fixes (after independent review)
+**Purchase**
+- Dated PO edit: vendor, GSTIN and address locked; only the open PO's grades, at its rate; terms and contact are the open PO's. A new delivery date moves the planner chip and the print.
+- Pull next delivery: the later dated PO reads "Moved into <PO> (one truck)", not Short closed, and never counts against the vendor.
+- An Owner booking at a rate other than the open PO's asks "Why a rate other than the open PO's"; the reason is saved on the PO and in the open PO history.
+- Past the valid-till date, booking or moving still works with a warning and a flag; the Owner extends via Amend.
+- Rates take at most 2 decimals, kg at most 3.
+- Planner "Cheapest open PO" lists only open POs with kg left and shows the kg left; no rate says "rate not agreed yet".
+- Vendor on-time: only QC-accepted kg count; new Not delivered column; moved, closed-early, gate-made and not-yet-approved dated POs are in the notes.
+- Open PO history reads as sentences; automatic revisions print "Automatic revision: delivery moved by <name> …, approved as part of the open PO"; normal POs print "Expected: <date>" or "As agreed".
+- All plants: the open PO register is read-only across plants; any spelling of RP-PM/OT is refused as a prefix.
+
+**Issue and QC**
+- Change decision only moves a lot to Hold or Reject; a held lot can go to Reject; only QC or the Owner can undo a rejection. Conceded, returned and issued lots show why they cannot change.
+- A held lot is released by a re-test on the bill sheet (Re-test box; "Close the earlier hold if it passes"). Out of band it stays held and can go for a concession.
+- A back-dated issue typed into a counted month shows under "changed after the count" on the month-end figures and still counts on the chosen day.
+- Issue history and ledger lists: Shift A before Shift B within a day, then typed order.
+
+**Transport**
+- Challan: a vehicle not in the master can be typed (Use number), and the driver (Use name); Transport links it later. "Start a new trip instead" takes the closing km of the open trip.
+- Trips desk panels: Unlinked challans, Expenses to add, Gate: out with no open trip (one notification per vehicle per day).
+- One open trip per vehicle; km below the last reading or overlapping another trip is refused, a gap is allowed. Hired truck with several challans: LR no. and freight per challan; transporter payable lists every LR.
+- Maintenance: odometer below the last reading is saved and flagged "Below last reading"; a spare change before the tyre already fitted is refused; forklift tyres show days fitted. Impossible figures and dates are refused.
+- Expired papers are reminded weekly after expiry (daily before).
+- Closed trips, vehicles and monthly vehicle cost fit a laptop screen; Excel keeps every column.
