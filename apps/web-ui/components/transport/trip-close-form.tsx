@@ -55,6 +55,7 @@ export function TripCloseForm({ trip, defaultIncentive, editReason = false, expe
   const prefix = idPrefix || `trip-${trip.id}`
   const [values, setValues] = useState<Values>(() => startValues(trip, defaultIncentive))
   const [confirmLong, setConfirmLong] = useState(false)
+  const [confirmNoMove, setConfirmNoMove] = useState(false)
   const [reason, setReason] = useState("")
   const [touched, setTouched] = useState(false)
   const [showMore, setShowMore] = useState(Boolean(trip.opening_km != null || trip.toll || trip.unloading))
@@ -78,6 +79,11 @@ export function TripCloseForm({ trip, defaultIncentive, editReason = false, expe
   const check = useMemo(() => checkTripClose({ opening: values.opening_km, closing: values.closing_km, routeKm: trip.route_km, kmRequired: !transporter && !expensesOnly, confirmLong }), [values.opening_km, values.closing_km, trip.route_km, transporter, confirmLong, expensesOnly])
   const expenses = expensesTotal(values)
   const errors: string[] = [...check.errors]
+  // A trip carrying a challan that closes at its opening km needs a tick (review 29 Nov 2026, N-E). An edit of a
+  // closed trip asks only when it changes the km.
+  const kmChanged = !editReason || (toNumber(values.opening_km) ?? null) !== (trip.opening_km ?? null) || (toNumber(values.closing_km) ?? null) !== (trip.closing_km ?? null)
+  const needsNoMoveConfirm = !transporter && !expensesOnly && kmChanged && (trip.challans || []).length > 0 && check.actualKm === 0
+  if (needsNoMoveConfirm && !confirmNoMove) errors.push(`Closing km is the same as the opening km (${km(toNumber(values.opening_km) ?? null)}). Type the km the vehicle shows now, or tick 'The vehicle did not move'.`)
   if (transporter && !lines.length && (values.freight_amount === "" || !(Number(values.freight_amount) >= 0))) errors.push("Type the freight ₹ (0 or more).")
   if (transporter && lines.length && (!freightTyped || lines.some((row) => (freightLines[row.dispatch_id]?.freight ?? "") !== "" && !(Number(freightLines[row.dispatch_id]?.freight) >= 0)))) errors.push("Type the freight ₹ of each LR (0 or more).")
   if (MONEY_FIELDS.some(({ key }) => values[key] !== "" && !(Number(values[key]) >= 0))) errors.push("Amounts are ₹0 or more.")
@@ -102,6 +108,7 @@ export function TripCloseForm({ trip, defaultIncentive, editReason = false, expe
     const body: TripCloseInput & { reason?: string } = {
       opening_km: toNumber(values.opening_km) ?? null, closing_km: toNumber(values.closing_km) ?? null, ...amounts,
       ...(check.needsLongConfirm ? { confirm_long: true } : {}),
+      ...(needsNoMoveConfirm && confirmNoMove ? { confirm_no_move: true } : {}),
     }
     if (editReason) update.mutate({ id: trip.id, body: { ...body, reason: reason.trim() } }, { onSuccess: (saved) => onDone?.(saved) })
     else close.mutate({ id: trip.id, body }, { onSuccess: (saved) => onDone?.(saved) })
@@ -186,6 +193,12 @@ export function TripCloseForm({ trip, defaultIncentive, editReason = false, expe
         <label className="flex min-h-11 items-center gap-3 rounded-lg border border-signal-amber-line bg-signal-amber-soft px-3 py-2 text-[13px] text-signal-amber-ink">
           <input type="checkbox" className="h-5 w-5 accent-[hsl(var(--primary))]" checked={confirmLong} onChange={(event) => setConfirmLong(event.target.checked)} data-testid="trip-confirm-long" />
           <span>Yes, {km(check.actualKm)} is right for this trip.</span>
+        </label>
+      ) : null}
+      {needsNoMoveConfirm ? (
+        <label className="flex min-h-11 items-center gap-3 rounded-lg border border-signal-amber-line bg-signal-amber-soft px-3 py-2 text-[13px] text-signal-amber-ink">
+          <input type="checkbox" className="h-5 w-5 accent-[hsl(var(--primary))]" checked={confirmNoMove} onChange={(event) => setConfirmNoMove(event.target.checked)} data-testid="trip-confirm-no-move" />
+          <span>The vehicle did not move: 0 km on this trip, which carries {(trip.challans || []).length === 1 ? "a challan" : `${(trip.challans || []).length} challans`}.</span>
         </label>
       ) : null}
       {check.warnings.map((warning) => <p key={warning} className="flex items-start gap-2 text-[12.5px] text-signal-amber-ink" data-testid="trip-over-route"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />{warning}</p>)}

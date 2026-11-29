@@ -303,6 +303,9 @@ export function transportGaps(transport: Partial<ChallanTransport>): ChallanGap[
       if (!driver) add("driver", "Pick the driver, or type the driver's name.", "#challan-driver")
       if (transport.trip_action === "NEW" && clean(transport.vehicle_id) && !(Number(transport.previous_closing_km) > 0))
         add("closing_km", "Type the closing km of the open trip to start a new trip, or untick Start a new trip.", "#challan-previous-km")
+      else if (transport.trip_action === "NEW" && clean(transport.vehicle_id) && transport.previous_carries_challan
+        && transport.previous_opening_km != null && Number(transport.previous_closing_km) === Number(transport.previous_opening_km))
+        add("closing_km", `Type the km the vehicle shows now; ${transport.previous_trip_no || "the open trip"} started at ${Number(transport.previous_opening_km).toLocaleString("en-IN")} km.`, "#challan-previous-km")
       break
     case "TRANSPORTER":
       if (!clean(transport.transporter_name)) add("transporter", "Pick or add the transporter.", "#challan-transporter")

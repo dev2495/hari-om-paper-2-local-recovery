@@ -103,6 +103,11 @@ export type ChallanTransport = {
   /** "Start a new trip": the closing km of the vehicle's open trip, typed on the challan. */
   previous_closing_km?: number | null
   previous_confirm_long?: boolean | null
+  /** The open trip's no., opening km and whether it carries a challan, kept beside the typed km so the seal check
+   * can refuse the same km again (a trip carrying a challan may not close at 0 km from a challan). */
+  previous_trip_no?: string | null
+  previous_opening_km?: number | null
+  previous_carries_challan?: boolean | null
 }
 /**
  * Written by the server at seal (the seal itself never fails): LINKED with its trip, FAILED with the reason, or
@@ -220,6 +225,8 @@ export type TripCloseInput = {
   notes?: string
   /** Needed when actual km is over 1,500. */
   confirm_long?: boolean
+  /** Needed when a trip that carries a challan closes at its opening km ("The vehicle did not move"). */
+  confirm_no_move?: boolean
   /** Hired truck: each challan's LR no. and freight; the trip freight is their sum. */
   challans?: Array<{ dispatch_id: string; lr_no?: string | null; freight_amount?: number | null }>
 }

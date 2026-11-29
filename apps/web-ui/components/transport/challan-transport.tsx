@@ -226,11 +226,15 @@ function OpenTripStrip({ vehicle, transport, onChange, canOpenTrips }: { vehicle
   const typedKm = transport.previous_closing_km
   const opening = trip.opening_km ?? null
   const runKm = typedKm != null && opening != null ? Math.round((Number(typedKm) - Number(opening)) * 10) / 10 : null
-  const kmError = runKm != null && runKm < 0 ? `The closing km is less than the trip's opening km (${km(opening)}). Check the odometer.` : ""
+  const carriesChallan = count > 0
+  // A trip that carries a challan may not close at its own opening km from a challan (review 29 Nov 2026, N-E).
+  const kmError = runKm != null && runKm < 0 ? `The closing km is less than the trip's opening km (${km(opening)}). Check the odometer.`
+    : runKm === 0 && carriesChallan ? `Type the km the vehicle shows now; ${trip.trip_no} started at ${km(opening)}.` : ""
   const longTrip = runKm != null && runKm > LONG_TRIP_KM
   const setKm = (value: string) => {
     const number = value === "" ? null : Number(value)
-    onChange({ previous_closing_km: number != null && Number.isFinite(number) ? number : null, trip_action: number != null || startNew ? "NEW" : "JOIN" })
+    onChange({ previous_closing_km: number != null && Number.isFinite(number) ? number : null, trip_action: number != null || startNew ? "NEW" : "JOIN",
+      previous_trip_no: trip.trip_no, previous_opening_km: opening != null ? Number(opening) : null, previous_carries_challan: carriesChallan })
   }
   const closingField = (
     <div className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,220px)_minmax(0,1fr)] sm:items-start">

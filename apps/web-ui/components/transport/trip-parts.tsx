@@ -54,7 +54,7 @@ export function OpenTripCard({ trip, drivers, canClose, onOpen, onClosed }: { tr
           </h3>
           <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-muted-foreground">
             <span>{trip.mode === "TRANSPORTER" ? trip.transporter_name || "Transporter" : trip.driver_name || "No driver"}</span>
-            {trip.driver_phone ? <a href={`tel:${trip.driver_phone}`} className="inline-flex min-h-8 items-center gap-1 underline underline-offset-2"><Phone className="h-3.5 w-3.5" aria-hidden="true" />{trip.driver_phone}</a> : null}
+            {trip.driver_phone ? <a href={`tel:${trip.driver_phone}`} className="inline-flex min-h-11 items-center gap-1 underline underline-offset-2 sm:min-h-8"><Phone className="h-3.5 w-3.5" aria-hidden="true" />{trip.driver_phone}</a> : null}
             {trip.helpers ? <span className="inline-flex items-center gap-1"><Users className="h-3.5 w-3.5" aria-hidden="true" />{trip.helpers} helper{trip.helpers === 1 ? "" : "s"}</span> : null}
             <span>Opening km {km(trip.opening_km)}</span>
             {trip.route_km != null ? <span>Route km {km(trip.route_km)}</span> : null}
