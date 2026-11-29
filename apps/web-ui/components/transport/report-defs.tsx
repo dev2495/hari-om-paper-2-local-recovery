@@ -29,9 +29,13 @@ const num = (value: unknown) => (value === null || value === undefined || value 
 function modeCost(row: CustomerCostRow, mode: "COMPANY" | "TRANSPORTER" | "CUSTOMER_PICKUP"): number | null {
   const flat = mode === "COMPANY" ? row.company : mode === "TRANSPORTER" ? row.transporter : row.pickup
   if (flat != null) return Number(flat)
-  const pick = (key: string) => { const value = (row.by_mode as any)?.[key]; return value == null ? null : typeof value === "number" ? value : num(value.cost) }
-  if (mode === "COMPANY") { const a = pick("COMPANY"); const b = pick("TWO_FOUR_WHEELER"); return a == null && b == null ? null : (a || 0) + (b || 0) }
-  return pick(mode)
+  // The API sends by_mode keyed company / transporter / pickup ({trips, kg, cost, cost_per_kg}); older shapes used the mode codes.
+  const pick = (...keys: string[]) => {
+    for (const key of keys) { const value = (row.by_mode as any)?.[key]; if (value != null) return typeof value === "number" ? value : num(value.cost) }
+    return null
+  }
+  if (mode === "COMPANY") { const a = pick("company", "COMPANY"); const b = pick("TWO_FOUR_WHEELER"); return a == null && b == null ? null : (a || 0) + (b || 0) }
+  return mode === "TRANSPORTER" ? pick("transporter", "TRANSPORTER") : pick("pickup", "CUSTOMER_PICKUP")
 }
 
 /** Screen text of a cell. */

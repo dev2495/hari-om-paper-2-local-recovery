@@ -56,7 +56,8 @@ function save(blob: Blob, name: string) {
 async function downloadExcel(report: ReportDef, rows: any[], totals: Record<string, unknown>, notes: string[], filterLine: string, fileStem: string) {
   const ExcelJS = await import("exceljs")
   const workbook = new ExcelJS.Workbook()
-  const sheet = workbook.addWorksheet(report.short.slice(0, 31))
+  // Excel refuses * ? : \ / [ ] in a sheet name ("₹/kg per customer").
+  const sheet = workbook.addWorksheet(report.short.replace(/[*?:\\/[\]]/g, " ").replace(/\s+/g, " ").trim().slice(0, 31))
   sheet.addRow([report.title]).font = { bold: true, size: 13 }
   sheet.addRow([filterLine])
   sheet.addRow([])
