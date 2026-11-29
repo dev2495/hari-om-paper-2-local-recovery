@@ -40,8 +40,8 @@ function DriverPayPage() {
 
   const columns: Array<TableColumn<DriverPayRow>> = [
     { key: "name", label: "Driver", value: (row) => row.driver_name, render: (row) => <span className="whitespace-nowrap font-semibold">{row.driver_name}</span> },
-    { key: "trips", label: "Trips", align: "right", value: (row) => row.trips, render: (row) => count(row.trips) },
-    { key: "km", label: "Km", align: "right", value: (row) => row.km, render: (row) => km(row.km) },
+    // Trips and km share a column so Total, Advances and Net payable fit a 1366 px screen.
+    { key: "trips", label: "Trips · km", align: "right", value: (row) => row.trips, render: (row) => <span className="whitespace-nowrap">{count(row.trips)} · {km(row.km)}</span> },
     { key: "inc", label: "Incentive", align: "right", value: (row) => row.incentive, render: (row) => money(row.incentive) },
     { key: "helper", label: "Helper pay", align: "right", value: (row) => row.helper_pay, render: (row) => money(row.helper_pay) },
     { key: "food", label: "Food", align: "right", value: (row) => row.food, render: (row) => money(row.food) },
@@ -56,7 +56,7 @@ function DriverPayPage() {
     ) }] : []),
   ]
   const totals: Record<string, string> = {
-    trips: count(sum((row) => row.trips)), km: km(sum((row) => row.km)), inc: money(sum((row) => row.incentive)), helper: money(sum((row) => row.helper_pay)),
+    trips: `${count(sum((row) => row.trips))} · ${km(sum((row) => row.km))}`, inc: money(sum((row) => row.incentive)), helper: money(sum((row) => row.helper_pay)),
     food: money(sum((row) => row.food)), total: money(sum((row) => row.total)), net: money(sum(net)),
     ...Object.fromEntries(KINDS.map((kind) => [kind, money(sum((row) => pay(row, kind)))])),
     ADVANCE: sum((row) => pay(row, "ADVANCE")) ? `− ${money(sum((row) => pay(row, "ADVANCE")))}` : money(0),

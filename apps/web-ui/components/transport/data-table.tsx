@@ -50,7 +50,7 @@ export function DataTable<T>({ rows, columns, rowKey, onRowClick, rowLabel, tota
           <thead className="border-b border-border bg-[hsl(var(--surface-2))] text-[11.5px] font-semibold uppercase tracking-[.04em] text-muted-foreground">
             <tr>
               {columns.map((column) => (
-                <th key={column.key} scope="col" aria-sort={column.plain ? undefined : table.ariaSort(column.key)} className={cn("whitespace-nowrap px-3 py-2", column.align === "right" ? "text-right" : "text-left", column.className)}>
+                <th key={column.key} scope="col" aria-sort={column.plain ? undefined : table.ariaSort(column.key)} className={cn("whitespace-nowrap px-2.5 py-2", column.align === "right" ? "text-right" : "text-left", column.className)}>
                   {column.plain ? <span className="sr-only">{column.label}</span> : table.header(column.key)}
                 </th>
               ))}
@@ -62,7 +62,7 @@ export function DataTable<T>({ rows, columns, rowKey, onRowClick, rowLabel, tota
                 onKeyDown={onRowClick ? (event) => { if (event.key === "Enter" && event.target === event.currentTarget) onRowClick(row) } : undefined}
                 tabIndex={onRowClick ? 0 : undefined} aria-label={onRowClick && rowLabel ? rowLabel(row) : undefined}>
                 {columns.map((column) => (
-                  <td key={column.key} className={cn("px-3 py-2 align-top", column.align === "right" ? "text-right tabular-nums" : "", column.className)}>{column.render(row)}</td>
+                  <td key={column.key} className={cn("px-2.5 py-2 align-top", column.align === "right" ? "text-right tabular-nums" : "", column.className)}>{column.render(row)}</td>
                 ))}
               </tr>
             ))}
@@ -71,7 +71,7 @@ export function DataTable<T>({ rows, columns, rowKey, onRowClick, rowLabel, tota
             <tfoot className="border-t-2 border-border bg-[hsl(var(--surface-2))] font-semibold">
               <tr>
                 {columns.map((column, index) => (
-                  <td key={column.key} className={cn("px-3 py-2", column.align === "right" ? "text-right tabular-nums" : "")}>{totals[column.key] ?? (index === 0 ? "Total" : null)}</td>
+                  <td key={column.key} className={cn("px-2.5 py-2", column.align === "right" ? "text-right tabular-nums" : "")}>{totals[column.key] ?? (index === 0 ? "Total" : null)}</td>
                 ))}
               </tr>
             </tfoot>
