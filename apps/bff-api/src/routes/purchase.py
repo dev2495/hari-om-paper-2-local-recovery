@@ -2,6 +2,8 @@
 
 import os
 from datetime import date
+from urllib.parse import quote
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
@@ -517,9 +519,9 @@ async def create_open_order(request: Request, token: str = Depends(get_token)):
     return response
 
 
-@router.post("/open-orders/{open_order_id}/dated-orders")
-async def create_dated_order(open_order_id: str, request: Request, token: str = Depends(get_token)):
-    response = await proxy_to_service(INVENTORY_SERVICE_URL, f"/inventory/purchase/open-orders/{open_order_id}/dated-orders", request, token)
+@router.post("/open-orders/{open_order_id:uuid}/dated-orders")
+async def create_dated_order(open_order_id: UUID, request: Request, token: str = Depends(get_token)):
+    response = await proxy_to_service(INVENTORY_SERVICE_URL, _open_order_path(open_order_id, "dated-orders"), request, token)
     payload = response_body_json(response) or {}
     order = payload.get("purchase_order") if isinstance(payload, dict) else None
     if isinstance(order, dict) and order.get("status") == "SUBMITTED":
@@ -537,10 +539,62 @@ async def create_dated_order(open_order_id: str, request: Request, token: str = 
     return response
 
 
-@router.api_route("/open-orders", methods=["GET"])
-@router.api_route("/open-orders/{open_order_path:path}", methods=["GET", "POST", "PUT"])
-async def open_orders_proxy(request: Request, open_order_path: str = "", token: str = Depends(get_token)):
-    """Every other open PO call (list, detail, edit, approve, return, amend, short close, cancel, print, PDF,
-    release check, reschedule, pull next, vendor on-time report) goes to inventory as it is."""
-    path = "/inventory/purchase/open-orders" + (f"/{open_order_path}" if open_order_path else "")
-    return await proxy_to_service(INVENTORY_SERVICE_URL, path, request, token)
+# Every other open PO call, one explicit route each (review 29 Nov 2026): ids are typed UUIDs (the ``:uuid`` path
+# convertor, so "..", "%2F" or any other text never matches), actions come from a fixed set, and every segment of
+# the service path is quoted. Nothing the caller types is appended to the inventory path as it is.
+OPEN_ORDER_BASE = "/inventory/purchase/open-orders"
+OPEN_ORDER_POST_ACTIONS = ("approve", "reject", "amend", "short-close", "cancel", "release-check")
+DATED_ORDER_ACTIONS = ("reschedule", "pull-next")
+
+
+def _open_order_path(*segments: object) -> str:
+    return OPEN_ORDER_BASE + "".join("/" + quote(str(segment), safe="") for segment in segments)
+
+
+@router.get("/open-orders")
+async def list_open_orders(request: Request, token: str = Depends(get_token)):
+    return await proxy_to_service(INVENTORY_SERVICE_URL, OPEN_ORDER_BASE, request, token)
+
+
+@router.get("/open-orders/planner")
+async def open_orders_planner_supply(request: Request, token: str = Depends(get_token)):
+    return await proxy_to_service(INVENTORY_SERVICE_URL, _open_order_path("planner"), request, token)
+
+
+@router.get("/open-orders/reports/vendor-on-time")
+async def vendor_on_time_report(request: Request, token: str = Depends(get_token)):
+    return await proxy_to_service(INVENTORY_SERVICE_URL, _open_order_path("reports", "vendor-on-time"), request, token)
+
+
+@router.post("/open-orders/dated/{po_id:uuid}/{action}")
+async def dated_order_action(po_id: UUID, action: str, request: Request, token: str = Depends(get_token)):
+    """Planner drag (reschedule) and the GRN quick action (pull next delivery into this PO)."""
+    if action not in DATED_ORDER_ACTIONS:
+        raise HTTPException(404, "Not found")
+    return await proxy_to_service(INVENTORY_SERVICE_URL, _open_order_path("dated", po_id, action), request, token)
+
+
+@router.get("/open-orders/{open_order_id:uuid}")
+async def get_open_order(open_order_id: UUID, request: Request, token: str = Depends(get_token)):
+    return await proxy_to_service(INVENTORY_SERVICE_URL, _open_order_path(open_order_id), request, token)
+
+
+@router.put("/open-orders/{open_order_id:uuid}")
+async def edit_open_order(open_order_id: UUID, request: Request, token: str = Depends(get_token)):
+    """Edit a draft. Inventory reads the vendor from the vendor master itself, as on create."""
+    return await proxy_to_service(INVENTORY_SERVICE_URL, _open_order_path(open_order_id), request, token)
+
+
+@router.get("/open-orders/{open_order_id:uuid}/{document}")
+async def open_order_document(open_order_id: UUID, document: str, request: Request, token: str = Depends(get_token)):
+    if document not in ("print", "pdf"):
+        raise HTTPException(404, "Not found")
+    return await proxy_to_service(INVENTORY_SERVICE_URL, _open_order_path(open_order_id, document), request, token)
+
+
+@router.post("/open-orders/{open_order_id:uuid}/{action}")
+async def open_order_action(open_order_id: UUID, action: str, request: Request, token: str = Depends(get_token)):
+    """Approve, return, amend, short close, cancel and the release check of one open PO."""
+    if action not in OPEN_ORDER_POST_ACTIONS:
+        raise HTTPException(404, "Not found")
+    return await proxy_to_service(INVENTORY_SERVICE_URL, _open_order_path(open_order_id, action), request, token)
