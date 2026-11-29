@@ -191,13 +191,13 @@ export function ChallanTransportEditor({ snapshot, onChange }: { snapshot: any; 
 /** "Joins open trip TR/26/0412 · left 09:40 · carries … · opening km …" with "Start a new trip instead". */
 function OpenTripStrip({ vehicle, transport, onAction, canOpenTrips }: { vehicle: Vehicle | null; transport: ChallanTransport; onAction: (action: "JOIN" | "NEW") => void; canOpenTrips: boolean }) {
   const query = useVehicleOpenTrip(transport.vehicle_id)
-  if (query.isLoading) return <p className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2.5 text-[13px] text-muted-foreground" role="status"><LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />Checking this vehicle&apos;s open trip…</p>
-  if (query.isError) return <p className="rounded-lg border border-border bg-card px-3 py-2.5 text-[13px] text-muted-foreground" data-testid="challan-trip-unknown">The open trip could not be checked. The challan still seals; the trip is worked out when it is sealed.</p>
+  if (query.isLoading) return <p className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2.5 text-[13px] text-muted-foreground" role="status" data-no-mirror><LoaderCircle className="h-4 w-4 animate-spin" aria-hidden="true" />Checking this vehicle&apos;s open trip…</p>
+  if (query.isError) return <p className="rounded-lg border border-border bg-card px-3 py-2.5 text-[13px] text-muted-foreground" data-testid="challan-trip-unknown" data-no-mirror>The open trip could not be checked. The challan still seals; the trip is worked out when it is sealed.</p>
   const trip = query.data
   const lastKm = vehicle?.last_odometer_km
   if (!trip) {
     return (
-      <p className="rounded-lg border border-border bg-card px-3 py-2.5 text-[13px] text-foreground" data-testid="challan-trip-new">
+      <p className="rounded-lg border border-border bg-card px-3 py-2.5 text-[13px] text-foreground" data-testid="challan-trip-new" data-no-mirror>
         <span className="font-semibold">Starts a new trip</span>{lastKm != null ? <> · opening km <span className="tabular-nums">{km(lastKm)}</span> (last reading)</> : " · no odometer reading yet"}
       </p>
     )
@@ -210,7 +210,7 @@ function OpenTripStrip({ vehicle, transport, onAction, canOpenTrips }: { vehicle
     : trip.challan_count ? `${trip.challan_count} challan${trip.challan_count === 1 ? "" : "s"}` : "no challan yet"
   const startNew = transport.trip_action === "NEW"
   return (
-    <div className={cn("rounded-lg border px-3 py-2.5 text-[13px]", startNew ? "border-border bg-card" : "border-signal-blue-line bg-signal-blue-soft")} data-testid="challan-open-trip">
+    <div className={cn("rounded-lg border px-3 py-2.5 text-[13px]", startNew ? "border-border bg-card" : "border-signal-blue-line bg-signal-blue-soft")} data-testid="challan-open-trip" data-no-mirror>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <p className="min-w-0 text-foreground">
           {startNew ? <><span className="font-semibold">Starts a new trip.</span> Open trip {trip.trip_no} stays open for its closing km.</> : (
