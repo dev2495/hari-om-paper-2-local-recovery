@@ -266,6 +266,12 @@ def receivable_lines(
             "count_variance": ((line.received_unit_count or 0) - line.expected_unit_count)
                 if line.received_unit_count is not None and line.expected_unit_count is not None else None,
             "specification": line.metadata_json or {},
+            # Dated PO (R2): its open PO, for the GRN quick actions ("Pull next delivery into this PO").
+            "open_order_id": str(line.order.open_order_id) if line.order.open_order_id else None,
+            "open_order_no": (line.order.metadata_json or {}).get("open_order_no"),
+            "open_order_line_id": str(line.open_order_line_id) if line.open_order_line_id else None,
+            "delivery_date": line.order.expected_date.isoformat() if line.order.expected_date else None,
+            "po_version": int(line.order.version or 1),
         })
     return {"items": items}
 

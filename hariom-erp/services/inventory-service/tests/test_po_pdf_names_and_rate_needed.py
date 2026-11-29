@@ -42,15 +42,16 @@ def test_a_draft_line_without_a_rate_prints_rate_needed_not_zero():
     text = _pdf(0)
     assert b"Rate needed" in text
     # Every rate still to fill: the Total says so too, never a zero-value PO (checker r1).
-    assert b"INR 0.00" not in text
-    assert b"Materials and rates" in text and b"approved rates" not in text
+    assert b"0.00" not in text
+    # The client's format (R2): PURCHASE ORDER, the numbered terms heading and "computer generated".
+    assert b"PURCHASE ORDER" in text and b"TERMS AND CONDITIONS" in text and b"Approval pending" in text
     assert b"Owner Two E2E" in text and b"owner2.e2e@hariom.com" not in text
 
 
 def test_an_approved_po_prints_the_approver_by_name():
     text = _pdf(42, state="APPROVED", approved_by="owner2.e2e@hariom.com")
     assert b"Approved by Owner Two E2E" in text and b"owner2.e2e@hariom.com" not in text
-    assert b"INR 42.00" in text and b"Rate needed" not in text
+    assert b"42.00" in text and b"Rate needed" not in text
 
 
 def _pdf_lines(rates, schedules=()):
@@ -72,8 +73,8 @@ def _pdf_lines(rates, schedules=()):
 
 def test_a_part_priced_po_totals_the_priced_lines_and_counts_the_rest():
     text = _pdf_lines([42, 0, 0])
-    assert b"INR 420.00" in text and b"plus 2 lines with rate needed" in text
-    assert b"INR 0.00" not in text
+    assert b"420.00 plus 2 lines with rate needed" in text
+    assert b" 0.00" not in text
 
 
 def test_the_delivery_table_names_each_material_not_just_its_code():
@@ -85,12 +86,12 @@ def test_the_delivery_table_names_each_material_not_just_its_code():
 
 
 def test_rate_prints_its_unit_and_the_buyer_block_comes_from_the_plant_master():
-    """Checker 2026-10-30: 'INR 42.00 / pcs' like the web PO, the plant's address and GSTIN under the
-    buyer name, and plain subtitle words instead of 'Saved approved commercial revision'."""
+    """Checker 2026-10-30, client format R2: the rate, the pieces in the qty column, and the plant's address
+    and GSTIN in the letterhead from the plant master."""
     plant = {"name": "Plant A", "legal_name": "Amigo Industries Unit-2", "address": "Plot 12, GIDC Vatva, Ahmedabad", "gstin": "24abcde1234f1z5"}
     text = _pdf(42, state="APPROVED", approved_by="owner2.e2e@hariom.com", buyer=plant)
-    assert b"INR 42.00 / pcs" in text
+    assert b"42.00" in text and b"40 pcs" in text
     assert b"Plot 12, GIDC Vatva, Ahmedabad" in text and b"24ABCDE1234F1Z5" in text
-    assert b"revision 1" in text and b"commercial revision" not in text
+    assert b"AMIGO INDUSTRIES UNIT-2" in text and b"commercial revision" not in text
     # No plant master row: the PDF still prints, with no empty buyer lines.
-    assert b"Bill to" not in _pdf(42)
+    assert b"Plot 12" not in _pdf(42)

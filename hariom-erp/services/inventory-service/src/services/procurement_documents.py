@@ -9,7 +9,7 @@ from io import BytesIO
 from typing import Any, Iterable
 
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_LEFT, TA_RIGHT
+from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
@@ -262,134 +262,158 @@ def buyer_block_lines(plant: dict[str, Any] | None) -> list[str]:
 
 
 def render_purchase_order_pdf(order: Any, revision: Any, delivery_schedules: Iterable[dict[str, Any]] = (),
-                              names: dict[str, str] | None = None, buyer: dict[str, Any] | None = None) -> bytes:
-    """Render one immutable PO revision as an A4, multi-page PDF.
+                              names: dict[str, str] | None = None, buyer: dict[str, Any] | None = None,
+                              settings: dict[str, Any] | None = None) -> bytes:
+    """Render one immutable PO revision (normal or dated) as an A4 PDF in the client's format (R2).
 
-    A line with no rate yet (a scheduled draft, "rate needed") prints "Rate needed", never INR 0.00."""
-    snapshot = dict(revision.snapshot_json or {})
-    metadata = dict(snapshot.get("metadata") or {})
-    reference = f"{order.po_no} | Revision {revision.revision_no}"
-    buffer, document, styles = _document(reference, f"Purchase Order {reference}")
-    plant = dict(buyer or {})
-    company = metadata.get("legal_entity_name") or plant.get("legal_name") or plant.get("name") or "Amigo Industries Unit-2"
-    story: list[Any] = _header(
-        styles,
-        company=company,
-        title="Purchase Order",
-        reference=reference,
-        subtitle=f"{'Approved' if revision.approval_state == 'APPROVED' else str(revision.approval_state or '').title()} · revision {revision.revision_no}",
-        buyer_lines=buyer_block_lines(plant),
-    )
-    po_date = metadata.get("po_date") or getattr(order, "created_at", "")
-    details = Table(supplier_block_rows(snapshot, metadata, order, styles, po_date, revision.revision_no), colWidths=[25 * mm, 78 * mm, 22 * mm, 53 * mm])
-    details.setStyle(TableStyle([
-        ("GRID", (0, 0), (-1, -1), 0.35, LINE), ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("BACKGROUND", (0, 0), (0, -1), PALE), ("BACKGROUND", (2, 0), (2, -1), PALE),
-        ("LEFTPADDING", (0, 0), (-1, -1), 2 * mm), ("RIGHTPADDING", (0, 0), (-1, -1), 2 * mm),
-        ("TOPPADDING", (0, 0), (-1, -1), 2 * mm), ("BOTTOMPADDING", (0, 0), (-1, -1), 2 * mm),
-    ]))
-    approved = revision.approval_state == "APPROVED"
-    story.extend([details, Spacer(1, 4 * mm), Paragraph("Materials and approved rates" if approved else "Materials and rates", styles["section"])])
+    A line with no rate yet (a scheduled draft, "rate needed") prints "Rate needed", never 0.00."""
+    from .po_print import revision_document
 
-    line_rows: list[list[Any]] = [[
-        Paragraph("#", styles["table_head"]), Paragraph("Material", styles["table_head"]),
-        Paragraph("Ordered quantity", styles["table_head_right"]),
-        Paragraph("Rate / unit", styles["table_head_right"]), Paragraph("Amount", styles["table_head_right"]),
-    ]]
-    total_qty_by_uom: dict[str, Decimal] = {}
-    total_amount = Decimal("0")
-    priced_lines = missing_lines = 0
-    snapshot_order = {str(row.get("logical_line_id")): index for index, row in enumerate(snapshot.get("lines") or [])}
-    ordered_lines = sorted(revision.lines or [], key=lambda value: snapshot_order.get(str(value.logical_line_id), 10**9))
-    for index, line in enumerate(ordered_lines, start=1):
-        spec = dict(line.specification_json or {})
-        item_code = getattr(getattr(line, "item", None), "item_code", None)
-        item_name = getattr(getattr(line, "item", None), "name", None)
-        description = spec.get("description") or item_name or str(line.item_id)
-        # Only the ordered quantity is printed (client 2026-10-26): no expected reel count and no
-        # quality specification; incoming QC checks the material standard at inward.
-        material = f"<b>{_text(item_code)}</b> - {_text(description)}"
-        qty = Decimal(line.qty_ordered)
-        rate = Decimal(line.unit_rate)
-        amount = (qty * rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        uom = str(getattr(line, "uom", None) or "KG")
-        total_qty_by_uom[uom] = total_qty_by_uom.get(uom, Decimal("0")) + qty
-        total_amount += amount
-        needed = rate <= 0
-        missing_lines += 1 if needed else 0
-        priced_lines += 0 if needed else 1
-        line_rows.append([
-            Paragraph(str(index), styles["body"]), Paragraph(material, styles["body"]),
-            Paragraph(_qty_unit(qty, uom), styles["small_right"]),
-            Paragraph("<b>Rate needed</b>" if needed else f"{_money(rate)} / {escape(_unit(uom) or 'unit')}", styles["small_right"]),
-            Paragraph("-" if needed else _money(amount), styles["small_right"]),
-        ])
-    line_rows.append([
-        "", Paragraph("<b>Total</b>", styles["body"]), Paragraph("<br/>".join(f"<b>{_qty_unit(qty, unit)}</b>" for unit, qty in total_qty_by_uom.items()), styles["small_right"]),
-        "", Paragraph(_total_amount_text(total_amount, priced_lines, missing_lines), styles["small_right"]),
-    ])
-    lines = Table(line_rows, repeatRows=1, colWidths=[8 * mm, 99 * mm, 25 * mm, 24 * mm, 28 * mm])
-    lines.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), TEAL), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("GRID", (0, 0), (-1, -2), 0.3, LINE), ("LINEABOVE", (0, -1), (-1, -1), 0.8, TEAL),
-        ("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 1.5 * mm),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 1.5 * mm), ("TOPPADDING", (0, 0), (-1, -1), 2 * mm),
+    document = revision_document(order, revision, delivery_schedules, plant=buyer, settings=settings, names=names)
+    return render_po_document_pdf(document, reference=f"{order.po_no} | Revision {revision.revision_no}")
+
+
+def render_open_order_pdf(open_order: Any, names: dict[str, str] | None = None, buyer: dict[str, Any] | None = None,
+                          settings: dict[str, Any] | None = None) -> bytes:
+    from .po_print import open_order_document
+
+    document = open_order_document(open_order, plant=buyer, settings=settings, names=names)
+    return render_po_document_pdf(document, reference=f"{open_order.open_po_no} | Open P.O. revision {open_order.revision_no}")
+
+
+def _po_styles() -> dict[str, ParagraphStyle]:
+    base = getSampleStyleSheet()
+    plain = lambda name, **kw: ParagraphStyle(name, parent=base["BodyText"], fontName=kw.pop("font", "Helvetica"),  # noqa: E731
+                                               textColor=kw.pop("color", INK), **kw)
+    return {
+        "company": plain("PoCompany", font="Helvetica-Bold", fontSize=16, leading=19, alignment=TA_CENTER),
+        "tagline": plain("PoTagline", font="Helvetica-Bold", fontSize=8, leading=10, alignment=TA_CENTER),
+        "address": plain("PoAddress", fontSize=7.6, leading=9.5, alignment=TA_CENTER, color=MUTED),
+        "body": plain("PoBody", fontSize=8.2, leading=10.5),
+        "bold": plain("PoBold", font="Helvetica-Bold", fontSize=8.4, leading=10.5),
+        "title": plain("PoTitle", font="Helvetica-Bold", fontSize=12, leading=15, alignment=TA_RIGHT),
+        "right": plain("PoRight", fontSize=8.2, leading=10.5, alignment=TA_RIGHT),
+        "head": plain("PoHead", font="Helvetica-Bold", fontSize=7.6, leading=9),
+        "head_right": plain("PoHeadRight", font="Helvetica-Bold", fontSize=7.6, leading=9, alignment=TA_RIGHT),
+        "cell": plain("PoCell", fontSize=7.8, leading=9.6),
+        "cell_right": plain("PoCellRight", fontSize=7.8, leading=9.6, alignment=TA_RIGHT),
+        "small": plain("PoSmall", fontSize=7, leading=9, color=MUTED),
+        "small_center": plain("PoSmallCenter", fontSize=7, leading=9, color=MUTED, alignment=TA_CENTER),
+        "section": plain("PoSection", font="Helvetica-Bold", fontSize=8.4, leading=11, spaceBefore=2.5 * mm, spaceAfter=1 * mm),
+    }
+
+
+def render_po_document_pdf(document: dict[str, Any], *, reference: str) -> bytes:
+    """One PO document (``services/po_print``) on A4: letterhead, vendor and P.O. block, the 2-row line
+    table with totals, numbered terms, the special instruction box and the FOR line."""
+    buffer, pdf, _ = _document(reference, f"Purchase Order {document.get('po_no') or ''}")
+    styles = _po_styles()
+    head = document.get("letterhead") or {}
+    story: list[Any] = [Paragraph(_text(head.get("name")).upper(), styles["company"])]
+    if head.get("tagline"):
+        story.append(Paragraph(_text(head.get("tagline")), styles["tagline"]))
+    contact_line = " · ".join(escape(str(part)) for part in (head.get("address"), head.get("email"), head.get("phone")) if str(part or "").strip())
+    if contact_line:
+        story.append(Paragraph(contact_line, styles["address"]))
+    story.append(Spacer(1, 2 * mm))
+
+    vendor = document.get("vendor") or {}
+    left = [Paragraph(f"<b>GST NO.:</b> {_text(head.get('gstin'))}", styles["body"]),
+            Paragraph(f"<b>DATE:</b> {_text(document.get('date_text'))}", styles["body"]),
+            Paragraph(f"<b>VENDOR:</b> {_text(vendor.get('name'))}", styles["bold"])]
+    if vendor.get("legal_name"):
+        left.append(Paragraph(_text(vendor.get("legal_name")), styles["body"]))
+    if vendor.get("address"):
+        left.append(Paragraph(_text(vendor.get("address")), styles["body"]))
+    left.append(Paragraph(f"<b>GSTIN / PAN:</b> {_text(vendor.get('tax'))}", styles["body"]))
+    if vendor.get("contact"):
+        left.append(Paragraph(_text(vendor.get("contact")), styles["small"]))
+    right = [Paragraph(_text(document.get("title") or "PURCHASE ORDER"), styles["title"]),
+             Paragraph(f"<b>P.O. No.:</b> {_text(document.get('po_no'))}", styles["right"])]
+    if document.get("against_open_po"):
+        right.append(Paragraph(f"Against open P.O. <b>{_text(document.get('against_open_po'))}</b>", styles["right"]))
+    if document.get("delivery_text"):
+        right.append(Paragraph(f"<b>Delivery:</b> {_text(document.get('delivery_text'))}", styles["right"]))
+    if document.get("valid_till_text"):
+        right.append(Paragraph(f"<b>Valid till:</b> {_text(document.get('valid_till_text'))}", styles["right"]))
+    if document.get("contact_person"):
+        right.append(Paragraph(f"<b>Contact:</b> {_text(document.get('contact_person'))}", styles["right"]))
+    if document.get("unscheduled"):
+        right.append(Paragraph("Unscheduled delivery", styles["right"]))
+    block = Table([[left, right]], colWidths=[108 * mm, 74 * mm])
+    block.setStyle(TableStyle([
+        ("BOX", (0, 0), (-1, -1), 0.6, INK), ("LINEAFTER", (0, 0), (0, 0), 0.4, LINE),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 2.5 * mm),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 2.5 * mm), ("TOPPADDING", (0, 0), (-1, -1), 2 * mm),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 2 * mm),
     ]))
-    story.append(lines)
+    story.extend([block, Spacer(1, 3 * mm)])
 
-    schedule_rows = list(delivery_schedules)
-    if schedule_rows:
-        # Quantities are in each line's own unit (kg, pcs, litre); dates print Indian style.
-        schedule_data: list[list[Any]] = [[Paragraph(value, styles["table_head"]) for value in
-            ("Delivery date", "Material", "Quantity", "Received", "Cancelled", "Still to come", "Confirmation")]]
-        for row in schedule_rows:
-            unit = row.get("uom")
-            schedule_data.append([
-                Paragraph(_text(_indian_date(row.get("delivery_date"))), styles["body"]),
-                Paragraph(_schedule_material(row), styles["body"]),
-                Paragraph(_qty_unit(row.get("planned_qty"), unit), styles["small_right"]),
-                Paragraph(_qty_unit(row.get("received_qty"), unit), styles["small_right"]),
-                Paragraph(_qty_unit(row.get("cancelled_qty"), unit), styles["small_right"]),
-                Paragraph(_qty_unit(row.get("open_qty"), unit), styles["small_right"]),
-                Paragraph(_text(row.get("confirmation") or row.get("vendor_confirmation")), styles["body"]),
-            ])
-        schedule_table = Table(schedule_data, repeatRows=1,
-            colWidths=[22 * mm, 50 * mm, 22 * mm, 22 * mm, 20 * mm, 22 * mm, 26 * mm])
+    data: list[list[Any]] = [[Paragraph("Sr.", styles["head"]), Paragraph("Item", styles["head"]), Paragraph("Description", styles["head"]),
+                              Paragraph("Rate", styles["head_right"]), Paragraph(_text(document.get("qty_heading") or "Qty (kg)"), styles["head_right"]),
+                              Paragraph("Amount", styles["head_right"])]]
+    commands: list[tuple] = [
+        ("BOX", (0, 0), (-1, -1), 0.6, INK), ("LINEBELOW", (0, 0), (-1, 0), 0.6, INK),
+        ("BACKGROUND", (0, 0), (-1, 0), PALE), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 1.6 * mm), ("RIGHTPADDING", (0, 0), (-1, -1), 1.6 * mm),
+        ("TOPPADDING", (0, 0), (-1, -1), 1.3 * mm), ("BOTTOMPADDING", (0, 0), (-1, -1), 1.3 * mm),
+    ]
+    for column in range(1, 6):
+        commands.append(("LINEBEFORE", (column, 0), (column, -1), 0.3, LINE))
+    for line in document.get("lines") or []:
+        top = len(data)
+        rows = list(line.get("rows") or ["", ""]) + ["", ""]
+        rate_text = f"<b>{_text(line.get('rate_text'))}</b>" if line.get("rate_needed") else _text(line.get("rate_text"))
+        data.append([Paragraph(str(line.get("sr")), styles["cell"]), Paragraph(_text(line.get("item")), styles["cell"]),
+                     Paragraph(_text(rows[0], ""), styles["cell"]), Paragraph(rate_text, styles["cell_right"]),
+                     Paragraph(_text(line.get("qty_text")), styles["cell_right"]), Paragraph(_text(line.get("amount_text")), styles["cell_right"])])
+        data.append(["", "", Paragraph(_text(rows[1], ""), styles["cell"]), "", "", ""])
+        commands.extend([("SPAN", (0, top), (0, top + 1)), ("SPAN", (1, top), (1, top + 1)),
+                         ("SPAN", (3, top), (3, top + 1)), ("SPAN", (4, top), (4, top + 1)), ("SPAN", (5, top), (5, top + 1)),
+                         ("LINEBELOW", (0, top + 1), (-1, top + 1), 0.3, LINE), ("TOPPADDING", (2, top + 1), (2, top + 1), 0)])
+    total_row = len(data)
+    data.append(["", "", Paragraph("<b>Total</b>", styles["cell_right"]), "",
+                 Paragraph(f"<b>{_text(document.get('total_qty_text'))}</b>", styles["cell_right"]),
+                 Paragraph(f"<b>{_text(document.get('total_amount_text'))}</b>", styles["cell_right"])])
+    commands.append(("LINEABOVE", (0, total_row), (-1, total_row), 0.6, INK))
+    table = Table(data, repeatRows=1, colWidths=[9 * mm, 27 * mm, 76 * mm, 18 * mm, 22 * mm, 30 * mm])
+    table.setStyle(TableStyle(commands))
+    story.append(table)
+
+    deliveries = document.get("deliveries") or []
+    if deliveries:
+        schedule: list[list[Any]] = [[Paragraph(value, styles["head"]) for value in
+                                      ("Delivery date", "Material", "Quantity", "Received", "Still to come", "Confirmation")]]
+        for row in deliveries:
+            schedule.append([Paragraph(_text(row.get("date_text")), styles["cell"]), Paragraph(_text(row.get("item")), styles["cell"]),
+                             Paragraph(_text(row.get("qty_text")), styles["cell_right"]), Paragraph(_text(row.get("received_text")), styles["cell_right"]),
+                             Paragraph(_text(row.get("open_text")), styles["cell_right"]), Paragraph(_text(row.get("confirmation")), styles["cell"])])
+        schedule_table = Table(schedule, repeatRows=1, colWidths=[24 * mm, 60 * mm, 24 * mm, 24 * mm, 24 * mm, 26 * mm])
         schedule_table.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), TEAL), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-            ("GRID", (0, 0), (-1, -1), 0.3, LINE), ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ("LEFTPADDING", (0, 0), (-1, -1), 1.5 * mm), ("RIGHTPADDING", (0, 0), (-1, -1), 1.5 * mm),
-            ("TOPPADDING", (0, 0), (-1, -1), 1.8 * mm), ("BOTTOMPADDING", (0, 0), (-1, -1), 1.8 * mm),
+            ("GRID", (0, 0), (-1, -1), 0.3, LINE), ("BACKGROUND", (0, 0), (-1, 0), PALE), ("VALIGN", (0, 0), (-1, -1), "TOP"),
+            ("TOPPADDING", (0, 0), (-1, -1), 1.3 * mm), ("BOTTOMPADDING", (0, 0), (-1, -1), 1.3 * mm),
         ]))
         story.extend([Paragraph("Delivery dates", styles["section"]), schedule_table])
 
-    terms = [
-        ("Freight", metadata.get("freight_terms")), ("Tax", metadata.get("tax_terms")),
-        ("Payment", metadata.get("payment_terms")), ("Delivery", _delivery_terms(metadata.get("delivery_terms"))),
-        ("Test report", metadata.get("test_report_terms")), ("Special instruction", metadata.get("special_instruction")),
-    ]
-    term_rows = [[Paragraph(f"<b>{_text(label)}</b>", styles["small"]), Paragraph(_text(value), styles["body"])] for label, value in terms]
-    terms_table = Table(term_rows, colWidths=[30 * mm, 148 * mm])
-    terms_table.setStyle(TableStyle([
-        ("GRID", (0, 0), (-1, -1), 0.3, LINE), ("BACKGROUND", (0, 0), (0, -1), PALE),
-        ("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 2 * mm),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 2 * mm), ("TOPPADDING", (0, 0), (-1, -1), 1.7 * mm),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 1.7 * mm),
-    ]))
-    approval = (f"Approved by {_text(person_name(revision.approved_by, names))} on {_text(_indian_date(revision.approved_at))}"
-                if revision.approved_by else "Approval pending")
-    signatures = Table([
-        [Paragraph("Prepared / checked by", styles["small"]), Paragraph(f"For {_text(company)}", styles["small_right"])],
-        [Paragraph(_text(person_name(revision.created_by, names)), styles["body"]), Paragraph(approval, styles["small_right"])],
-    ], colWidths=[89 * mm, 89 * mm])
-    signatures.setStyle(TableStyle([
-        ("LINEABOVE", (0, 0), (-1, 0), 0.6, MUTED), ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("TOPPADDING", (0, 0), (-1, -1), 2 * mm), ("BOTTOMPADDING", (0, 0), (-1, -1), 1 * mm),
-    ]))
-    story.extend([Paragraph("Commercial terms", styles["section"]), terms_table, Spacer(1, 11 * mm), KeepTogether([signatures])])
-    document.build(story, onFirstPage=lambda canvas, doc: _page_footer(canvas, doc, reference),
-                   onLaterPages=lambda canvas, doc: _page_footer(canvas, doc, reference))
+    terms = [str(row) for row in document.get("terms") or [] if str(row or "").strip()]
+    story.append(Paragraph("TERMS AND CONDITIONS:", styles["section"]))
+    if terms:
+        story.extend(Paragraph(f"{index}. {escape(term)}", styles["body"]) for index, term in enumerate(terms, start=1))
+    else:
+        story.append(Paragraph("As agreed.", styles["body"]))
+    special = Table([[Paragraph(f"<b>SPECIAL INSTRUCTION:</b> {_text(document.get('special_instruction'), '')}", styles["body"])]], colWidths=[182 * mm])
+    special.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.6, INK), ("TOPPADDING", (0, 0), (-1, -1), 2.2 * mm),
+                                 ("BOTTOMPADDING", (0, 0), (-1, -1), 4 * mm), ("LEFTPADDING", (0, 0), (-1, -1), 2.5 * mm)]))
+    story.extend([Spacer(1, 2.5 * mm), special, Spacer(1, 4 * mm)])
+    sign = Table([
+        [Paragraph(f"Prepared by {_text(document.get('prepared_by'))}", styles["small"]),
+         Paragraph(f"<b>{_text(document.get('footer'))}</b>", styles["right"])],
+        [Paragraph(_text(document.get("approval_text"), ""), styles["small"]), ""],
+    ], colWidths=[100 * mm, 82 * mm])
+    sign.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("TOPPADDING", (0, 0), (-1, -1), 0.8 * mm)]))
+    story.append(KeepTogether([sign, Spacer(1, 3 * mm), Paragraph(_text(document.get("computer_generated")), styles["small_center"])]))
+    pdf.build(story, onFirstPage=lambda canvas, doc: _page_footer(canvas, doc, reference),
+              onLaterPages=lambda canvas, doc: _page_footer(canvas, doc, reference))
     return buffer.getvalue()
 
 

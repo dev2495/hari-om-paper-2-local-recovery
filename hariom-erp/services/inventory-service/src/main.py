@@ -894,6 +894,18 @@ def ensure_gate_goods_out_schema() -> None:
 ensure_gate_goods_out_schema()
 
 
+def ensure_open_po_schema() -> None:
+  """Open POs and dated POs (R2, 29 Nov 2026, alembic 018_open_purchase_orders); see src/schema_open_po.py."""
+  from .schema_open_po import OPEN_PO_SCHEMA_STATEMENTS
+
+  with engine.begin() as connection:
+    for statement in OPEN_PO_SCHEMA_STATEMENTS:
+      connection.execute(text(statement))
+
+
+ensure_open_po_schema()
+
+
 def backfill_fail_accept_concession_eligibility() -> dict[str, int]:
     """Classify pre-existing FAIL+ACCEPT inspections that never got a concession.
 
@@ -1209,6 +1221,7 @@ app.include_router(dispatch.router)
 app.include_router(reservations.router)
 app.include_router(locations.router)
 app.include_router(purchase.router)
+from .routers import purchase_open; app.include_router(purchase_open.router)  # noqa: E402,E702 open POs (R2, 29 Nov 2026)
 app.include_router(requisitions.router)
 from .routers import manual_receipts  # registers routes on the shared procurement router
 app.include_router(procurement.router)

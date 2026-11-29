@@ -475,3 +475,72 @@ async def requisition_decision(requisition_id: str, request: Request, token: str
         payload={"requisition_id": requisition_id, "decision": decision},
     )
     return response
+
+
+# ---------------------------------------------------------------- open POs, dated POs, purchase planner (R2, 29 Nov 2026)
+
+
+@router.get("/planner")
+async def purchase_planner(request: Request, start: date | None = None, end: date | None = None, weeks: int = 8,
+                           token: str = Depends(get_token)):
+    """Open PO balances and dated PO chips beside the RM calendar's MRP need (purchase planner)."""
+    from src.services.purchase_planner import planner_for
+    return await planner_for(token, _plant(request), start=start, end=end, weeks=weeks)
+
+
+@router.api_route("/settings", methods=["GET", "PUT"])
+async def purchase_print_settings(request: Request, token: str = Depends(get_token)):
+    return await proxy_to_service(INVENTORY_SERVICE_URL, "/inventory/purchase/settings", request, token)
+
+
+@router.post("/open-orders")
+async def create_open_order(request: Request, token: str = Depends(get_token)):
+    """The vendor comes from this plant's vendor master: its name and facts (address, GSTIN, contact) are
+    snapshotted on the open PO and copied to every dated PO."""
+    from src.services.rm_calendar import _vendor_facts, checked_vendor, master_vendors
+    body = await _json_object(request)
+    plant = _plant(request)
+    vendor = checked_vendor(await master_vendors(token, plant), body.get("supplier_id"))
+    facts = {key: value for key, value in _vendor_facts(vendor).items() if value}
+    body = {**body, "supplier_name": facts.get("supplier_name") or body.get("supplier_name"),
+            "vendor_snapshot": {key: value for key, value in facts.items() if key != "supplier_name"}}
+    if not str(body.get("contact_person") or "").strip():
+        body["contact_person"] = vendor.get("contact_name") or vendor.get("contact_person") or None
+    response = await proxy_to_service(INVENTORY_SERVICE_URL, "/inventory/purchase/open-orders", request, token, json_body=body)
+    payload = response_body_json(response) or {}
+    if isinstance(payload, dict) and payload.get("approval_state") == "PENDING":
+        await emit_from_response(response, token=token, event_type="OPEN_PO_SUBMITTED",
+            title=f"Open PO {payload.get('open_po_no') or ''} waiting for your approval",
+            message=f"{payload.get('supplier_name') or 'A vendor'}: {payload.get('line_count') or 0} material(s), total {payload.get('total_qty_kg') or 0} kg.",
+            href=f"/purchase/open-orders/{payload.get('id')}", recipient_roles=["Owner"], role_context="Owner",
+            payload={"open_order_id": payload.get("id"), "action": "approve", "priority": "action"}, plant_id=_concrete(plant))
+    return response
+
+
+@router.post("/open-orders/{open_order_id}/dated-orders")
+async def create_dated_order(open_order_id: str, request: Request, token: str = Depends(get_token)):
+    response = await proxy_to_service(INVENTORY_SERVICE_URL, f"/inventory/purchase/open-orders/{open_order_id}/dated-orders", request, token)
+    payload = response_body_json(response) or {}
+    order = payload.get("purchase_order") if isinstance(payload, dict) else None
+    if isinstance(order, dict) and order.get("status") == "SUBMITTED":
+        await emit_from_response(response, token=token, event_type="PURCHASE_ORDER_SUBMITTED",
+            title=f"Dated PO {order.get('po_no') or ''} waiting for your approval",
+            message=f"{order.get('supplier_name') or 'Vendor'} · delivery {order.get('delivery_date') or ''} · booked on open PO {order.get('open_order_no') or ''}.",
+            href=f"/purchase/{order.get('id')}", recipient_roles=["Owner"], role_context="Owner",
+            payload={"purchase_order_id": order.get("id"), "action": "approve", "priority": "action"}, plant_id=_concrete(_plant(request)))
+    elif isinstance(order, dict) and order.get("status") == "APPROVED":
+        await emit_from_response(response, token=token, event_type="PURCHASE_ORDER_APPROVED",
+            title=f"Dated PO {order.get('po_no') or ''} approved: send it to the vendor",
+            message=f"{order.get('supplier_name') or 'Vendor'} · delivery {order.get('delivery_date') or ''}.",
+            href=f"/purchase/{order.get('id')}", recipient_roles=["Store", "Planner", "PlantManager"], role_context="Store",
+            payload={"purchase_order_id": order.get("id"), "action": "review"}, plant_id=_concrete(_plant(request)))
+    return response
+
+
+@router.api_route("/open-orders", methods=["GET"])
+@router.api_route("/open-orders/{open_order_path:path}", methods=["GET", "POST", "PUT"])
+async def open_orders_proxy(request: Request, open_order_path: str = "", token: str = Depends(get_token)):
+    """Every other open PO call (list, detail, edit, approve, return, amend, short close, cancel, print, PDF,
+    release check, reschedule, pull next, vendor on-time report) goes to inventory as it is."""
+    path = "/inventory/purchase/open-orders" + (f"/{open_order_path}" if open_order_path else "")
+    return await proxy_to_service(INVENTORY_SERVICE_URL, path, request, token)

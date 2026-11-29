@@ -33,6 +33,12 @@ class PlantSetting(Base):
     # decides; above auto the debit note is drafted automatically.
     weight_short_notify_kg = Column(Numeric(14, 3), nullable=False, default=20, server_default="20")
     weight_short_auto_kg = Column(Numeric(14, 3), nullable=False, default=50, server_default="50")
+    # Purchase print settings (R2, 29 Nov 2026): open PO number prefix, the terms new open POs start with and
+    # the letterhead lines the plant master has no field for (tagline, email, phone). NULL = the defaults.
+    open_po_prefix = Column(String(30), nullable=True)
+    po_terms = Column(JSON, nullable=True)
+    po_letterhead = Column(JSON, nullable=True)
+    purchase_settings_version = Column(Integer, nullable=False, default=0, server_default="0")
     version = Column(Integer, nullable=False, default=1, server_default="1")
     updated_by = Column(String(200), nullable=True)
     updated_at = Column(DateTime, nullable=True)
