@@ -105,6 +105,18 @@ Roles: GRN, Store, Plant Manager, Owner, Admin.
 11. Click **Post goods inward**. The message gives the inward number: "Inward P/26/021 saved (challan BPM/2231). 12 lots recorded. Incoming QC decides when the lots can be issued." Each reel gets the next AIT serial of the year (for example AIT 06281, AIT 06282…).
 12. Print the labels (next task), then click **Start next receipt**.
 
+### How to pull the next delivery into this PO (one truck, two deliveries)
+Roles: GRN, Store, Plant Manager, Owner, Admin. Shown only when the PO is a dated PO of an open PO.
+1. On **Goods inward**, with the PO picked, find the box **Open PO actions**: "One truck brought the next delivery too? Pull it into this PO, then receive both together."
+2. Click **Pull next delivery into this PO**. Pick **Which grade** (every grade on this PO) and the reason (reason list **Purchase order revision**, for example PV-ONE-TRUCK "One truck brought two deliveries").
+3. The next dated PO of the same open PO gives its open kg of that grade to this PO. Both POs get a revision with your reason; no over-receipt is created. The message says "Next delivery pulled into this PO." Receive the whole truck on one GRN as usual. If the PO was sent, the revision needs approving again before it can be received.
+
+### How to make a dated PO at the gate for material nobody booked
+Roles: GRN, Store, Plant Manager, Owner, Admin (the Owner's is approved at once; anyone else's waits for the Owner before it can be received).
+1. In **Open PO actions** click **Make dated PO from open PO** (also shown when you receive without a booked delivery).
+2. In the drawer pick the open PO, tick the grades and type the kg and the rate. The delivery is dated today.
+3. Save. The PO is counted as **unscheduled** in the Vendor on-time report. Receive against it once it is approved.
+
 ### How to make the GRN of a bill photographed at the gate
 Roles: GRN, Store, Plant Manager, Owner, Admin.
 1. You get "Material at the gate · GE-2611-020" in the Inbox with **Make GRN**, or open **Goods inward** and look at **At the gate**.
@@ -165,6 +177,7 @@ Roles: QC and Inward QC enter readings; Store and the Plant Manager can view.
 ## Rules the system enforces
 - **BLOCKS:** a supplier challan number is required. Invoice number and date are required unless **invoice pending** is ticked, and an invoice number must not be typed while it is ticked.
 - **BLOCKS:** an invoice rate is required for every material unless the invoice is pending (then it may be left empty or typed from the challan). An invoice number already used with a different date is refused.
+- **Pull next delivery** needs the next dated PO of the same open PO to have open kg of that grade, and a reason; it never creates an over-receipt. **Make dated PO from open PO** is dated today and always flagged unscheduled. (Both are limited by the open PO's rules: only the Owner can go past it, up to +10%.)
 - **BLOCKS:** only an approved PO with an open balance can be received ("Only an approved purchase order can receive material"). Each PO line may appear only once per receipt.
 - **BLOCKS:** each filled reel row needs its own vendor reel number, net kg and width. A vendor reel number used twice in a receipt, or already received before, is refused ("Vendor reel BPM-7781 is already inwarded as AIT 06212").
 - **BLOCKS:** receiving more than the PO line has open needs a **Receiving more than the PO** code ("Line 1 (KRAFT230): 2100 kg is more than the 2000 kg still open on the PO. Enter a reason to receive more than the PO."). Codes with OTHER need a note of at least 5 characters; free text alone is refused.
@@ -190,6 +203,10 @@ Total 2,012 kg of Kraft 230 GSM; PO open 2,000 kg, so the strip shows "more than
 
 ## Common questions
 **Q: The vendor sent only the challan. Can I still receive?** A: Yes. Tick **Challan received · invoice pending**, type the challan rate if you have it, and attach the invoice later in the GRN register. The reels are not held for the invoice.
+
+**Q: One truck has the next delivery's paper too. Do I make two GRNs?** A: No. Use **Pull next delivery into this PO**, then receive everything on one GRN.
+
+**Q: The vendor sent paper nobody booked.** A: Use **Make dated PO from open PO**. It is dated today and counted as unscheduled in the vendor report. If you are not the Owner it waits for his approval before you can receive.
 
 **Q: Why doesn't my PO appear in Approved purchase order?** A: Only approved POs of that vendor with an open quantity are listed. It may still be waiting approval, fully received or closed.
 
@@ -221,7 +238,7 @@ Total 2,012 kg of Kraft 230 GSM; PO open 2,000 kg, so the strip shows "more than
 
 ## Related chapters
 - Purchase orders, PO approvals and requisitions
-- RM inward calendar and expected arrivals
+- Purchase planner, RM inward calendar and expected arrivals
 - Invoice differences, debit notes and purchase reports
 - Incoming QC
 - Gate desk and visitors

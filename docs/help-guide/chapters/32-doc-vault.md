@@ -7,7 +7,7 @@
 ## At a glance
 - **Every paper becomes a document with a DV number** (for example DV-2611-0019) and one or more pages. Several photos of one bill are pages of one document.
 - **Documents are never deleted.** A wrong upload is **voided** by the Owner or Admin with a reason. The file and its history stay.
-- **Documents are linked to the records they belong to:** a GRN and each of its reels and lots, a gate entry, a visit, a dispatch challan, a debit note. A document can have several links.
+- **Documents are linked to the records they belong to:** a GRN and each of its reels and lots, a gate entry, a visit, a dispatch challan, a debit note, and (since 29 Nov 2026) a **vehicle** (RC, insurance, PUC copies) or a **maintenance** entry (the bill photo). A document can have several links.
 - **Photos taken on a phone are shrunk before they are sent** and wait on the phone when the network is weak. They upload by themselves.
 - **An issued debit note's PDF is saved in the vault automatically** and linked to the note.
 
@@ -85,6 +85,7 @@ Roles: Owner, Admin.
 - **BLOCKS:** visitor photos are seen only by the watchman, the plant head, the Owner and the Admin.
 - **BLOCKS:** only the Owner and Admin can void a document or remove a link; void needs a **Document void** reason. Nothing is ever deleted.
 - **BLOCKS:** All plants is view-only. Pick one plant at the top to add, link, add pages or void.
+- **AUTOMATIC:** a vehicle's papers (RC, insurance, PUC) are kept against the vehicle (Masters › Transport › the vehicle, **Scans of the papers**), and a bill photo of a maintenance entry is kept against that entry (Transport › Maintenance). They can be opened from there and are voided like any other document.
 - **AUTOMATIC:** numbers are **DV-YYMM-NNNN**, one series per plant and month.
 - **AUTOMATIC:** the same file (same bytes) sent again in a plant is not saved twice; the document already saved is linked to the new record.
 - **AUTOMATIC:** photos are shrunk on the phone before sending. Photos taken offline wait on that phone (in the browser) and are sent when the network is back; the strip says what is still waiting.

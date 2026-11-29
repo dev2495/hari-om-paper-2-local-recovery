@@ -2,7 +2,7 @@
 
 > **What it is:** the base lists every other screen picks from: papers, mandrels, tube sizes, parchments, adhesives, packaging, inward QC bands, tools, customers, vendors, contacts, employees, shifts, holidays and reason lists.
 > **Who uses it:** Owner and Admin (all masters). The Plant Manager can also work on Reason codes. Sales, Plant Manager and Planner can read Order close reasons.
-> **Where:** Sidebar > Foundation > Masters (/masters/papers, with sub-links for each master). A tab strip at the top groups them as **Materials**, **Parties**, **Shop floor** and **Quality**.
+> **Where:** Sidebar > Foundation > Masters (/masters/papers, with sub-links for each master). A tab strip at the top groups them as **Materials**, **Parties**, **Shop floor** and **Quality**. Fleet masters (vehicles, drivers, transporters, fuel stations) are at Masters › **Transport** (/masters/transport) and are covered in the Transport and vehicles chapter.
 
 ## At a glance
 - **Masters feed the dropdowns.** Specs pick papers, mandrels, tube sizes, adhesives, parchments, packaging and tools. Orders pick customers. POs and GRNs pick vendors. Floor screens pick shifts, employees and reasons.
@@ -162,7 +162,8 @@ Owner or Admin.
 1. Open **Customers** and click **+ New customer** (or **Edit** on a row).
 2. Fill **Customer name** and **Code** (the only required fields). Add **GSTIN**; the PAN and billing state fill in from it.
 3. Fill the billing address. For the dispatch address, tick **Same as the billing address** or type the ship-to address with its own state, PIN and dispatch contact.
-4. Fill payment terms, credit limit and the main contact. Save. The row shows **Ready** when the challan has what it needs.
+4. Under the dispatch block type **Route km (one way)**: the distance from the plant to this customer, more than 0 and at most 3,000. It is optional. A trip's odometer km is compared with twice this number, and a trip more than 25% over is flagged. Fill it for the main customers first.
+5. Fill payment terms, credit limit and the main contact. Save. The row shows **Ready** when the challan has what it needs.
 
 ### How to add or edit a vendor
 Owner or Admin.
@@ -242,6 +243,10 @@ Owner or Admin.
 **Order close reason.** The Owner adds "Customer moved the plant" and the code becomes SO-CUSTOMER-MOVED-THE-PLANT. Later the Owner renames it "Customer shifted the plant"; the code stays the same, so orders already closed with it still show it.
 
 ## Common questions
+**Q: What is Route km on the customer?** A: The one-way distance plant to customer, in km. Transport uses 2 x it as the planned km of a trip (the largest of the customers on the trip) and flags trips that run more than 25% longer. It never blocks anything.
+
+**Q: Where are vehicles and drivers?** A: Masters › **Transport** (a tab at the end of the Masters strip). The plant head, the Transport role and the Owner or Admin add them. See the Transport and vehicles chapter.
+
 **Q: I deleted a customer by mistake. Is it gone?** A: No. Delete only deactivates it. Set Status to Inactive, find it and click **Activate**.
 
 **Q: Why can't I change an order close reason's code?** A: Closed orders keep that code. Rename it instead, or deactivate it and add a new one.

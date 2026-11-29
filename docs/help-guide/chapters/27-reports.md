@@ -9,6 +9,7 @@
 - **Every report works on the plant chosen at the top bar.** Owner and Admin can pick a plant or all plants.
 - **Each report has its own period control.** Some have buttons (7 days, 30 days, Month, Quarter, or 4 weeks, 13 weeks, 6 months), some have From / To dates, and some are fixed (for example Operations command is always the last 7 days).
 - **Exports:** Owner daily pack (PDF and printable page), Planning performance and Plan vs actual (Excel), Slitting report and Employee performance (CSV), Throughput and Dispatch & SLA (Print).
+- **New on 29 Nov 2026:** **Vendor on-time deliveries** (Purchase reports) and eight **Transport reports** (Transport › Reports, each with Excel). They are listed in the report catalog under "Dispatch & transport" and the purchase reports.
 - **New on 1 Nov 2026:** **Employee performance** (per operator, from the operator chosen on every floor log) and, on Sales pulse, **Cancelled / short-closed by reason**. Reasons in every report show the label of the reason code that was picked.
 - **When a source cannot be read, a tile shows "Not reported" or "—", never a false zero.**
 
@@ -160,6 +161,24 @@ Only the **first** check of each batch or lot counts toward "right first time"; 
 ### Dispatch & SLA (/reports/dispatch)
 No useful screenshot (the page was still loading on 31 Oct). The page is titled "Dispatch readiness" and has the same 7d / 30d / 90d, From / To and **Print** controls as Throughput. **Who:** Dispatch, Sales, Owner, Admin. Tiles: **Dispatch qty** (pcs dispatched in the window), **Ready job count** (finished and cleared cards at the gate), **Closed orders** and **Sealed dispatches**. A daily trend, a **Gate readiness** donut (Sealed vs Awaiting seal) and a **Ready at the gate** detail table follow.
 
+### Vendor on-time deliveries (/purchase/reports/vendor-on-time)
+**Question:** did each vendor deliver the dated POs on time and in full? **Who:** Planner, Store, Plant Manager, Owner, Admin. **Filters:** **From month**, **To month**, one vendor or **All vendors**. The From month cannot be after the To month.
+For each vendor and month: dated POs due, **On time in full** (the share received on or before the delivery date and in full), late, short, **Still open**. **Unscheduled** counts dated POs made at the gate for material nobody booked, apart from the others. The top shows **OTIF over the range**. Dated POs come from open POs booked on the Purchase planner.
+
+### Transport reports (/transport/reports)
+**Question:** what does our own and hired transport cost, per customer, per vehicle and per km? **Who:** Plant Manager, Transport, Accounts (read only), Owner, Admin. **Filters:** period (This month by default or From / To), **All vehicles** or one vehicle, and for the customer report **Cost basis**: **Running cost** (default) or **Full cost (with maintenance at ₹/km)**. **Download Excel** is on each report. A **Read with these notes** box lists plain caveats such as a vehicle with no fuel entries in the period. Reports are read-only. Details and formulas are in the Transport and vehicles chapter. The eight reports:
+
+| Report | Question and formula |
+|---|---|
+| **Transport cost ₹/kg per customer** | Each trip's cost is shared over its challans by kg. Company trip: actual km × the vehicle's fuel ₹/km of the month + trip expenses (+ maintenance ₹/km in full cost). Transporter trip: the freight. Customer pickup: ₹0. Result per customer: trips, kg, ₹, ₹/kg. |
+| **Monthly cost per vehicle** | Fuel + maintenance + spares + other costs + trip expenses + incentives = total, against km, ₹/km, kg carried, ₹/kg. |
+| **Vehicle mileage** | Month km (odometer) ÷ fuel filled that month, km/L or km/kg. Blank when no fuel was entered. 120 km on 12 L is 10 km/L. |
+| **Km run per vehicle** | Sum of actual trip km; **Unlogged km** (gap between one closing km and the next opening km) shown apart; trips over route. |
+| **Driver benefit** | Incentives, helper pay and food per vehicle, split by driver. |
+| **Vehicle maintenance history** | Services, spare changes and other costs with their parts. |
+| **Tyre life** | Km run per tyre and position since fitting, and ₹ per 1,000 km. |
+| **Transporter payable** | Freight per transporter per month with trip, LR and bill numbers. |
+
 ### Tooling ledger (/reports/tooling)
 ![Tooling ledger with definitions, available assets, grinding cycles and output](../screens/report-tooling.jpg)
 *Figure: The Tooling Ledger. Tiles: Active definitions 16 (visible in spec dropdowns), Available assets 1 (ready for issue), Grinding cycles 0 (blade assets outside), Actual output 0 (recorded against QR assets). A Category Status Matrix (Blade 8, Holder 2, Notch 4, V + Flat 2, all ACTIVE) and a Top Usage panel are shown.*
@@ -241,6 +260,10 @@ No useful screenshot (the page was still loading on 31 Oct). The page is titled 
 | Sales pulse, closures by reason | SO-QTY-REDUCED: 3 orders, 0 cancelled, 3 short-closed, 4,200 pcs lost | Customers cutting quantity is the biggest cause of lost pcs |
 
 ## Common questions
+**Q: The transport cost per customer looks low for a customer who collects the goods.** A: A customer pickup is a trip at ₹0 by design; its kg appear in the report at ₹0.
+
+**Q: Mileage is blank for a vehicle.** A: No fuel was entered for it in that month. Record the fills on Transport › Fuel.
+
 **Q: Why does a tile say "Not reported"?** A: Either your role cannot read that source (pack figures need Owner, Admin, Planner or Plant Manager), or the source did not answer. Refresh after a minute; it never shows a false zero.
 
 **Q: Why is machine utilization above 100%?** A: The load assigned to the machines is larger than the capacity set for them, often because capacity is entered in a different or smaller unit. Check the machine's capacity in System > Machines.

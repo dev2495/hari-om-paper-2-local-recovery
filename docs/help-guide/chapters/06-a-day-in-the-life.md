@@ -56,7 +56,7 @@ Morning: **Planner** › **Planning overview** (Yesterday → +5 days). Read **N
 3. **Oven planning** and **Process planning** (they open once the earlier stage has a slot).
 4. **Print** shop-floor sheets for each stage.
 5. **Job cards**: check "not planned yet" and "slot passed" plan statuses.
-6. **RM inward calendar**: read rose shortage cells; **Suggest arrivals** or add arrivals for the Owner to approve.
+6. **Purchase planner**: read the **Need · next 30 days** panel; for a short grade press **Schedule** (or drag its red chip onto a day) to book a delivery from an open PO; the Owner approves it. For a grade no open PO carries, use the **RM inward calendar**: read rose shortage cells, **Suggest arrivals** or add arrivals for the Owner to approve.
 7. Reports › **Plan vs actual** and **Planning performance**.
 
 Avoid: treating a missed slot as an error on the floor (the run is the truth); planning Oven before Winding has a slot (it is locked); using **Split into a new card** when you only meant **Split plan**.
@@ -126,13 +126,22 @@ Avoid: issuing to a machine or job card (issue is to the floor by shift); taking
 ### Dispatch
 Morning: **Dispatch** desk (start page). Check **Ready to dispatch**.
 1. Pick a job card with **Boxes ready for a challan** (Process may still be running; no manual hold).
-2. **Make challan from boxes**: scan each box label (or tick boxes, or **Select all ready**), then vehicle, transporter, LR. Net weight comes from the spec and can be edited.
+2. **Make challan from boxes**: scan each box label (or tick boxes, or **Select all ready**), then fill the **Transport** section: **Company vehicle** (vehicle and driver; it joins the vehicle's open trip), **Transporter** (transporter, vehicle, driver, LR), **2/4-wheeler** or **Customer pickup**. Net weight comes from the spec and can be edited.
 3. Seal once; print the challan. It lists every box code, the box count, pcs per box and total pcs. Type the Tally bill number with **Add Tally no.** if you have it.
 4. After Process closes, ship the part box with the last boxes, or keep leftover boxes with **Retain surplus FG** and a reason code.
 5. **Orders** › **Partly dispatched** to see balances still to send.
 6. Check that sealed challans show **Out · Tally … ✓**; a challan still **Not out of gate** in the evening is in the daily notice.
 
 Avoid: opening a box to ship part of it (boxes ship whole); shipping a card with an active hold; sealing twice for a retry (the system does not post stock twice, but check the list first).
+
+### Transport
+Morning: **Transport › Trips**. Roles: Transport, Plant Manager, Dispatch (Owner and Admin too).
+1. Look at **Awaiting km**: trips whose vehicle is back (or should be) and that still need a closing km. Trips open more than 24 hours get a notice.
+2. Open the trip, type **Closing km** and the expenses (**Toll / Fastag**, **Unloading**, **Lunch / dinner**, **Misc**, **Driver incentive**, **Helper pay**) and press **Close trip**. For a transporter's trip type the freight and the transporter's bill no.
+3. Enter every fuel fill on **Fuel** (vehicle, quantity, rate, station, bill no., odometer). Enter services, spare changes and breakdowns on **Maintenance**.
+4. Month end: check **Driver pay** and the **Transport reports**.
+
+Avoid: leaving a trip open for days (the odometer chain then shows unlogged km); typing a closing km below the opening km (refused); using a different spelling of the vehicle number at the gate (the trip match then says no open trip).
 
 ### Watchman (gate)
 Shift start: sign in on the gate phone; it opens the **Gate desk**. Tap your gate.
@@ -156,7 +165,7 @@ Avoid: holding material for a price question (QC is the only gate for issue); de
 
 ### Owner and Admin
 Owner morning: **Dashboard** › **Action center**. Admin morning: **System health**.
-1. Approve sales orders, **PO approvals** (POs and requisitions) and **RM arrivals** on the RM inward calendar.
+1. Approve sales orders, **PO approvals** (POs, requisitions, open POs and dated POs booked by the desk) and **RM arrivals** on the RM inward calendar.
 2. **Quality holds** and **Blocked & overdue job cards** lanes. Owner: answer **Weight short** notifications with **Make debit note** or **Skip…** (or Purchasing › Invoice differences › Weight differences).
 3. **Specifications**: approve new specs and seasonal revisions; Owner switches the **Production season**.
 4. **Stock counts & book**: approve counts and corrections (Owner).
@@ -206,7 +215,7 @@ Thursday 31 Oct, Plant A:
 - Log output and QC entry
 - Quality
 - Purchase orders, PO approvals and requisitions
-- RM inward calendar and expected arrivals
+- Purchase planner, RM inward calendar and expected arrivals
 - Invoice differences, debit notes and purchase reports
 - Goods inward, GRN register and labels
 - Issue to the floor: reels, coils and materials

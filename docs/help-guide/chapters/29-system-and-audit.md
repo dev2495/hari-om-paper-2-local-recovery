@@ -55,6 +55,8 @@ The roles and where they land:
 | Plant Manager | Floor supervision, stage entry and close, holds, reconciliation | Job cards |
 | Planner | Release queue, machine and shift planning, RM inward calendar | Planning board |
 | Operator | QR scan, assigned job card and simple floor input | My work |
+| Transport | Vehicles and drivers, trips with km and expenses, fuel, maintenance, tyres, driver pay and the transport cost reports | Trips |
+| Accounts | Read only: the transport cost reports (₹/kg per customer, vehicle cost, mileage, transporter payable) | Transport reports |
 
 The Quality group (Quality Control, Inward QC, In-process QC) and the Stores group (Store, GRN, RM issue, Watchman (gate)) follow the same layout further down. **Watchman (gate)** is for the gate desk only (visitors in and out, photos of bills coming in and of goods going out) and lands on the **Gate desk**. Below the cards, the **Screen access matrix** shows which screens each role opens (**Show all roles** expands it), and **Giving someone extra access** explains that roles add up.
 
@@ -129,6 +131,19 @@ Owner or Admin.
 ### How to deactivate a user
 1. Open the user and untick **Account active**. Save.
 2. The person can no longer sign in, and their sessions end. Their history stays. You cannot deactivate yourself, and you cannot deactivate the last active Owner or Admin.
+
+### How to give someone the Transport or Accounts role
+Roles: Owner, Admin.
+1. Open **System › Users & access**, **Add New User** (or edit the person) and tick **Transport** or **Accounts** under **Assigned roles** (Commercial group).
+2. **Transport** lands on **Trips** and may record trips, fuel, maintenance, driver pay and run the reports, and maintain the vehicle, driver, transporter and fuel station masters. The plant head and Dispatch can also close trips; Dispatch fills the challan's Transport section.
+3. **Accounts** lands on **Transport reports** and can only read them (and the pickers), never write.
+4. Saving signs the person out; they sign in again to see the new screens.
+
+### How to set the purchase order print (Owner or Admin)
+1. Open **System › Plants** and find the card **Purchase order print**.
+2. Set the **Open PO prefix** (1 to 20 letters, digits, - or /; the normal PO series RP-PM and OT cannot be used), for example OPO. Dated POs continue the open PO's number (OPO/17/03).
+3. Edit **Terms and conditions**: **Add term**, move a term up or down, or remove it. The terms print numbered on every PO and start every new open PO. Fill the **letterhead tagline** (for example MFG. PAPER TUBES & CORES), **email** and **phone**. The legal name, address and GSTIN come from the plant above.
+4. Click **Save print settings**. The card says "Saved" and who last set it. Until you save, the standard terms are used.
 
 ### How to add or edit a plant
 1. Open **System** > **Plants** and click **Add plant** (or **Edit plant**).
@@ -221,6 +236,10 @@ Owner or Admin.
 **Monsoon switch.** On 1 Jun the Owner clicks Monsoon. The preview shows 41 specifications ready, 3 requiring attention ("Approved season recipe missing") and 18 released cards keeping their contracts. The Owner ticks the acknowledgement, types "Monsoon from 1 June as per QC" and confirms. New releases now use the Monsoon recipes and QC bands; the 3 blocked specs cannot be released until QC and Design finish their monsoon setup.
 
 ## Common questions
+**Q: Where do I change the terms printed on the PO?** A: System › Plants › **Purchase order print** (Owner or Admin).
+
+**Q: What can the Accounts role do?** A: Open the transport reports and read them, with Excel. It cannot write anything, and it does not see the other modules.
+
 **Q: I changed a person's role but they still see the old screens.** A: Saving signs them out. Ask them to sign in again.
 
 **Q: Where do I change the 20 kg and 50 kg weight limits?** A: System › Plants, on the plant card, **Weight check of a bill**. Owner only.
