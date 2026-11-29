@@ -41,7 +41,7 @@ export default function ExpectedArrivalsPage() {
     <RoleGate allow={["Planner", "Store", "PlantManager", "GRN"]}>
       <ProcurementShell eyebrow="Purchasing" title="Expected arrivals"
         description="What vendors should deliver, from every approved PO: confirm the date the vendor gives, and make the GRN when the truck comes. The goods go to the RM store unless you pick another location."
-        actions={<Link className={cn(secondaryButton, "max-sm:h-11")} href="/purchase/scheduler"><CalendarRange className="h-4 w-4" aria-hidden="true" />RM inward calendar</Link>}>
+        actions={<Link className={cn(secondaryButton, "max-sm:h-11")} href="/purchase/scheduler"><CalendarRange className="h-4 w-4" aria-hidden="true" />Purchase planner</Link>}>
         {notice ? <MessageBar tone={notice.tone}>{notice.text}</MessageBar> : null}
         <section className="grid grid-cols-2 gap-2.5 sm:gap-3 xl:grid-cols-4 [&_article]:h-full" aria-label="Summary">
           {BUCKETS.map((bucket) => {

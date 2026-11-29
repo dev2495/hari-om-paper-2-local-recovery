@@ -131,14 +131,14 @@ function PurchaseQueue() {
         {orders.isLoading || counts.isLoading ? <LoadingState label="Loading orders…" /> : orders.isError ? <ErrorState message="Purchase orders could not be loaded. Totals are unavailable until this request succeeds." onRetry={() => orders.refetch()} />
           : items.length ? (tab === "scheduled" ? <ScheduledCards items={items} isOwner={roles.has("Owner")} /> : <OrderTable items={items} />)
           : <EmptyQueryState title="Nothing here" message={search ? `Nothing matches “${search}”.` : current.empty}
-              action={tab === "scheduled" ? <Link href="/purchase/scheduler" className={secondaryButton}><CalendarRange className="h-4 w-4" aria-hidden="true" />Open the RM inward calendar</Link> : null} />}
+              action={tab === "scheduled" ? <Link href="/purchase/scheduler/calendar" className={secondaryButton}><CalendarRange className="h-4 w-4" aria-hidden="true" />Open the RM inward calendar</Link> : null} />}
         {/* The shared pager is 36 px; on a phone its buttons and rows picker get 44 px tap targets here. */}
         {orders.isSuccess && total > pageSize ? <div className="max-sm:[&_button]:h-11 max-sm:[&_button]:w-11 max-sm:[&_select]:h-11"><Pagination page={page} pageSize={pageSize} total={total} noun="orders" busy={orders.isFetching} onPageChange={(value) => updateView({ page: String(value) })} onPageSizeChange={(value) => updateView({ size: String(value), page: "1" })} /></div> : null}
       </WorkPanel>
 
       <section className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         {[
-          { href: "/purchase/scheduler", icon: CalendarRange, title: "RM inward calendar", copy: "Need, stock and arrivals day by day. The Owner approves arrivals into draft POs." },
+          { href: "/purchase/scheduler", icon: CalendarRange, title: "Purchase planner", copy: "Open PO balances, need per grade and dated deliveries. Book a dated PO from an open PO." },
           { href: "/purchase/supplier-deliveries", icon: Truck, title: "Expected arrivals", copy: "Overdue, today and this week: confirm dates and make the GRN." },
           { href: "/purchase/inward", icon: Boxes, title: "Goods inward (GRN)", copy: "Receive against the PO line into the RM store; incoming QC follows." },
           { href: "/purchase/discrepancies", icon: AlertTriangle, title: "Rate review", copy: "Keep invoice rates apart from approved PO rates and settle every difference." },
