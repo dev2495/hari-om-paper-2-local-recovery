@@ -32,6 +32,10 @@ export type IssueHistoryRow = {
   from_location: { id: string; code: string; name: string } | null
   note: string | null
   plant_id: string
+  /** Back-dated issue (client 29 Nov 2026): typed in after its shift; who typed it and when (naive UTC ISO). */
+  backdated?: boolean
+  backdated_by?: string | null
+  entered_at?: string | null
 }
 
 export type IssueHistory = {

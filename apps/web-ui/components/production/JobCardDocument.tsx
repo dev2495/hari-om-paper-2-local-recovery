@@ -12,7 +12,8 @@ import { useAuth } from "@/context/AuthContext"
 import { usePeopleVersion } from "@/hooks/use-people"
 import { personLabel } from "@/lib/people"
 import { useIssueToolAsset, useReelIssues, useToolAssets } from "@/hooks/use-inventory"
-import { useEmployees, useMandrels, useShifts } from "@/hooks/use-master-data"
+import { useEmployees, useMandrels, useParchmentVendors, useShifts } from "@/hooks/use-master-data"
+import { colourWithoutVendor, vendorNamesOf } from "@/lib/parchment-colour"
 import { displayPlantScope } from "@/lib/plant-scope"
 import { buildProductionEntryUrl } from "@/lib/app-url"
 import { useCardPlantFallback } from "@/hooks/use-card-plant"
@@ -719,6 +720,10 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
   const [batchRequestId, setBatchRequestId] = useState<string | null>(null)
   const machineLabelMap = useMachineLabelMap()
   const mandrelsQuery = useMandrels()
+  // The parchment colour prints as the master saved it, without its vendor (matched by name, 29 Nov 2026).
+  const parchmentVendorsQuery = useParchmentVendors({ include_inactive: true })
+  const parchmentVendorNames = useMemo(() => vendorNamesOf(parchmentVendorsQuery.data), [parchmentVendorsQuery.data])
+  const colourName = (value: any) => colourWithoutVendor(value, parchmentVendorNames)
   const shiftsQuery = useShifts()
   const employeesQuery = useEmployees()
   const [stageForms, setStageForms] = useState<Record<string, any>>({})
@@ -1166,11 +1171,11 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
     ? [activeSegment?.shift_code ? String(activeSegment.shift_code).replace(/^SHIFT_/, "Shift ") : "No shift", indianDay(activeSegment?.plan_date) || "no date"].join(" · ")
     : "Not planned yet"
   const primaryStageAssignment = stageAssignment(card?.requires_slitting ? "SLITTING" : "WINDER")
-  const parchmentLabel =
+  const parchmentLabel = colourName(
     documentSnapshot?.header?.color ||
     card?.sales_order?.lines?.[0]?.parchment_color ||
     card?.spec_snapshot?.parchment_color ||
-    "-"
+    "-")
   const packagingSummary = [documentSnapshot?.setup_tooling?.box, documentSnapshot?.setup_tooling?.qty_per_box ? `${documentSnapshot.setup_tooling.qty_per_box} / box` : null]
     .filter(Boolean)
     .join(" · ")
@@ -2089,7 +2094,7 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
                     `${formatNumber(card?.released_qty || card?.planned_qty, 0)} pcs`,
                     `${formatNumber(targetBambooCount, 0)} bamboo × ${formatNumber(pcsPerBamboo, 0)} pcs`,
                     selectedBambooLength ? `${formatNumber(selectedBambooLength, 0)} mm bamboo` : "",
-                    parchmentPattern && parchmentPattern !== "-" ? parchmentPattern : "",
+                    parchmentPattern && parchmentPattern !== "-" ? colourName(parchmentPattern) : "",
                   ]
                     .filter(Boolean)
                     .join(" · ")}
@@ -2126,7 +2131,7 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
                 <div><div className="text-[11px] uppercase tracking-[0.16em] text-muted-foreground">Assigned Winder</div><div className="mt-1 text-sm font-semibold">{selectedWinderLabel}</div></div>
                 <div><div className="text-[11px] uppercase tracking-[0.16em] text-muted-foreground">Pcs / Bamboo</div><div className="mt-1 text-sm font-semibold">{formatNumber(documentSnapshot?.header?.pcs_per_bamboo, 0)}</div></div>
                 <div><div className="text-[11px] uppercase tracking-[0.16em] text-muted-foreground">Bamboo Length</div><div className="mt-1 text-sm font-semibold">{formatNumber(selectedBambooLength, 0)} mm</div></div>
-                <div><div className="text-[11px] uppercase tracking-[0.16em] text-muted-foreground">Parchment</div><div className="mt-1 text-sm font-semibold">{parchmentPattern}</div></div>
+                <div><div className="text-[11px] uppercase tracking-[0.16em] text-muted-foreground">Parchment</div><div className="mt-1 text-sm font-semibold">{colourName(parchmentPattern)}</div></div>
                 <div><div className="text-[11px] uppercase tracking-[0.16em] text-muted-foreground">Release Lot</div><div className="mt-1 text-sm font-semibold">{card?.release_lot_id ? String(card.release_lot_id).slice(0, 8) : "-"}</div></div>
                 <div><div className="text-[11px] uppercase tracking-[0.16em] text-muted-foreground">Sales Line</div><div className="mt-1 text-sm font-semibold">{card?.sales_order_line_id ? String(card.sales_order_line_id).slice(0, 8) : "-"}</div></div>
               </div>
@@ -2387,7 +2392,7 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
                     )}
                   </div>
                 </div>
-                <div className="rounded-xl border border-border bg-muted px-4 py-3"><div className="text-[11px] uppercase tracking-[0.16em] text-muted-foreground">Parchment Pattern</div><div className="mt-1 text-sm font-semibold text-foreground">{parchmentPattern}</div><div className="mt-1 text-xs text-muted-foreground">{parchmentFamily} family</div></div>
+                <div className="rounded-xl border border-border bg-muted px-4 py-3"><div className="text-[11px] uppercase tracking-[0.16em] text-muted-foreground">Parchment Pattern</div><div className="mt-1 text-sm font-semibold text-foreground">{colourName(parchmentPattern)}</div><div className="mt-1 text-xs text-muted-foreground">{parchmentFamily} family</div></div>
                 {parchmentResolution === "CONFLICT" ? (
                   <div data-testid="parchment-conflict-banner" className="rounded-xl border border-signal-amber-line bg-signal-amber-soft px-4 py-3">
                     <div className="text-[11px] uppercase tracking-[0.16em] text-signal-amber-ink">Parchment / spec mismatch</div>
@@ -3411,7 +3416,7 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
     const salesOrderNumber = salesOrderNoOf(card, documentSnapshot?.header) || "-"
     const jobCardNumber = card?.job_card_ref || card?.job_card_no || String(card?.id || "").slice(0, 8)
     const sizeLabel = documentSnapshot?.header?.product_size_label || "-"
-    const parchmentColor = documentSnapshot?.header?.color || card?.spec_snapshot?.parchment_color || "-"
+    const parchmentColor = colourName(documentSnapshot?.header?.color || card?.spec_snapshot?.parchment_color || "-")
     const lotNumber = documentSnapshot?.header?.lot_number || String(card?.id || "").slice(0, 10)
     const winderShiftLabel = String(winderPrintStage?.shift_code || documentSnapshot?.header?.shift || "-").replace("_", " ")
     const ovenShiftLabel = String(ovenPrintStage?.shift_code || documentSnapshot?.header?.shift || "-").replace("_", " ")
@@ -3885,11 +3890,10 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
     }
     const flagged = (run: any) => (run?.details?.unscheduled_entry || run?.details?.machine_changed || run?.details?.material_prep_pending ? " †" : "")
 
-    // Header values (client 2026-11-21): no system codes, no supplier in the colour, lot = job card no.
-    const cleanColour = (value: any) => {
-      const text = String(blankDash(value) || "").replace(/\s+/g, " ").trim()
-      return text.includes(" / ") ? text.split(" / ")[0].trim() : text
-    }
+    // Header values (client 2026-11-21): no system codes, no supplier in the colour, lot = job card no. The colour
+    // is the master's name exactly as saved (29 Nov 2026): only a trailing " / <vendor>" that is a real parchment
+    // vendor is dropped, so a name with its own slash prints in full.
+    const cleanColour = (value: any) => colourName(blankDash(value) || "")
     const jobColor = cleanColour(card?.parchment_color || header.color || card?.spec_snapshot?.parchment_color || "")
     const weightPerPc = Number(clientSpec?.tube_weight?.avg || card?.spec_snapshot?.target_tube_weight || 0) || tubeDryWeightG
     const bambooCount = pcsPerBamboo > 0 && releaseQty > 0 ? Math.ceil(releaseQty / pcsPerBamboo) : 0

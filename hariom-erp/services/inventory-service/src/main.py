@@ -56,6 +56,10 @@ def ensure_runtime_schema() -> None:
       "ALTER TABLE reel_issues ADD COLUMN IF NOT EXISTS from_location_id UUID",
       "ALTER TABLE reel_issues ADD COLUMN IF NOT EXISTS request_id UUID",
       "CREATE INDEX IF NOT EXISTS ix_reel_issues_request_id ON reel_issues (request_id)",
+      # Back-dated issue (client 29 Nov 2026): the real entry time and who back-dated it.
+      "ALTER TABLE reel_issues ADD COLUMN IF NOT EXISTS entered_at TIMESTAMP",
+      "ALTER TABLE reel_issues ADD COLUMN IF NOT EXISTS backdated BOOLEAN NOT NULL DEFAULT false",
+      "ALTER TABLE reel_issues ADD COLUMN IF NOT EXISTS backdated_by VARCHAR(200)",
       "ALTER TABLE IF EXISTS inventory_quality_tolerances ADD COLUMN IF NOT EXISTS version INTEGER NOT NULL DEFAULT 1",
       "ALTER TABLE IF EXISTS customer_rejections ADD COLUMN IF NOT EXISTS complaint_batch VARCHAR(120)",
       "ALTER TABLE IF EXISTS customer_rejections ADD COLUMN IF NOT EXISTS size_label VARCHAR(160)",

@@ -779,6 +779,18 @@ export function useSaveIncomingBillEntries() {
   })
 }
 
+export function useChangeIncomingDecision() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ key, data, plantId }: { key: string; data: any; plantId?: string }) => inventoryApi.changeIncomingDecision(key, data, plantId),
+    onSuccess: () => {
+      invalidateIncomingQc(queryClient)
+      queryClient.invalidateQueries({ queryKey: ["inventory-incoming-bills"] })
+      queryClient.invalidateQueries({ queryKey: ["inventory-incoming-bill"] })
+    },
+  })
+}
+
 export function useReweighIncomingLot() {
   const queryClient = useQueryClient()
   return useMutation({

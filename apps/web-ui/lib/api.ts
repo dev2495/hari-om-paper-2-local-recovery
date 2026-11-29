@@ -691,6 +691,9 @@ export const inventoryApi = {
     api.post(`/api/inventory/quality/incoming/bills/${encodeURIComponent(key)}/entries`, { rows }, onPlant(plantId)),
   reweighIncomingLot: (entityType: string, entityId: string, data: any, plantId?: string) =>
     api.post(`/api/inventory/quality/lots/${entityType}/${entityId}/reweigh`, data, onPlant(plantId)),
+  /** Change a saved incoming QC decision (29 Nov 2026): QC, the plant head or the owner, with a reason. */
+  changeIncomingDecision: (key: string, data: any, plantId?: string) =>
+    api.post(`/api/inventory/quality/incoming/bills/${encodeURIComponent(key)}/change-decision`, data, onPlant(plantId)),
   getIncomingQualityAnalytics: (params?: { date_from?: string; date_to?: string }) =>
     api.get("/api/inventory/quality/analytics", { params }),
   returnRejectedLotToSupplier: ({ plantId, ...data }: { entity_type: string; entity_id: string; reason?: string; reason_code?: string; reason_note?: string; return_reference?: string; plantId?: string }) =>

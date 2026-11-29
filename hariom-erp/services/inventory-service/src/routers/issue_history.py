@@ -3,7 +3,8 @@
 Reels and coils (whole, to the slitter or the winders), parchment by colour and kg, adhesive / packing lots
 and the older issue-to-job-card moves, each with its business date, the moment it was registered, its shift,
 the material and reel / lot, the quantity in its own unit, where it went, who issued it and the rack it was
-picked from. Filters: date range (business dates), shift, material, card, person, kind. The quantities are
+picked from. Filters: date range (business dates), shift, material, card, person, kind. A back-dated issue (client 29 Nov
+2026) is listed on the shift it was dated to, with ``backdated``, who typed it in and when (``entered_at``). The quantities are
 the ones the stock book counts as Issued on the same business day. Nothing returns from the floor.
 """
 from __future__ import annotations
@@ -129,6 +130,10 @@ def history_rows(
                 else ("Slitting card to write" if str(issue.issue_section or "").upper() == "SLITTING_SECTION" and issue.status == ReelIssueStatus.OPEN else None)
             ),
             "plant_id": str(issue.plant_id),
+            # Back-dated issue (client 29 Nov 2026): who typed it in and when, for the "back-dated" tag.
+            "backdated": bool(getattr(issue, "backdated", False)),
+            "backdated_by": getattr(issue, "backdated_by", None),
+            "entered_at": (issue.entered_at or issue.created_at).isoformat() if (getattr(issue, "entered_at", None) or issue.created_at) else None,
         })
 
     for txn, item, batch in txns:
@@ -167,6 +172,9 @@ def history_rows(
             "from_location": _place(locations, txn.location_id),
             "note": meta.get("notes") or meta.get("note"),
             "plant_id": str(txn.plant_id),
+            "backdated": bool(meta.get("backdated")),
+            "backdated_by": meta.get("backdated_by"),
+            "entered_at": meta.get("entered_at") or (txn.created_at.isoformat() if txn.created_at else None),
         })
 
     rows.sort(key=lambda row: (row["issued_at"] or row["day"] or "", row["id"]), reverse=True)

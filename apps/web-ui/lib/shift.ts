@@ -88,3 +88,55 @@ export function shiftWords(shift: unknown, businessDate?: string | null): string
   if (!name && !day) return "Shift not recorded"
   return [name || "Shift not recorded", day].filter(Boolean).join(" · ")
 }
+
+// ── "Issued on" (back-dated issue, client 29 Nov 2026) ─────────────────────────────────────────────
+
+/** A desk's chosen issue shift: a business date and Shift A / B. */
+export type IssuedFor = { date: string; shift: "A" | "B" }
+
+/** Store may date an issue up to this many business days back; PlantManager and Owner / Admin further. */
+export const STORE_DAYS_BACK = 3
+export const FURTHER_BACK_ROLES = ["PlantManager", "Owner", "Admin"]
+
+const slotOrder = (day: string, shift: "A" | "B") => `${day}${shift === "A" ? "0" : "1"}`
+
+/** Whole days between two "YYYY-MM-DD" business dates (later minus earlier). */
+export function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000)
+}
+
+/** "Thu 27 Nov" for a business date. */
+export function weekdayWords(day: string): string {
+  const moment = new Date(`${String(day).slice(0, 10)}T00:00:00Z`)
+  return Number.isNaN(moment.getTime()) ? "" : moment.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" })
+}
+
+/** "08:00–20:00 on 27 Nov" / "20:00 on 27 Nov to 08:00 on 28 Nov": the clock hours of a shift of a business date. */
+export function shiftHours(day: string, shift: "A" | "B"): string {
+  return shift === "A" ? `08:00–20:00 on ${dayWords(day)}` : `20:00 on ${dayWords(day)} to 08:00 on ${dayWords(addDays(day, 1))}`
+}
+
+/**
+ * What an "Issued on" choice means right now: null (or the running shift) is "now", never back-dated.
+ * `error` is set for a shift that has not started (refused) or one too far back for this login (refused);
+ * the server checks the same rules again.
+ */
+export function issuedOnState(chosen: IssuedFor | null, canGoFurther: boolean, now: Date = new Date()): {
+  isNow: boolean; backdated: boolean; daysBack: number; label: string; dayText: string; hours: string; error: string; request: IssuedFor | undefined
+} {
+  const current = shiftAt(now)
+  const pick: IssuedFor = chosen && chosen.date ? chosen : { date: current.businessDate, shift: current.shift }
+  const label = `Shift ${pick.shift} · ${dayWords(pick.date)}`
+  const order = slotOrder(pick.date, pick.shift)
+  const nowOrder = slotOrder(current.businessDate, current.shift)
+  const isNow = order === nowOrder
+  const daysBack = daysBetween(pick.date, current.businessDate)
+  let error = ""
+  if (order > nowOrder) error = `${label} has not started yet. An issue can't be dated in a future shift.`
+  else if (daysBack > STORE_DAYS_BACK && !canGoFurther) error = `${label} is ${daysBack} days back. Store can date an issue up to ${STORE_DAYS_BACK} days back; ask the plant manager or the owner to enter it.`
+  return {
+    isNow, backdated: !isNow && !error, daysBack, label,
+    dayText: weekdayWords(pick.date), hours: shiftHours(pick.date, pick.shift), error,
+    request: isNow ? undefined : pick,
+  }
+}

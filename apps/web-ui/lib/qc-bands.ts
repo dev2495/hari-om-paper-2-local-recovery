@@ -69,3 +69,48 @@ export function previewBand(line: BandLine, nominal: number | null, perLine: boo
   if (perLine) return nominal === null ? `${describeBand(band, null)} — enter the nominal to centre it on` : describeBand(band, nominal, unit)
   return `${describeBand(band, null)} (each line's own value)`
 }
+
+/** "105–125 s" / "at least 18" / "at most 9 %" for a band already resolved to min / max (tolerances read `bands`). */
+export function rangeText(band: { min?: number | null; max?: number | null } | null | undefined, unit = ""): string {
+  const suffix = unit ? ` ${unit}` : ""
+  const min = band?.min ?? null
+  const max = band?.max ?? null
+  if (min != null && max != null) return `${showNumber(min)}–${showNumber(max)}${suffix}`
+  if (min != null) return `at least ${showNumber(min)}${suffix}`
+  if (max != null) return `at most ${showNumber(max)}${suffix}`
+  return ""
+}
+
+export type OwnBand = { scope: "ITEM" | "GROUP" | "SUBGROUP"; name: string; detail: string; text: string }
+
+/**
+ * The lines and groups of a material type that carry their own band for one check (client 29 Nov 2026):
+ * a check with no type-wide rule is still checked on these. `items` / `tolerances` are the tolerances read.
+ */
+export function ownBandsFor(code: string, items: any[], tolerances: any[], unit = ""): OwnBand[] {
+  const out: OwnBand[] = []
+  for (const row of tolerances || []) {
+    if (row?.parameter_key !== code || (row.scope !== "GROUP" && row.scope !== "SUBGROUP")) continue
+    out.push({ scope: row.scope, name: String(row.scope_key || "").replace("||", " › "), detail: "", text: describeBand(row, null, unit) })
+  }
+  for (const item of items || []) {
+    const band = item?.bands?.[code]
+    if (!band || band.source !== "ITEM" || (band.min == null && band.max == null)) continue
+    out.push({ scope: "ITEM", name: String(item.item_code || item.line_key || ""), detail: String(item.name || ""), text: rangeText(band, unit) })
+  }
+  return out.sort((a, b) => (a.scope === "ITEM" ? 1 : 0) - (b.scope === "ITEM" ? 1 : 0) || a.name.localeCompare(b.name))
+}
+
+/**
+ * "No rule for every line · COBB band set on 1 paper line — KRAFT-230-18BF (105–125 s)". Lists up to `shown`
+ * names; the rest read "and 4 more". With no own band anywhere the reading is only recorded.
+ */
+export function noTypeRuleText(label: string, material: string, own: OwnBand[], shown = 2): string {
+  if (!own.length) return `No rule for every line · no ${material} line or group has a ${label} band yet, so ${label} readings are recorded only.`
+  const lines = own.filter((row) => row.scope === "ITEM").length
+  const groups = own.length - lines
+  const parts = [lines ? `${lines} ${material} line${lines === 1 ? "" : "s"}` : "", groups ? `${groups} group${groups === 1 ? "" : "s"}` : ""].filter(Boolean)
+  const names = own.slice(0, shown).map((row) => `${row.name}${row.text ? ` (${row.text})` : ""}`).join(", ")
+  const more = own.length > shown ? ` and ${own.length - shown} more` : ""
+  return `No rule for every line · ${label} band set on ${parts.join(" and ")} — ${names}${more}`
+}

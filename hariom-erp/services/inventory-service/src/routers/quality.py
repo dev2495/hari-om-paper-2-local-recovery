@@ -1147,11 +1147,14 @@ def record_quality_inspection(
     current_user: dict,
     *,
     commit: bool = True,
+    extra_roles: frozenset = frozenset(),
 ) -> QualityInspectionResponse:
     """One inspection of one lot. ``commit=False`` (bill-wise weigh-in, 6 Nov 2026) only flushes, so the
-    caller saves each row of a bill in its own savepoint together with the lot's actual weight."""
+    caller saves each row of a bill in its own savepoint together with the lot's actual weight.
+    ``extra_roles``: roles the caller already allowed for this write (the plant head changing a saved
+    incoming decision, 29 Nov 2026)."""
     # Inward QC is the incoming-material desk: received lots (BATCH/REEL) only, never customer returns.
-    quality_roles = {"QC", "Owner", "Admin"} | ({"InwardQC"} if payload.entity_type in {"BATCH", "REEL"} else set())
+    quality_roles = {"QC", "Owner", "Admin"} | ({"InwardQC"} if payload.entity_type in {"BATCH", "REEL"} else set()) | set(extra_roles)
     if not quality_roles.intersection(current_user.get("actual_roles", current_user.get("roles")) or []) or not quality_roles.intersection(current_user.get("roles") or []):
         raise HTTPException(status_code=403, detail="Incoming inspection requires QC, Inward QC, Owner or Admin access")
     # Reasons are master codes only (owner decision 4): one INCOMING_QC code explains every failing check of

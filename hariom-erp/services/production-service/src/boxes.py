@@ -261,10 +261,32 @@ def _tube_size(snap: dict) -> Optional[str]:
     return " x ".join(parts) + " mm"
 
 
-def clean_colour(value: Any) -> str:
-    """The colour without the supplier after " / " ("BLACK ZIG ZAG / SAGAR POLYFILMS" → "BLACK ZIG ZAG")."""
-    text = re.sub(r"\s+", " ", str(value or "")).strip()
-    return text.split(" / ")[0].strip() if " / " in text else text
+# Parchment vendor names this process has seen (Masters › Parchment), so a colour label "NAME / VENDOR" can drop
+# the vendor by matching it. Filled by ``remember_vendor_names`` wherever the vendor list is read.
+_KNOWN_VENDORS: set[str] = set()
+
+
+def _squash(value: Any) -> str:
+    return re.sub(r"\s+", " ", str(value or "")).strip()
+
+
+def remember_vendor_names(names: Iterable[Any]) -> None:
+    _KNOWN_VENDORS.update(_squash(name).upper() for name in names if _squash(name))
+
+
+def clean_colour(value: Any, vendor_names: Optional[Iterable[Any]] = None) -> str:
+    """The master colour name exactly as saved, without its supplier (client 29 Nov 2026).
+
+    Colour labels are written "NAME / VENDOR" ("BLACK ZIG ZAG / SAGAR POLYFILMS" → "BLACK ZIG ZAG"). Only a
+    trailing " / <vendor>" that is a real parchment vendor name is removed, so a master name with its own slash
+    ("RED / WHITE STRIPE") prints in full. Never cut at the first slash (the 21 Nov rule truncated such names).
+    """
+    text = _squash(value)
+    if " / " not in text:
+        return text
+    vendors = {_squash(name).upper() for name in vendor_names if _squash(name)} if vendor_names is not None else _KNOWN_VENDORS
+    head, _, tail = text.rpartition(" / ")
+    return head.strip() if head.strip() and tail.strip().upper() in vendors else text
 
 
 def master_size_label(snap: dict) -> Optional[str]:

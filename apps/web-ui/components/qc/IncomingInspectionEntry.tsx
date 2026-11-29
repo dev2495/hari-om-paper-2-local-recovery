@@ -1,6 +1,6 @@
 "use client"
 
-import { CheckCheck, ChevronDown, ClipboardCheck, Loader2, OctagonX, Pencil, ScanLine, Scale, TriangleAlert } from "lucide-react"
+import { CheckCheck, ChevronDown, ClipboardCheck, Loader2, Lock, OctagonX, Pencil, RefreshCcw, ScanLine, Scale, TriangleAlert } from "lucide-react"
 import { KeyboardEvent, useEffect, useMemo, useRef, useState } from "react"
 
 import { QrScanner } from "@/components/common/qr-scanner"
@@ -8,10 +8,12 @@ import { DocumentDrawer } from "@/components/documents/DocumentDrawer"
 import { DocumentThumb } from "@/components/documents/DocumentsPanel"
 import { ReasonPicker, filterReasons, reasonNeedsNote, useReasonChoice, useReasonList } from "@/components/reasons"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import { useAuth } from "@/context/AuthContext"
 import { useEntityDocuments } from "@/hooks/use-documents"
-import { useReweighIncomingLot, useSaveIncomingBillEntries } from "@/hooks/use-inventory"
+import { useChangeIncomingDecision, useReweighIncomingLot, useSaveIncomingBillEntries } from "@/hooks/use-inventory"
 import { inventoryApi } from "@/lib/api"
 import {
+  DECISION_CHANGE_ROLES,
   EMPTY_BILL_ROW,
   acceptAllWeighed,
   billRowPayload,
@@ -19,6 +21,7 @@ import {
   billTiles,
   cellVerdict,
   findLotByCode,
+  isDecided,
   lotRules,
   planRow,
   rowDiff,
@@ -30,7 +33,7 @@ import {
 } from "@/lib/incoming-qc"
 import { formatAllowedRange, qcInputKind, type QcParameterRule } from "@/lib/qc-measurement"
 import { parseScanCode } from "@/lib/scan-code"
-import { errorText, qtyText, signedQty, unitWord } from "@/lib/stock-format"
+import { errorText, qtyText, signedQty, unitWord, who } from "@/lib/stock-format"
 import { cn } from "@/lib/utils"
 
 type RowResult = { ok: boolean; message: string }
@@ -120,6 +123,44 @@ function StatusPill({ lot, result }: { lot: any; result?: RowResult }) {
   return <span className={cn("inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11.5px] font-semibold", STATUS_TONE[word] || STATUS_TONE.Waiting)}>{word}</span>
 }
 
+/** "28 Nov 18:00" (IST) of a naive-UTC server stamp. */
+function istStamp(value?: string | null) {
+  if (!value) return ""
+  const date = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(value) ? value : `${value}Z`)
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }).replace(",", "")
+}
+
+const DECIDED_TONE: Record<string, string> = {
+  ACCEPT: "border-signal-emerald-line bg-signal-emerald-soft text-signal-emerald-ink",
+  HOLD: "border-signal-amber-line bg-signal-amber-soft text-signal-amber-ink",
+  REJECT: "border-signal-rose-line bg-signal-rose-soft text-signal-rose-ink",
+  OTHER: "border-border bg-muted text-muted-foreground",
+}
+
+/** A saved decision, read-only (29 Nov 2026): "Accepted · usable · Yash, 28 Nov 18:00", with Change decision for the lead. */
+function DecidedCell({ lot, canChange, onChange, big }: { lot: BillLot; canChange: boolean; onChange: () => void; big?: boolean }) {
+  const decided = lot.decision
+  if (!decided) return null
+  const tail = [decided.by ? who(decided.by) : "", istStamp(decided.at)].filter(Boolean).join(", ")
+  const movable = canChange && (lot.can_change_to || []).length > 0
+  return (
+    <div className={cn("flex flex-col gap-1", big ? "w-full" : "min-w-[190px] max-w-[240px]")} data-testid={`bill-decided-${lot.code}`}>
+      <span className={cn("inline-flex w-fit items-center gap-1 rounded-lg border px-2 py-1 font-semibold leading-4", big ? "text-[13px]" : "text-[12px]", DECIDED_TONE[decided.kind] || DECIDED_TONE.OTHER)}>
+        <Lock className="h-3 w-3 shrink-0" aria-hidden="true" />{decided.words}
+      </span>
+      {tail || decided.changed ? <span className="text-[11.5px] leading-4 text-muted-foreground">{tail}{decided.changed ? `${tail ? " · " : ""}changed` : ""}</span> : null}
+      {decided.reason_label ? <span className="text-[11.5px] leading-4 text-muted-foreground">{decided.reason_label}</span> : null}
+      {movable && lot.change_blocked ? <span className="text-[11.5px] leading-4 text-muted-foreground">{lot.change_blocked}</span> : null}
+      {movable && !lot.change_blocked ? (
+        <button type="button" onClick={onChange} data-testid={`bill-change-${lot.code}`}
+          className={cn("inline-flex w-fit items-center gap-1 rounded-md px-1.5 text-[12px] font-semibold text-primary hover:bg-primary/10", big ? "min-h-11" : "min-h-7 max-sm:min-h-11")}>
+          <RefreshCcw className="h-3 w-3" aria-hidden="true" />Change decision
+        </button>
+      ) : null}
+    </div>
+  )
+}
+
 function idemKey() {
   return typeof crypto !== "undefined" && "randomUUID" in crypto ? `bill-${crypto.randomUUID()}` : `bill-${Date.now()}-${Math.random().toString(16).slice(2)}`
 }
@@ -138,6 +179,11 @@ export function IncomingInspectionEntry({ bill, canInspect, onSaved, onOpenBill,
 }) {
   const lots: BillLot[] = useMemo(() => (Array.isArray(bill?.lots) ? bill.lots : []), [bill?.lots])
   const plantId = bill?.plant_id || undefined
+  const { user, activeRole } = useAuth()
+  const roleSet = new Set([user?.role, activeRole, ...(user?.roles || [])].filter(Boolean) as string[])
+  // A saved decision is locked; QC, the plant head and the owner may change it with a reason (29 Nov 2026).
+  const canChange = DECISION_CHANGE_ROLES.some((role) => roleSet.has(role))
+  const [changing, setChanging] = useState<BillLot | null>(null)
   const rules = useMemo(() => billRules(lots), [lots])
   const save = useSaveIncomingBillEntries()
   const reasonRows = filterReasons(useReasonList("INCOMING_QC", plantId, canInspect).data, "")
@@ -293,7 +339,7 @@ export function IncomingInspectionEntry({ bill, canInspect, onSaved, onOpenBill,
           </label>
           <QrScanner onScan={(value) => { setScan(value); void findScanned(value) }} label="Camera" title="Scan a reel or lot label" className="erp-btn-secondary !h-11 sm:!h-9" />
           <button type="button" className="erp-btn-secondary !h-11 sm:!h-9" onClick={() => setEntries((current) => acceptAllWeighed(lots, current))} data-testid="bill-accept-all"
-            title="Accept every weighed row that has no out-of-band reading">
+            title="Accept every weighed row that has no out-of-band reading and no saved decision yet">
             <CheckCheck className="h-4 w-4" /> Accept all weighed
           </button>
           {rules.length ? (
@@ -337,6 +383,7 @@ export function IncomingInspectionEntry({ bill, canInspect, onSaved, onOpenBill,
               const own = new Set(lotRules(lot).map((rule) => rule.code))
               const typed = parseQty(entry.actual)
               const editable = canInspect && lot.can_enter !== false
+              const decided = isDecided(lot)
               return (
                 <tr key={lot.key} data-lot-row={lot.key} data-testid={`bill-row-${index}`} className={cn("border-t border-border align-top", results[lot.key]?.ok === false && "bg-signal-rose-soft/30")}>
                   <td className="sticky left-0 z-10 bg-card px-3 py-2 shadow-[1px_0_0_hsl(var(--border))]">
@@ -364,12 +411,12 @@ export function IncomingInspectionEntry({ bill, canInspect, onSaved, onOpenBill,
                   <td className={cn("px-2 py-2 text-right font-semibold tabular-nums", diff == null ? "text-muted-foreground" : diff < 0 ? "text-signal-rose-ink" : "text-muted-foreground")}>{diff == null ? "—" : signedQty(diff, lot.uom).replace(` ${unitWord(lot.uom)}`, "")}</td>
                   {showChecks ? rules.map((rule) => (
                     <td key={rule.code} className="px-1 py-1.5">
-                      {own.has(rule.code) && editable ? <ReadingInput rule={rule} row={index} value={entry.readings[rule.code] || ""} onChange={(value) => update(lot, { readings: { ...entry.readings, [rule.code]: value } })} label={`${lot.code} ${rule.label}`} />
+                      {own.has(rule.code) && editable && !decided ? <ReadingInput rule={rule} row={index} value={entry.readings[rule.code] || ""} onChange={(value) => update(lot, { readings: { ...entry.readings, [rule.code]: value } })} label={`${lot.code} ${rule.label}`} />
                         : <span className="px-2 text-muted-foreground">{lot.last_inspection?.readings?.[rule.code] ?? "—"}</span>}
                     </td>
                   )) : null}
                   <td className="px-2 py-1.5">
-                    {editable ? (
+                    {decided ? <DecidedCell lot={lot} canChange={canChange} onChange={() => setChanging(lot)} /> : editable ? (
                       <div className="flex flex-col gap-1.5">
                         <DecisionSwitch value={entry.decision || "ACCEPT"} onChange={(decision) => update(lot, { decision })} label={`${lot.code} decision`} />
                         {plan.dirty && plan.needsReason ? reasonSelect(lot, entry) : null}
@@ -398,6 +445,7 @@ export function IncomingInspectionEntry({ bill, canInspect, onSaved, onOpenBill,
         {plans.map(({ lot, entry, plan }, index) => {
           const diff = rowDiff(lot, entry)
           const editable = canInspect && lot.can_enter !== false
+          const decided = isDecided(lot)
           const typed = parseQty(entry.actual)
           return (
             <article key={lot.key} data-lot-card={lot.key} className={cn("rounded-xl border bg-card p-3.5", results[lot.key]?.ok === false ? "border-signal-rose-line" : "border-border")}>
@@ -432,7 +480,10 @@ export function IncomingInspectionEntry({ bill, canInspect, onSaved, onOpenBill,
                   {typoConfirm(lot, entry, typed != null ? plan.typo : null)}
                 </label>
               ) : null}
-              {editable ? (
+              {decided ? (
+                <div className="mt-3"><DecidedCell big lot={lot} canChange={canChange} onChange={() => setChanging(lot)} /></div>
+              ) : null}
+              {editable && !decided ? (
                 <div className="mt-3 space-y-2">
                   <DecisionSwitch big value={entry.decision || "ACCEPT"} onChange={(decision) => update(lot, { decision })} label={`${lot.code} decision`} />
                   {plan.dirty && plan.needsReason ? reasonSelect(lot, entry, true) : null}
@@ -473,8 +524,89 @@ export function IncomingInspectionEntry({ bill, canInspect, onSaved, onOpenBill,
         </div>
       ) : null}
 
+      <ChangeDecisionDialog lot={changing} billKey={bill?.key} plantId={plantId} onClose={() => setChanging(null)} onDone={(text) => { setChanging(null); onSaved?.(text, "success") }} />
       <ReweighDialog lot={reweighing} plantId={plantId} onClose={() => setReweighing(null)} onDone={(text) => { setReweighing(null); onSaved?.(text, "success") }} />
     </div>
+  )
+}
+
+const CHANGE_LABEL: Record<string, { label: string; hint: string }> = {
+  ACCEPT: { label: "Accept", hint: "Release for issue (needs the actual weight)." },
+  HOLD: { label: "Hold", hint: "Keep out of issue for review." },
+  REJECT: { label: "Reject", hint: "Return to the supplier or concede later." },
+}
+
+/** Change a saved decision (29 Nov 2026): to Hold or Reject, or Hold → Accept; a QC_DECISION_CHANGE reason, plus
+ * the incoming QC reason a Hold / Reject or closing an earlier hold needs. Never once the reel or lot is issued. */
+function ChangeDecisionDialog({ lot, billKey, plantId, onClose, onDone }: { lot: BillLot | null; billKey?: string; plantId?: string; onClose: () => void; onDone: (text: string) => void }) {
+  const change = useChangeIncomingDecision()
+  const why = useReasonChoice("QC_DECISION_CHANGE", plantId, { enabled: Boolean(lot) })
+  const qcReason = useReasonChoice("INCOMING_QC", plantId, { enabled: Boolean(lot) })
+  const targets = (lot?.can_change_to || []) as BillDecision[]
+  const [target, setTarget] = useState<BillDecision | null>(null)
+  const [closeHolds, setCloseHolds] = useState(true)
+  const [error, setError] = useState("")
+  const requestId = useRef("")
+  useEffect(() => {
+    setTarget(targets.length === 1 ? targets[0] : null); setCloseHolds(true); setError(""); why.reset(); qcReason.reset()
+    requestId.current = idemKey()
+  }, [lot?.key]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!lot || !billKey) return null
+  const holds = (lot.inspection_holds || []).length > 0
+  const needsQcReason = target === "HOLD" || target === "REJECT" || (target === "ACCEPT" && holds && closeHolds)
+  async function submit() {
+    setError("")
+    if (!target) return setError("Choose the new decision.")
+    const whyOk = why.validate()
+    const qcOk = needsQcReason ? qcReason.validate() : true
+    if (!whyOk) return setError("Choose why the decision changes.")
+    if (!qcOk) return setError(target === "ACCEPT" ? "Choose why the earlier hold can close." : `Choose the QC reason for ${CHANGE_LABEL[target].label.toLowerCase()}.`)
+    try {
+      const { data } = await change.mutateAsync({ key: billKey!, plantId, data: {
+        entity_type: lot!.entity_type, entity_id: lot!.entity_id, decision: target,
+        change_reason_code: why.value.code, change_reason_note: why.value.note.trim() || undefined,
+        ...(needsQcReason ? { reason_code: qcReason.value.code, reason_note: qcReason.value.note.trim() || undefined } : {}),
+        close_holds: Boolean(holds && closeHolds), base_inspection_id: lot!.last_inspection?.id || "", idempotency_key: requestId.current,
+      } })
+      onDone(`${lot!.code}: ${data?.rows?.[0]?.message || "decision changed"}.`)
+    } catch (err) {
+      setError(errorText(err, "The decision could not be changed."))
+    }
+  }
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
+      <DialogContent className="max-w-md">
+        <DialogTitle className="flex items-center gap-2"><RefreshCcw className="h-4 w-4" /> Change decision · {lot.code}</DialogTitle>
+        <DialogDescription>
+          Now {lot.decision?.words || "decided"}{lot.decision?.by ? ` by ${who(lot.decision.by)}` : ""}{lot.decision?.at ? `, ${istStamp(lot.decision.at)}` : ""}. The change is kept with your name and the reason.
+        </DialogDescription>
+        <div className="space-y-3 pt-2">
+          <div role="radiogroup" aria-label="New decision" className="grid gap-2">
+            {targets.map((key) => (
+              <button key={key} type="button" role="radio" aria-checked={target === key} onClick={() => setTarget(key)} data-testid={`change-to-${key}`}
+                className={cn("flex min-h-11 items-start gap-2 rounded-xl border px-3 py-2 text-left transition", target === key ? "border-primary bg-primary/[.06] ring-2 ring-primary/25" : "border-border bg-card hover:bg-muted/40")}>
+                <span className="font-semibold">{CHANGE_LABEL[key].label}</span>
+                <span className="text-[12.5px] text-muted-foreground">{CHANGE_LABEL[key].hint}</span>
+              </button>
+            ))}
+          </div>
+          {target === "ACCEPT" && holds ? (
+            <label className="flex items-center gap-2 text-[12.5px]" title={(lot.inspection_holds || []).map((hold) => hold.reason).join(" · ")}>
+              <input type="checkbox" className="h-4 w-4" checked={closeHolds} onChange={(event) => setCloseHolds(event.target.checked)} /> Close the earlier hold
+            </label>
+          ) : null}
+          <ReasonPicker category="QC_DECISION_CHANGE" plantId={plantId} label="Why the decision changes" value={why.value} onChange={why.setValue} showErrors={why.touched} compact testIdPrefix="change-reason" />
+          {needsQcReason ? (
+            <ReasonPicker category="INCOMING_QC" plantId={plantId} label={target === "ACCEPT" ? "QC reason the hold can close" : "QC reason"} value={qcReason.value} onChange={qcReason.setValue} showErrors={qcReason.touched} compact testIdPrefix="change-qc-reason" />
+          ) : null}
+          {error ? <p className="flex items-start gap-1.5 rounded-lg border border-signal-rose-line bg-signal-rose-soft px-3 py-2 text-[12.5px] font-semibold text-signal-rose-ink" role="alert"><TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />{error}</p> : null}
+          <div className="flex justify-end gap-2 pt-1">
+            <button type="button" className="erp-btn-secondary !h-11 sm:!h-9" onClick={onClose}>Cancel</button>
+            <button type="button" className="erp-btn-primary !h-11 sm:!h-9" disabled={change.isPending || !target} onClick={() => void submit()} data-testid="change-decision-save">{change.isPending ? "Saving…" : "Change decision"}</button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
   )
 }
 

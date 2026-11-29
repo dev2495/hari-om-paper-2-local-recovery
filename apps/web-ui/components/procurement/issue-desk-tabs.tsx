@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation"
 import { cn } from "@/lib/utils"
 
 /** The two stores issue screens are one desk, with their shared issue history. Everything goes to the floor by
- * shift (client rule 2026-10-18); the shift comes from the clock when the issue is registered (2026-10-30). */
+ * shift (client rule 2026-10-18); the shift comes from the clock when the issue is registered (2026-10-30), or from the desk's Issued on choice (29 Nov 2026). */
 export function IssueDeskTabs() {
   const pathname = usePathname() || ""
   const tabs = [

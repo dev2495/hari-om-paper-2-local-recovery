@@ -18,7 +18,7 @@ import {
   useQualityStandardTolerances,
   useUpdateQualityStandardParameter,
 } from "@/hooks/use-inventory"
-import { describeBand } from "@/lib/qc-bands"
+import { describeBand, noTypeRuleText, ownBandsFor } from "@/lib/qc-bands"
 import { cn } from "@/lib/utils"
 
 const KINDS = [
@@ -45,6 +45,9 @@ export default function MaterialStandardsPage() {
   // The rule each measured check follows for every line of this material (its "all <type>" band).
   const bands = useQualityStandardTolerances(materialType)
   const typeRule = (code: string) => (bands.data?.tolerances || []).find((row: any) => row.scope === "TYPE" && row.parameter_key === code)
+  // A check with no type-wide rule is still checked on every line or group that has its own band (client 29 Nov 2026).
+  const ownBands = (code: string, unit: string) => ownBandsFor(code, bands.data?.items || [], bands.data?.tolerances || [], unit)
+  const materialWord = String(bands.data?.meta?.label || "material").toLowerCase()
   const history = useQualityStandardHistory(materialType)
   const create = useCreateQualityStandardParameter()
   const update = useUpdateQualityStandardParameter()
@@ -127,9 +130,38 @@ export default function MaterialStandardsPage() {
                 <p className="mt-0.5 text-[12.5px]">
                   {typeRule(item.parameter_key)
                     ? <><span className="text-muted-foreground">Rule for every line: </span><span className="font-medium">{describeBand(typeRule(item.parameter_key), null, item.unit || "")}</span><span className="text-muted-foreground"> · a line or group may have its own band in Masters</span></>
-                    : <span className="text-signal-amber-ink">No rule for all lines yet — readings are recorded only unless a line or group has a band in Masters.</span>}
+                    : null}
                 </p>
               ) : null}
+              {item.active && item.measured && !typeRule(item.parameter_key) ? (() => {
+                const own = ownBands(item.parameter_key, item.unit || "")
+                return (
+                  <div className="mt-0.5 text-[12.5px]" data-testid={`qc-no-type-rule-${item.parameter_key}`}>
+                    <p className={own.length ? "text-muted-foreground" : "text-signal-amber-ink"}>
+                      {noTypeRuleText(item.label, materialWord, own)}
+                      {own.length ? <span className="text-muted-foreground"> · those lines are checked against their band; the others are recorded only.</span> : null}
+                    </p>
+                    {own.length > 2 ? (
+                      <details className="mt-1 rounded-lg border border-border bg-muted/30 px-2.5 py-1.5">
+                        <summary className="flex min-h-11 cursor-pointer items-center text-[12.5px] font-semibold text-primary sm:min-h-0">See all {own.length} with their own {item.label} band</summary>
+                        <ul className="mt-1 grid gap-0.5 sm:grid-cols-2">
+                          {own.map((band) => (
+                            <li key={`${band.scope}:${band.name}`} className="flex justify-between gap-3 py-0.5">
+                              <span className="min-w-0 truncate"><span className="font-medium">{band.name}</span>{band.detail ? <span className="text-muted-foreground"> · {band.detail}</span> : null}{band.scope !== "ITEM" ? <span className="text-muted-foreground"> · group</span> : null}</span>
+                              <span className="shrink-0 tabular-nums">{band.text}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    ) : null}
+                    {canSetBands ? (
+                      <Link href={`/masters/inward-qc?type=${materialType}&check=${encodeURIComponent(item.parameter_key)}`} className="mt-1 inline-flex min-h-11 items-center gap-1 font-semibold text-primary hover:underline sm:min-h-0" data-testid={`qc-set-type-rule-${item.parameter_key}`}>
+                        Set one rule for every line<ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      </Link>
+                    ) : <p className="mt-0.5 text-[12px] text-muted-foreground">The owner sets a rule for every line in Masters › Inward QC tolerances.</p>}
+                  </div>
+                )
+              })() : null}
               {item.active && item.input_type === "select" && (item.options || []).some((option: string) => /GREATER|LESS|REQUIRED|>=|<=|\+\/-|±|%|_MM_/.test(String(option).toUpperCase())) ? (
                 <p className="mt-1 rounded-md border border-signal-amber-line bg-signal-amber-soft px-2 py-1 text-[12px] text-signal-amber-ink">
                   These outcomes read like a rule. A pass / fail check only records what QC ticks, so the rule is never checked. Edit it to <b>Measured value</b> and set the rule in Masters (for example ≥ master value, ± 0.025).

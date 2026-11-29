@@ -12,7 +12,7 @@ import Link from "next/link"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { History, Package, Printer, Search, Tag } from "lucide-react"
 import { QRCodeSVG } from "qrcode.react"
-import { Suspense, useEffect, useMemo, useState } from "react"
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react"
 import { createPortal } from "react-dom"
 import { useSearchParams, useRouter, usePathname } from "next/navigation"
 
@@ -22,12 +22,14 @@ import { ErrorState, LoadingState } from "@/components/workspace/query-state"
 import { RoleGate } from "@/components/workspace/role-gate"
 import { EMPTY_REASON, ReasonPicker, reasonProblem, type ReasonValue } from "@/components/reasons"
 import { useAuth } from "@/context/AuthContext"
+import { useParchmentVendors } from "@/hooks/use-master-data"
 import { useSinglePlant } from "@/hooks/use-stock"
 import { usePlants } from "@/hooks/use-system"
 import { errorText } from "@/lib/api-stock"
 import { resolveAppBaseUrl } from "@/lib/app-url"
 import { boxesApi, type LabelPlan, type LabelPlanRow, type LabelQueueRow } from "@/lib/boxes"
 import { personLabel } from "@/lib/people"
+import { colourWithoutVendor, vendorNamesOf } from "@/lib/parchment-colour"
 import { labelHeading, labelPlantTag } from "@/lib/reel-label"
 import { cn } from "@/lib/utils"
 
@@ -40,6 +42,13 @@ const SIZES: Array<{ value: Size; label: string }> = [
   { value: "a4-6", label: "A4 sheet · 6 labels (2 × 3)" },
 ]
 
+/** The master colour name as saved, vendor dropped only by matching a real vendor name (client 29 Nov 2026). The
+ * server sends `colour_full` (as saved) next to `colour`; older servers send only `colour`. */
+function useColourName() {
+  const vendors = useParchmentVendors({ include_inactive: true })
+  const names = useMemo(() => vendorNamesOf(vendors.data), [vendors.data])
+  return useCallback((row: { colour?: string | null } | null | undefined) => colourWithoutVendor((row as any)?.colour_full || row?.colour || "", names), [names])
+}
 const fmt = (value: number | null | undefined) => Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })
 const when = (value?: string | null) => {
   if (!value) return ""
@@ -150,6 +159,7 @@ function BoxLabelsScreen() {
   const plants = usePlants()
   const [filter, setFilter] = useState("")
   const [show, setShow] = useState<"todo" | "all">("todo")
+  const colourName = useColourName()
   const selected = (search.get("card") || "").trim()
 
   const queue = useQuery({
@@ -159,10 +169,10 @@ function BoxLabelsScreen() {
   })
   const rows = useMemo(() => {
     const text = filter.trim().toLowerCase()
-    return (queue.data || [])
+    return (queue.data || []).map((row) => ({ ...row, colour: colourName(row) }))
       .filter((row) => show === "all" || row.missing_qty_per_box || row.printed_serials < row.labels_total)
       .filter((row) => !text || [row.job_card_no, row.customer, row.size_label, row.colour, row.sales_order_no].some((value) => String(value || "").toLowerCase().includes(text)))
-  }, [queue.data, filter, show])
+  }, [queue.data, filter, show, colourName])
   const plant = (Array.isArray(plants.data) ? plants.data : []).find((row: any) => String(row.id) === String(activePlant) || String(row.code) === String(activePlant))
   const heading = labelHeading(plant)
   const plantTag = labelPlantTag(plant)
@@ -258,7 +268,9 @@ function CardLabels({ cardId, heading, plantTag, onClose }: { cardId: string; he
     queryKey: ["box-labels", "card", cardId],
     queryFn: async () => (await boxesApi.labelPlan(cardId)).data as LabelPlan,
   })
-  const plan = query.data
+  const colourName = useColourName()
+  const loaded = query.data
+  const plan = useMemo(() => (loaded ? { ...loaded, colour: colourName(loaded) } : loaded), [loaded, colourName])
   useEffect(() => {
     if (!plan) return
     // Start where printing stopped: the first serial never printed, through the last label.
