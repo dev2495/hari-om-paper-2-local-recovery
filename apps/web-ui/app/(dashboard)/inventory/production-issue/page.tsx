@@ -9,6 +9,8 @@ import { ArrowUpRight, Barcode, Clock3, History, MapPin, PackageCheck, Search } 
 import { QrScanner } from "@/components/common/qr-scanner"
 import { FoundChoices } from "@/components/procurement/found-choices"
 import { IssueDeskTabs } from "@/components/procurement/issue-desk-tabs"
+import { IssuedOnPicker } from "@/components/procurement/issued-on-picker"
+import { Chip } from "@/components/sales/order-chips"
 import { Field, MessageBar, ProcurementShell, WorkPanel, fieldClass, primaryButton, secondaryButton } from "@/components/procurement/procurement-shell"
 import { RoleGate } from "@/components/workspace/role-gate"
 import { useAuth } from "@/context/AuthContext"
@@ -19,8 +21,8 @@ import { inventoryApi } from "@/lib/api"
 import { chooseFound, compactNumber, matchWords, type FoundResult, type FoundRow } from "@/lib/lot-find"
 import { canonicalPlantScopeValue, displayPlantScope } from "@/lib/plant-scope"
 import { parseScanCode } from "@/lib/scan-code"
-import { shiftAt } from "@/lib/shift"
-import { pickFromText } from "@/lib/stock-format"
+import { FURTHER_BACK_ROLES, issuedOnState, shiftAt, type IssuedFor } from "@/lib/shift"
+import { pickFromText, who } from "@/lib/stock-format"
 import { cn } from "@/lib/utils"
 
 const unitText = (uom?: string) => ({ KG: "kg", PCS: "pcs", L: "L" } as Record<string, string>)[String(uom || "").toUpperCase()] || String(uom || "").toLowerCase()
@@ -64,6 +66,8 @@ const lotOn = "border-primary bg-primary/[.06] ring-2 ring-primary/25"
 const lotOff = "border-border bg-card hover:border-foreground/25 hover:bg-muted/40"
 /** IST day of a naive-UTC server stamp, "28 Oct". */
 const dayOf = (value: string) => new Date(`${String(value).slice(0, 10)}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" })
+/** "29 Nov 10:12" (IST) of a naive-UTC server stamp: when a back-dated issue was really typed in. */
+const istStamp = (value?: string | null) => value ? new Date(/[zZ]|[+-]\d\d:\d\d$/.test(value) ? value : `${value}Z`).toLocaleString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }).replace(",", "") : "—"
 const istDay = (value: string) => new Date(/[zZ]|[+-]\d\d:\d\d$/.test(value) ? value : `${value}Z`).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" })
 
 /**
@@ -100,10 +104,13 @@ function MaterialFloorIssuePage() {
   const [kind, setKind] = useState("ALL")
   const [showEach, setShowEach] = useState(false)
   const [form, setForm] = useState({ item_id: "", batch_id: "", qty: "", notes: "" })
-  // No shift or date is asked (client 2026-10-30): the server dates the issue from the moment it is registered
-  // by the shift rule; the desk shows which shift that is from the IST clock.
+  // "Issued on" (client 29 Nov 2026): one date + shift for everything issued in this sitting, chosen once at the
+  // top. Left on now (null), the server dates the issue from the moment it is registered (shift rule, 2026-10-30).
   const [clock, setClock] = useState(() => shiftAt())
-  useEffect(() => { const timer = window.setInterval(() => setClock(shiftAt()), 20_000); return () => window.clearInterval(timer) }, [])
+  const [tick, setTick] = useState(() => new Date())
+  useEffect(() => { const timer = window.setInterval(() => { setClock(shiftAt()); setTick(new Date()) }, 20_000); return () => window.clearInterval(timer) }, [])
+  const [issuedFor, setIssuedFor] = useState<IssuedFor | null>(null)
+  const listDay = issuedFor?.date || clock.businessDate
   // The same issue sent again (double tap, retry after a dropped line) carries the same key and is issued once.
   const requestKey = useRef({ body: "", id: "" })
   const inFlight = useRef(false)
@@ -113,8 +120,8 @@ function MaterialFloorIssuePage() {
     return requestKey.current.id
   }
   const balance = useInventoryItemBalance(form.item_id, Boolean(form.item_id))
-  const today = useInventoryTransactions({ transaction_type: "ISSUE_PRODUCTION", date_from: clock.businessDate, date_to: clock.businessDate })
-  const todayReels = useReelIssues({ date_from: clock.businessDate, date_to: clock.businessDate, limit: 300 })
+  const today = useInventoryTransactions({ transaction_type: "ISSUE_PRODUCTION", date_from: listDay, date_to: listDay })
+  const todayReels = useReelIssues({ date_from: listDay, date_to: listDay, limit: 300 })
 
   const onHand = useMemo(() => {
     const out: Record<string, number> = {}
@@ -155,10 +162,12 @@ function MaterialFloorIssuePage() {
     const bulk = (Array.isArray(today.data) ? today.data : []).filter((row: any) => row.movement_metadata?.destination === "FLOOR").map((row: any) => ({
       key: row.transaction_id, name: itemName(row.item_id), shift: row.movement_metadata?.shift, notes: row.movement_metadata?.notes,
       qty: Math.abs(Number(row.qty_change || 0)), uom: itemFor(row.item_id)?.uom,
+      backdated: Boolean(row.movement_metadata?.backdated), backdatedBy: row.movement_metadata?.backdated_by || row.movement_metadata?.issued_by, enteredAt: row.movement_metadata?.entered_at,
     }))
     const parchmentCodes = new Set(allItems.filter(isParchment).map((item: any) => String(item.item_code)))
     const parchmentIssues = (Array.isArray(todayReels.data) ? todayReels.data : []).filter((row: any) => parchmentCodes.has(String(row.paper_code || ""))).map((row: any) => ({
       key: row.id, name: `${row.paper_code} · ${row.paper_name || "Parchment"}`, shift: row.shift, notes: `from coil ${row.reel_code}`, qty: Number(row.issued_weight_kg || 0), uom: "KG",
+      backdated: Boolean(row.backdated), backdatedBy: row.backdated_by || row.issued_by, enteredAt: row.entered_at,
     }))
     return [...bulk, ...parchmentIssues]
   }, [today.data, todayReels.data, allItems]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -167,6 +176,8 @@ function MaterialFloorIssuePage() {
   const roles = new Set([user?.role, activeRole, ...(user?.roles || [])].filter(Boolean) as string[])
   // The Incoming inspection page lets these roles in; everyone else is told to ask QC instead.
   const canOpenQc = ["QC", "InwardQC", "Store", "PlantManager", "Owner", "Admin"].some((role) => roles.has(role))
+  const canGoFurther = FURTHER_BACK_ROLES.some((role) => roles.has(role))
+  const issuedOn = issuedOnState(issuedFor, canGoFurther, tick)
   // Same test as /scan and the server: Owner and Admin too are limited to their login's plants.
   const canSeePlant = (plantId: string) => Boolean(user?.is_owner_all_plants) || [...(user?.allowed_plant_ids || []), ...(user?.allowed_plants || [])].some((value) => samePlant(value, plantId))
   // Plain plant name for a label's plant; a plant this login cannot list is just "another plant".
@@ -362,23 +373,27 @@ function MaterialFloorIssuePage() {
     if (isPieces(selectedItem) && !Number.isInteger(qty)) return setNotice({ tone: "error", text: `${selectedItem.name} is counted in pieces. Enter a whole number.` })
     if (qty > available + 1e-9) return setNotice({ tone: "error", text: `Only ${qtyText(available, selectedItem.uom)} of ${selectedItem.name} is in stock and cleared for issue${selectedBatch ? " in this lot" : ""}. You asked for ${qtyText(qty, selectedItem.uom)}.` })
     const before = itemOnHand
+    const dating = issuedOnState(issuedFor, canGoFurther)
+    if (dating.error) return setNotice({ tone: "error", text: dating.error })
+    const issuedForBody = dating.request ? { issued_for: dating.request } : {}
+    const whenText = `${dating.label}${dating.backdated ? " (back-dated)" : ""}`
     if (inFlight.current) return
     inFlight.current = true
     const notes = form.notes.trim() || undefined
     const historyLink = { label: "Issue history", href: "/inventory/issue-history" }
     try {
       if (parchment) {
-        const key = keyFor({ kind: "PARCHMENT", item: form.item_id, qty, notes })
-        const { data } = await issueParchment.mutateAsync({ plantId: selectedItem.plant_id || undefined, item_id: form.item_id, qty_kg: qty, notes, request_id: key })
-        setNotice({ tone: "success", text: data?.message || `${qtyText(qty, "KG")} of ${selectedItem.name} issued to the floor · ${shiftAt().label}.`, action: historyLink })
+        const key = keyFor({ kind: "PARCHMENT", item: form.item_id, qty, notes, ...issuedForBody })
+        const { data } = await issueParchment.mutateAsync({ plantId: selectedItem.plant_id || undefined, item_id: form.item_id, qty_kg: qty, notes, request_id: key, ...issuedForBody })
+        setNotice({ tone: "success", text: `${data?.message || `${qtyText(qty, "KG")} of ${selectedItem.name} issued to the floor · ${whenText}.`}${data?.backdated ? " Back-dated." : ""}`, action: historyLink })
       } else {
-        const key = keyFor({ kind: "LOT", item: form.item_id, batch: form.batch_id, qty, notes })
+        const key = keyFor({ kind: "LOT", item: form.item_id, batch: form.batch_id, qty, notes, ...issuedForBody })
         const { data } = await createIssue.mutateAsync({
           plantId: selectedItem.plant_id || undefined,
           item_id: form.item_id, batch_id: form.batch_id || undefined, qty, reason_code: "FLOOR_ISSUE", notes,
-          external_ref: `FLOOR:${key}`,
+          external_ref: `FLOOR:${key}`, ...issuedForBody,
         })
-        const when = data?.shift_label || shiftAt().label
+        const when = `${data?.shift_label || dating.label}${data?.backdated ? " (back-dated)" : ""}`
         setNotice({ tone: "success", text: data?.idempotent ? data.message : `${qtyText(qty, selectedItem.uom)} of ${selectedItem.name} issued to the floor · ${when}. ${qtyText(Math.max(0, before - qty), selectedItem.uom)} left in stock.`, action: historyLink })
       }
       requestKey.current = { body: "", id: "" }
@@ -418,7 +433,7 @@ function MaterialFloorIssuePage() {
 
   return (
     <RoleGate allow={["Store", "PlantManager", "RMIssue"]}>
-      <ProcurementShell eyebrow="Stores" title="Material issue to floor" description="Adhesive, parchment and packing go to the floor — not to a job card or machine. The shift and date are taken from the clock when you press Issue. What goes to the floor is consumed in full. Parchment is issued by colour and kg, plastic in kg, boxes in pieces." actions={<IssueDeskTabs />} allPlants>
+      <ProcurementShell eyebrow="Stores" title="Material issue to floor" description="Adhesive, parchment and packing go to the floor — not to a job card or machine. Issued on starts at the running shift; if the material went out earlier, pick that date and shift once for everything you issue now. What goes to the floor is consumed in full. Parchment is issued by colour and kg, plastic in kg, boxes in pieces." actions={<IssueDeskTabs />} allPlants>
         {notice ? (
           <MessageBar tone={notice.tone}>
             <span data-testid="material-issue-notice">{notice.text}</span>
@@ -433,9 +448,11 @@ function MaterialFloorIssuePage() {
         ) : null}
         <div className="grid gap-3 sm:grid-cols-3" data-testid="material-issue-stats">
           <StatTile label="Materials in stock" value={String(inStock)} hint={`of ${materials.length} adhesive, parchment and packing items`} />
-          <StatTile label={`Issued · ${clock.label.replace(/^Shift [AB] · /, "")}`} value={String(issuedToday.length)} hint={todayByItem.length ? `${todayByItem.length} material${todayByItem.length === 1 ? "" : "s"}` : "nothing yet"} />
+          <StatTile label={`Issued · ${issuedOn.label.replace(/^Shift [AB] · /, "")}`} value={String(issuedToday.length)} hint={todayByItem.length ? `${todayByItem.length} material${todayByItem.length === 1 ? "" : "s"}` : "nothing yet"} />
           <StatTile label="Out of stock" value={String(materials.length - inStock)} hint="inward or pass incoming QC to issue" tone={materials.length - inStock ? "amber" : undefined} />
         </div>
+
+        <IssuedOnPicker value={issuedFor} onChange={setIssuedFor} canGoFurther={canGoFurther} noun="material" now={tick} />
 
         <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(360px,0.75fr)]">
           <WorkPanel title="1 · Pick the material" description="Tap a material, or scan the lot label or type its lot / Amigo inward number: the material and the lot are picked for you. Only stock that passed incoming QC is counted.">
@@ -543,9 +560,9 @@ function MaterialFloorIssuePage() {
                   ) : null}
                   <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-xl border border-border bg-muted/50 px-3 py-2 text-[13px]" data-testid="floor-issue-shift">
                     <Clock3 className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                    <b className="font-semibold">{clock.label}</b>
-                    <span className="text-muted-foreground">(now {clock.clock})</span>
-                    <span className="basis-full text-[11.5px] text-muted-foreground">Shift and date are taken from the clock when you press Issue.</span>
+                    <b className="font-semibold">{issuedOn.label}</b>
+                    {issuedOn.isNow ? <span className="text-muted-foreground">(now {clock.clock})</span> : <Chip tone="amber" size="xs" icon={History}>Back-dated</Chip>}
+                    <span className="basis-full text-[11.5px] text-muted-foreground">{issuedOn.isNow ? "Dated by the clock when you press Issue. Change it in Issued on above." : "This issue is dated to the shift chosen in Issued on, above."}</span>
                   </p>
                   <Field label="Note" hint="optional"><input className={cn(fieldClass, "max-sm:h-11")} value={form.notes} placeholder="e.g. for the night shift" onChange={(e) => setForm({ ...form, notes: e.target.value })} /></Field>
                   <button type="submit" data-testid="floor-issue-submit" className={cn(primaryButton, "h-11 justify-center text-[14px]")} disabled={busy || !(qtyNumber > 0)}>
@@ -556,14 +573,14 @@ function MaterialFloorIssuePage() {
               ) : (
                 <div className="rounded-xl border border-dashed border-border p-5 text-center text-[13px] text-muted-foreground">
                   <PackageCheck className="mx-auto mb-2 h-6 w-6" aria-hidden="true" />
-                  Tap a material that has stock, or scan its lot label. The quantity comes next; the shift and date come from the clock.
+                  Tap a material that has stock, or scan its lot label. The quantity comes next; the shift and date come from Issued on, above.
                 </div>
               )}
             </WorkPanel>
           </div>
         </div>
 
-        <WorkPanel title={`Issued to the floor today · ${issuedToday.length}`} description={`Business day ${clock.label.replace(/^Shift [AB] · /, "")} by material and shift (Shift B runs until 08:00 next morning). Parchment shows the coil it came from.`} action={<Link href="/inventory/issue-history" className="inline-flex min-h-11 items-center gap-1 text-[13px] font-semibold text-primary hover:underline sm:min-h-0" data-testid="material-issue-history-link"><History className="h-4 w-4" aria-hidden="true" />Issue history</Link>}>
+        <WorkPanel title={`${listDay === clock.businessDate ? "Issued to the floor today" : `Issued to the floor on ${issuedOn.dayText}`} · ${issuedToday.length}`} description={`Business day ${issuedOn.label.replace(/^Shift [AB] · /, "")} by material and shift (Shift B runs until 08:00 next morning). Parchment shows the coil it came from.`} action={<Link href="/inventory/issue-history" className="inline-flex min-h-11 items-center gap-1 text-[13px] font-semibold text-primary hover:underline sm:min-h-0" data-testid="material-issue-history-link"><History className="h-4 w-4" aria-hidden="true" />Issue history</Link>}>
           {todayByItem.length ? (
             <div className="overflow-x-auto" data-testid="floor-issue-today">
               <table className="tube-grid w-full min-w-[560px] !text-[13px]">
@@ -583,7 +600,11 @@ function MaterialFloorIssuePage() {
                 <ul className="mt-1 divide-y divide-border">
                   {issuedToday.map((row) => (
                     <li key={row.key} className="flex items-center justify-between gap-3 py-1.5 text-[12.5px]">
-                      <span className="min-w-0 truncate"><span className="font-medium">{row.name}</span><span className="text-muted-foreground"> · shift {row.shift || "—"}{row.notes ? ` · ${row.notes}` : ""}</span></span>
+                      <span className="min-w-0 truncate">
+                        <span className="font-medium">{row.name}</span><span className="text-muted-foreground"> · shift {row.shift || "—"}{row.notes ? ` · ${row.notes}` : ""}</span>
+                        {row.backdated ? <span className="ml-1.5 align-middle"><Chip tone="amber" size="xs" icon={History}>Back-dated</Chip></span> : null}
+                        {row.backdated ? <span className="block text-[11.5px] text-muted-foreground">typed by {who(row.backdatedBy || "")}, {istStamp(row.enteredAt)}</span> : null}
+                      </span>
                       <span className="shrink-0 font-semibold tabular-nums">{qtyText(row.qty, row.uom)}</span>
                     </li>
                   ))}

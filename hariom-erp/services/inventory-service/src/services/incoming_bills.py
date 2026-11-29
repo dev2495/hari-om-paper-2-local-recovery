@@ -38,6 +38,12 @@ from .procurement import canonical_hash
 from . import weight_variance as wv
 
 ENTRY_STATES = {"QC_HOLD", "BLOCKED", "UNRESTRICTED"}
+# A saved decision is locked (client 29 Nov 2026): Accept / Hold / Reject show read-only, and only these roles
+# may change one, with a QC_DECISION_CHANGE reason. There is no "QC lead" role: QC (all of QC) is the lead,
+# InwardQC enters only.
+DECIDED_STATES = {"DONE", "FAILED", "REJECTED"}
+CHANGE_ROLES = {"QC", "PlantManager", "Owner", "Admin"}
+DECISION_WORDS = {"ACCEPT": "Accept", "HOLD": "Hold", "REJECT": "Reject"}
 TYPO_GUARD = Decimal("0.15")
 MAX_QTY = Decimal("10000000")
 RETIRED_CODES = {code for _, code in RETIRED_WEIGHT_PARAMETERS}
@@ -145,10 +151,81 @@ def lot_state(lot: wv.LotFact) -> tuple[str, str]:
     return "AWAITING_INSPECTION", "Waiting"
 
 
+def decision_of(lot: wv.LotFact) -> Optional[dict[str, Any]]:
+    """The saved decision of a lot (None while it waits): kind, words, who and when."""
+    queue_state, word = lot_state(lot)
+    if queue_state not in DECIDED_STATES:
+        return None
+    status = str(lot.entity.stock_status or "").upper()
+    if queue_state == "REJECTED":
+        kind, words = "REJECT", "Rejected"
+    elif queue_state == "FAILED":
+        kind, words = "HOLD", "Held"
+    elif status == "UNRESTRICTED":
+        kind, words = "ACCEPT", "Accepted · usable"
+    elif status == "CONCESSION":
+        kind, words = "ACCEPT", "Accepted on concession"
+    else:
+        kind, words = "OTHER", word
+    inspection = lot.inspection
+    return {
+        "kind": kind, "words": words,
+        "by": getattr(inspection, "created_by", None), "at": _iso(getattr(inspection, "created_at", None)),
+        "reason_label": getattr(inspection, "reason_label", None),
+        "changed": bool(((getattr(inspection, "evaluation", None) or {}).get("decision_change"))) if inspection is not None else False,
+    }
+
+
+def change_targets(lot: wv.LotFact) -> list[str]:
+    """Where a saved decision may move: to Hold or Reject, and Hold → Accept. Concession and returned lots stay."""
+    decided = decision_of(lot)
+    status = str(lot.entity.stock_status or "").upper()
+    if decided is None:
+        return []
+    if decided["kind"] == "ACCEPT" and status == "UNRESTRICTED":
+        return ["HOLD", "REJECT"]
+    if decided["kind"] == "HOLD" and status in {"QC_HOLD", "BLOCKED"}:
+        return ["ACCEPT", "REJECT"]
+    if decided["kind"] == "REJECT" and status == "BLOCKED":
+        return ["HOLD"]
+    return []
+
+
+def change_blocked(db: Session, lot: wv.LotFact) -> Optional[str]:
+    """Why a saved decision can no longer change: the reel or lot already went to the floor."""
+    from ..models import ReelIssue
+
+    if lot.entity_type == "REEL":
+        reel = lot.entity
+        status = getattr(reel.status, "value", reel.status)
+        used = status != ReelStatus.IN_STOCK.value or Decimal(str(reel.current_weight_kg or 0)) + Decimal("0.001") < Decimal(str(reel.inward_weight_kg or 0))
+        if used or db.query(ReelIssue.id).filter(ReelIssue.reel_id == reel.id).first() is not None:
+            return f"{reel.reel_code} is already issued to the floor; its QC decision can no longer change."
+        return None
+    billed = lot.bill_qty if lot.bill_qty is not None else Decimal(str(getattr(lot.entity, "received_qty", 0) or 0))
+    if _lot_balance(db, lot) + Decimal("0.001") < billed:
+        return f"{lot.code} is already partly issued; its QC decision can no longer change."
+    return None
+
+
+def _decided_words(decided: dict[str, Any]) -> str:
+    who = str(decided.get("by") or "").strip()
+    when = ""
+    if decided.get("at"):
+        try:
+            stamp = datetime.fromisoformat(str(decided["at"])).replace(tzinfo=timezone.utc).astimezone(IST)
+            when = f"{stamp.day} {stamp:%b %H:%M}"
+        except ValueError:
+            when = ""
+    tail = ", ".join(part for part in (who, when) if part)
+    return f"{decided['words']}{f' · {tail}' if tail else ''}"
+
+
 def lot_payload(db: Session, lot: wv.LotFact, frozen: Optional[str]) -> dict[str, Any]:
     entity = lot.entity
     item = lot.item
     queue_state, word = lot_state(lot)
+    decided = decision_of(lot)
     inspection = lot.inspection
     issued = issued_reason(db, lot) if lot.weighed else None
     meta = entity.inward_metadata or {}
@@ -188,6 +265,11 @@ def lot_payload(db: Session, lot: wv.LotFact, frozen: Optional[str]) -> dict[str
         "reweigh_blocked": None if not lot.weighed else (frozen or issued),
         "origin": "OPENING_LOAD" if str(meta.get("source") or "") == "OPENING_LOAD" else None,
         "hold_reason": meta.get("hold_reason"),
+        # Locked decision (29 Nov 2026): the row shows it read-only; Change decision moves it to these.
+        "decided": decided is not None,
+        "decision": decided,
+        "can_change_to": change_targets(lot) if decided is not None else [],
+        "change_blocked": change_blocked(db, lot) if decided is not None else None,
     }
 
 
@@ -544,7 +626,31 @@ def _save_row(db, plant_id, key, receipts, row, entity_type, entity_id, current_
     if decision != "NONE" and base is not None and str(base) != current_inspection:
         who = lot.inspection.created_by if lot.inspection is not None else "someone"
         raise HTTPException(status_code=409, detail=f"Already checked by {who} since you opened the bill. Refresh the bill.")
-    if decision != "NONE" and (str(lot.entity.stock_status or "").upper() not in ENTRY_STATES or lot.rejected):
+    # A saved decision is locked (29 Nov 2026): only an explicit change by QC, the plant head or the owner, with a
+    # reason, moves it; a stale tab or a second Accept never silently overrides it.
+    decided = decision_of(lot)
+    change = bool(row.get("change"))
+    change_choice = None
+    if decision != "NONE" and decided is not None and not change:
+        raise HTTPException(status_code=409, detail=f"{lot.code} is already decided: {_decided_words(decided)}. Refresh the bill; QC, the plant head or the owner can change the decision.")
+    if change:
+        if decision == "NONE":
+            raise HTTPException(status_code=422, detail="Choose the new decision.")
+        if decided is None:
+            raise HTTPException(status_code=409, detail=f"{lot.code} has no saved decision yet. Inspect it on the sheet.")
+        roles = set(current_user.get("roles") or []) | set(current_user.get("actual_roles") or [])
+        if not roles & CHANGE_ROLES:
+            raise HTTPException(status_code=403, detail="Only QC, the plant head or the owner can change a saved QC decision.")
+        blocked = change_blocked(db, lot)
+        if blocked:
+            raise HTTPException(status_code=409, detail=blocked)
+        targets = change_targets(lot)
+        if decision not in targets:
+            allowed = " or ".join(DECISION_WORDS[target] for target in targets) or "nothing else"
+            raise HTTPException(status_code=409, detail=f"{lot.code} is {decided['words'].lower()}: it can move to {allowed}, not {DECISION_WORDS.get(decision, decision).title()}.")
+        change_choice = resolve_reason(category="QC_DECISION_CHANGE", code=row.get("change_reason_code"), note=row.get("change_reason_note"),
+                                       plant_id=plant_id, token=token_of(current_user), required=True, what="changing the QC decision")
+    elif decision != "NONE" and (str(lot.entity.stock_status or "").upper() not in ENTRY_STATES or lot.rejected):
         raise HTTPException(status_code=409, detail=f"{lot.code} is {lot_state(lot)[1].lower()}; it cannot be inspected here.")
     if new_weight:
         lot.entity.actual_qty = actual
@@ -571,12 +677,23 @@ def _save_row(db, plant_id, key, receipts, row, entity_type, entity_id, current_
             reason_code=reason_code, reason_note=(str(row.get("reason_note") or "").strip() or None),
             resolve_hold_ids=[hold.id for hold in holds] if close else [],
         )
-        response = record_quality_inspection(payload, db, plant_id, current_user, commit=False)
+        response = record_quality_inspection(payload, db, plant_id, current_user, commit=False,
+                                             extra_roles=frozenset({"PlantManager"}) if change_choice is not None else frozenset())
         if response.status in {"FAIL", "INVALID"} and not reason_code:
             failing = ", ".join(str(item.get("label") or item.get("code") or "") for item in response.failures if isinstance(item, dict)) or "a check"
             raise HTTPException(status_code=422, detail=f"{failing} is out of band: choose a reason (Incoming QC) to hold it.")
         outcome.update({"inspection_id": str(response.id), "status": response.status, "disposition": response.disposition,
                         "stock_status": response.stock_status})
+        if change_choice is not None:
+            record = db.get(InventoryQualityInspection, response.id)
+            if record is not None:
+                record.evaluation = {**(record.evaluation or {}), "decision_change": {
+                    "from": decided["kind"], "from_words": decided["words"], "from_by": decided.get("by"), "from_at": decided.get("at"),
+                    "from_inspection_id": current_inspection or None, "to": decision, "by": actor, "at": datetime.utcnow().isoformat(),
+                    "reason_code": change_choice.code, "reason_label": change_choice.label, "reason_note": change_choice.note,
+                }}
+                flag_modified(record, "evaluation")
+            outcome["changed_from"] = decided["kind"]
     if lot.line is not None:
         db.flush()
         refresh_receipt_stock(db, lot.line)
@@ -586,6 +703,21 @@ def _save_row(db, plant_id, key, receipts, row, entity_type, entity_id, current_
     released = str(lot.entity.stock_status).upper() == "UNRESTRICTED"
     outcome["message"] = (("Weighed · " if new_weight else "") + ("released for issue" if released else "held" if decision != "NONE" else "saved"))
     outcome["released"] = released
+    if change_choice is not None:
+        now_words = "Rejected" if decision == "REJECT" else "Held" if not released else "Accepted · usable"
+        outcome["message"] = f"Decision changed: {decided['words']} → {now_words}"
+        try:
+            from ..utils.audit_client import emit_audit_event
+
+            emit_audit_event(
+                token=current_user.get("token", ""), event_type="incoming_qc_decision_changed", entity_type=entity_type.lower(),
+                entity_id=str(entity_id), plant_id=str(plant_id), actor_role=str((current_user.get("roles") or ["?"])[0]), actor_email=actor,
+                summary=f"{lot.code}: QC decision changed from {decided['words']} to {now_words} ({change_choice.text})",
+                payload={"from": decided["kind"], "to": decision, "reason_code": change_choice.code, "reason_note": change_choice.note,
+                         "inspection_id": outcome.get("inspection_id")},
+            )
+        except Exception:  # the audit trail never blocks the QC desk
+            pass
     return outcome
 
 

@@ -148,6 +148,12 @@ CATEGORIES: list[dict[str, Any]] = [
          [("WC-TYPO", "Typing mistake"), ("WC-REWEIGHED", "Weighed again on the scale"),
           ("WC-WRONG-LOT", "Weight entered on the wrong reel or lot"), ("WC-SCALE", "Scale was not zeroed"),
           ("WC-OTHER", "Other (write a note)")]),
+    # Incoming QC (29 Nov 2026): a saved Accept / Hold / Reject is locked; changing it needs one of these.
+    _cat("QC_DECISION_CHANGE", "Incoming QC decision change", "Quality",
+         ["Quality › Incoming › Change decision"],
+         [("QD-WRONG-ENTRY", "Wrong decision entered"), ("QD-RETEST", "Re-tested: result changed"),
+          ("QD-FLOOR-COMPLAINT", "Problem found on the floor before issue"), ("QD-SUPPLIER-INFO", "Supplier sent new information"),
+          ("QD-PLANT-HEAD", "Plant head decided after review"), ("QD-OTHER", "Other (write a note)")]),
     _cat("QC_RULE_CHANGE", "QC rule / band change", "Quality",
          ["Quality › Stage QC rules › Save as new version", "Quality › Stage QC rules › Customer / spec override",
           "Masters › Inward QC › Band change", "Specification › Stage QC values"],

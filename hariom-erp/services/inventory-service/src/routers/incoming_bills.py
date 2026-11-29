@@ -78,6 +78,11 @@ class BillEntryRow(BaseModel):
     # The 15 % typo guard was shown and confirmed.
     confirm_far: bool = False
     idempotency_key: str = Field(min_length=8, max_length=120)
+    # Changing a saved decision (29 Nov 2026): without change=true and a QC_DECISION_CHANGE reason, a row
+    # with a decision on an already-decided lot is refused (409), so a stale tab cannot override it.
+    change: bool = False
+    change_reason_code: Optional[str] = Field(default=None, max_length=80)
+    change_reason_note: Optional[str] = Field(default=None, max_length=1000)
 
     @field_validator("entity_type", mode="before")
     @classmethod
@@ -107,6 +112,46 @@ def save_incoming_bill_entries(
             raise HTTPException(status_code=422, detail="Each row needs its own key")
         seen.add(row["idempotency_key"])
     return bills.save_entries(db, plant_id, bill_key, rows, current_user)
+
+
+class DecisionChange(BaseModel):
+    """Change decision on one lot of a bill: QC, the plant head or the owner, with a reason."""
+    model_config = ConfigDict(extra="forbid")
+
+    entity_type: str = Field(pattern="^(REEL|BATCH)$")
+    entity_id: uuid.UUID
+    decision: str = Field(pattern="^(ACCEPT|HOLD|REJECT)$")
+    change_reason_code: str = Field(min_length=1, max_length=80)
+    change_reason_note: Optional[str] = Field(default=None, max_length=1000)
+    # The INCOMING_QC reason a Hold / Reject (or closing an earlier hold) needs, as on the sheet.
+    reason_code: Optional[str] = Field(default=None, max_length=80)
+    reason_note: Optional[str] = Field(default=None, max_length=1000)
+    close_holds: bool = True
+    base_inspection_id: Optional[str] = Field(default=None, max_length=40)
+    idempotency_key: str = Field(min_length=8, max_length=120)
+
+    @field_validator("entity_type", mode="before")
+    @classmethod
+    def upper_type(cls, value: Any) -> Any:
+        return str(value or "").strip().upper()
+
+
+@quality_router.post("/incoming/bills/{bill_key}/change-decision")
+def change_incoming_decision(
+    bill_key: str,
+    payload: DecisionChange,
+    db: Session = Depends(get_db),
+    plant_id: str = Depends(get_current_plant),
+    current_user: dict = Depends(require_role(sorted(bills.CHANGE_ROLES - {"Owner", "Admin"}))),
+):
+    """Move a saved decision (Accept → Hold / Reject, Hold → Accept / Reject, Reject → Hold), never once the reel
+    or lot is issued. Saved like a sheet row, with ``change`` and its reason; the bill comes back."""
+    row = {**payload.model_dump(mode="json"), "change": True, "readings": {}, "actual_qty": None, "note": None, "confirm_far": False}
+    result = bills.save_entries(db, plant_id, bill_key, [row], current_user)
+    first = (result.get("rows") or [{}])[0]
+    if not first.get("ok"):
+        raise HTTPException(status_code=int(first.get("status_code") or 409), detail=first.get("message") or "The decision was not changed.")
+    return result
 
 
 class ReweighRequest(BaseModel):

@@ -23,6 +23,7 @@ from ..models import (
     ReelStatus,
 )
 from ..services.books import assert_books_open
+from ..services.issue_backdate import IssuedFor, check_reel_ready, ready_by, resolve_issue_moment
 from ..services.shift_rule import floor_shift_now
 from ..utils.audit_client import emit_audit_event
 from ..utils.auth import get_current_plant, get_current_plant_scope, get_current_user, require_role
@@ -112,10 +113,12 @@ class ReelIssueCreate(BaseModel):
     machine_id: Optional[uuid.UUID] = None
     # Older screens sent the winder under this name; it was silently dropped.
     winder_machine_id: Optional[uuid.UUID] = None
-    # Never chosen at the desk (client 2026-10-30): the server registers the issue now and takes the
-    # shift and business date from that moment (shift rule). Older screens still send them; they are ignored.
+    # Older screens still send these; they are ignored. The shift and business date come from ``issued_for``.
     shift: Optional[str] = None
     issue_date: Optional[date] = None
+    # The desk's "Issued on" (client 29 Nov 2026): one business date + shift for the whole batch. Left out,
+    # the server dates the issue now by the shift rule (client 2026-10-30).
+    issued_for: Optional[IssuedFor] = None
     # The whole reel / coil goes to the floor and is consumed in full (client rule 2026-10-18);
     # when given, it must equal the reel's current weight.
     issued_weight_kg: Optional[float] = Field(default=None, gt=0)
@@ -158,9 +161,10 @@ class WeightIssueCreate(BaseModel):
 
     item_id: uuid.UUID
     qty_kg: float = Field(gt=0)
-    # Derived from the moment the issue is registered (shift rule); older screens still send them.
+    # Older screens still send these; they are ignored. The shift and business date come from ``issued_for``.
     shift: Optional[str] = None
     issue_date: Optional[date] = None
+    issued_for: Optional[IssuedFor] = None
     notes: Optional[str] = Field(default=None, max_length=500)
     request_id: Optional[uuid.UUID] = None
 
@@ -228,6 +232,10 @@ class ReelIssueResponse(BaseModel):
     shift_label: Optional[str] = None
     issued_by: Optional[str] = None
     from_location_id: Optional[uuid.UUID] = None
+    # Back-dated issue (client 29 Nov 2026): typed in later than the shift it counts in.
+    backdated: bool = False
+    backdated_by: Optional[str] = None
+    entered_at: Optional[datetime] = None
     idempotent: bool = False
 
     model_config = ConfigDict(from_attributes=True)
@@ -271,6 +279,9 @@ def _serialize_issue(issue: ReelIssue, *, idempotent: bool = False) -> ReelIssue
         shift_label=shift_words(issue.shift, issue.issue_date),
         issued_by=getattr(issue, "issued_by", None),
         from_location_id=getattr(issue, "from_location_id", None) or (reel.location_id if reel is not None else None),
+        backdated=bool(getattr(issue, "backdated", False)),
+        backdated_by=getattr(issue, "backdated_by", None),
+        entered_at=getattr(issue, "entered_at", None) or issue.created_at,
         idempotent=idempotent,
     )
 
@@ -324,8 +335,9 @@ def create_reel_issue(
         raise HTTPException(status_code=404, detail="Reel not found in this plant")
     if reel.status in {ReelStatus.CONSUMED, ReelStatus.SCRAP} or float(reel.current_weight_kg or 0.0) <= 0:
         raise HTTPException(status_code=400, detail=_already_issued_detail(db, reel))
-    # Registered now: the shift and business date come from this moment (shift rule), never from the desk.
-    floor = floor_shift_now()
+    # The desk's "Issued on" shift, or now (shift rule). Future shifts, too far back and closed months refuse.
+    moment = resolve_issue_moment(payload.issued_for, current_user)
+    floor = moment.floor
     assert_books_open(db, plant_id, floor.business_date)
     if _item_type(reel.paper) in WEIGHT_ISSUE_TYPES:
         raise HTTPException(
@@ -351,6 +363,8 @@ def create_reel_issue(
     )
     if payload.issued_weight_kg > float(reel.current_weight_kg or 0.0):
         raise HTTPException(status_code=400, detail="Issued weight exceeds available reel weight")
+    # Never before the reel came in or passed incoming QC.
+    check_reel_ready(db, reel, moment)
 
     existing_open_issue = db.query(ReelIssue).filter(
         ReelIssue.reel_id == reel.id,
@@ -371,6 +385,9 @@ def create_reel_issue(
         shift=floor.shift,
         issue_date=floor.business_date,
         created_at=now,
+        entered_at=moment.entered_at,
+        backdated=moment.backdated,
+        backdated_by=moment.backdated_by,
         issued_by=current_user.get("sub"),
         from_location_id=reel.location_id,
         request_id=payload.request_id,
@@ -404,6 +421,7 @@ def create_reel_issue(
                 "from_location_id": str(reel.location_id) if reel.location_id else None,
                 "issued_weight_kg": float(payload.issued_weight_kg),
                 "physical_form": _reel_form(reel),
+                **moment.metadata(),
             },
         )
     )
@@ -418,7 +436,7 @@ def create_reel_issue(
             plant_id=str(plant_id),
             actor_role=str((current_user.get("roles") or ["?"])[0]),
             actor_email=current_user.get("sub"),
-            summary=f"{'Reel' if is_reel else 'Coil'} {reel.reel_code} issued to the floor ({payload.issued_weight_kg} kg, {'slitting' if is_reel else 'winding'}), {floor.label}",
+            summary=f"{'Reel' if is_reel else 'Coil'} {reel.reel_code} issued to the floor ({payload.issued_weight_kg} kg, {'slitting' if is_reel else 'winding'}), {floor.label}{' (back-dated)' if moment.backdated else ''}",
             payload={
                 "reel_id": str(payload.reel_id),
                 "issue_section": section,
@@ -426,6 +444,7 @@ def create_reel_issue(
                 "shift": floor.shift,
                 "issue_date": floor.business_date.isoformat(),
                 "issued_weight_kg": float(payload.issued_weight_kg),
+                **moment.metadata(),
             },
         )
     except Exception as exc:
@@ -458,7 +477,8 @@ def issue_parchment_by_weight(
         ).order_by(ReelIssue.created_at.asc()).all()
         if replay:
             return _weight_issue_replay(db, item, plant_id, replay)
-    floor = floor_shift_now()
+    moment = resolve_issue_moment(payload.issued_for, current_user)
+    floor = moment.floor
     assert_books_open(db, plant_id, floor.business_date)
     coils = (
         db.query(PaperReel)
@@ -480,10 +500,13 @@ def issue_parchment_by_weight(
         ).all()
     } if coils else set()
     coils = [coil for coil in coils if coil.id not in busy]
+    # Back-dated: only coils already in and cleared by that shift.
+    coils = ready_by(db, "REEL", coils, moment, lambda coil: coil.inward_date)
     try:
         plan = plan_weight_issue([(str(coil.id), float(coil.current_weight_kg or 0.0)) for coil in coils], payload.qty_kg)
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=f"{item.name}: {exc}") from exc
+        when = f" on {floor.label}" if moment.backdated else ""
+        raise HTTPException(status_code=400, detail=f"{item.name}{when}: {exc}") from exc
     by_id = {str(coil.id): coil for coil in coils}
     now = floor.at_utc
     touched = []
@@ -495,6 +518,7 @@ def issue_parchment_by_weight(
             consumed_weight_kg=take, remaining_weight_kg=0.0, status=ReelIssueStatus.CLOSED,
             closed_at=now, issue_mode="FLOOR", created_at=now, issued_by=current_user.get("sub"),
             from_location_id=coil.location_id, request_id=payload.request_id,
+            entered_at=moment.entered_at, backdated=moment.backdated, backdated_by=moment.backdated_by,
         )
         left = round(float(coil.current_weight_kg or 0.0) - take, 3)
         coil.current_weight_kg = 0.0 if left <= 0.0005 else left
@@ -507,7 +531,8 @@ def issue_parchment_by_weight(
             source=ReelScanSource.INVENTORY,
             event_metadata={"issue_id": str(issue.id), "issue_mode": "BY_WEIGHT", "shift": floor.shift,
                             "issue_date": floor.business_date.isoformat(), "issued_by": current_user.get("sub"),
-                            "issued_weight_kg": take, "left_kg": coil.current_weight_kg, "notes": payload.notes},
+                            "issued_weight_kg": take, "left_kg": coil.current_weight_kg, "notes": payload.notes,
+                            **moment.metadata()},
         ))
         touched.append({"issue_id": str(issue.id), "reel_code": coil.reel_code, "issued_kg": take, "left_kg": coil.current_weight_kg})
     db.commit()
@@ -518,8 +543,9 @@ def issue_parchment_by_weight(
             token=current_user.get("token", ""), event_type="parchment_issued_by_weight", entity_type="item",
             entity_id=str(item.id), plant_id=str(plant_id), actor_role=str((current_user.get("roles") or ["?"])[0]),
             actor_email=current_user.get("sub"),
-            summary=f"{issued:g} kg of {item.name} issued to the floor, {floor.label}",
-            payload={"item_id": str(item.id), "qty_kg": issued, "shift": floor.shift, "issue_date": floor.business_date.isoformat(), "coils": touched},
+            summary=f"{issued:g} kg of {item.name} issued to the floor, {floor.label}{' (back-dated)' if moment.backdated else ''}",
+            payload={"item_id": str(item.id), "qty_kg": issued, "shift": floor.shift, "issue_date": floor.business_date.isoformat(), "coils": touched,
+                     **moment.metadata()},
         )
     except Exception as exc:
         _audit_logger.warning("audit emit failed for parchment_issued_by_weight %s: %s", item.id, exc)
@@ -527,6 +553,7 @@ def issue_parchment_by_weight(
         "item_id": str(item.id), "item_code": item.item_code, "item_name": item.name, "uom": "KG",
         "issued_kg": issued, "available_after_kg": available_after, "shift": floor.shift,
         "issue_date": floor.business_date.isoformat(), "shift_label": floor.label, "issued_at": now.isoformat(),
+        "entered_at": moment.entered_at.isoformat(), "backdated": moment.backdated, "backdated_by": moment.backdated_by,
         "coils": touched, "idempotent": False,
         "message": f"{issued:g} kg of {item.name} issued to the floor · {floor.label}. {available_after:g} kg left in stock.",
     }
@@ -547,6 +574,8 @@ def _weight_issue_replay(db: Session, item: ItemMaster, plant_id: str, rows: lis
         "issued_kg": issued, "available_after_kg": available_after, "shift": first.shift,
         "issue_date": first.issue_date.isoformat(), "shift_label": label,
         "issued_at": first.created_at.isoformat() if first.created_at else None,
+        "entered_at": (first.entered_at or first.created_at).isoformat() if (first.entered_at or first.created_at) else None,
+        "backdated": bool(first.backdated), "backdated_by": first.backdated_by,
         "coils": [{"issue_id": str(row.id), "reel_code": row.reel.reel_code if row.reel else None, "issued_kg": float(row.issued_weight_kg or 0.0),
                    "left_kg": float(row.reel.current_weight_kg or 0.0) if row.reel else None} for row in rows],
         "idempotent": True,

@@ -9,6 +9,7 @@ import { QrScanner } from "@/components/common/qr-scanner"
 import { Field, MessageBar, ProcurementShell, WorkPanel, fieldClass, primaryButton, secondaryButton } from "@/components/procurement/procurement-shell"
 import { FoundChoices } from "@/components/procurement/found-choices"
 import { IssueDeskTabs } from "@/components/procurement/issue-desk-tabs"
+import { IssuedOnPicker } from "@/components/procurement/issued-on-picker"
 import { Chip } from "@/components/sales/order-chips"
 import { RoleGate } from "@/components/workspace/role-gate"
 import { useAuth } from "@/context/AuthContext"
@@ -19,12 +20,14 @@ import { canonicalPlantScopeValue, displayPlantScope } from "@/lib/plant-scope"
 import { chooseFound, compactNumber, isReady, matchWords, reelSerial, sameNumber, type FoundResult, type FoundRow } from "@/lib/lot-find"
 import { parseScanCode } from "@/lib/scan-code"
 import { pickFromText, who } from "@/lib/stock-format"
-import { shiftAt, shiftWords } from "@/lib/shift"
+import { FURTHER_BACK_ROLES, issuedOnState, shiftAt, shiftWords, type IssuedFor } from "@/lib/shift"
 import { cn } from "@/lib/utils"
 
 const ISSUABLE = ["UNRESTRICTED", "WIP"]
 /** IST time of a naive-UTC server stamp, "21:45". */
 const istTime = (value?: string | null) => value ? new Date(/[zZ]|[+-]\d\d:\d\d$/.test(value) ? value : `${value}Z`).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false }) : "—"
+/** "29 Nov 10:12" (IST) of a naive-UTC server stamp: when a back-dated issue was really typed in. */
+const istStamp = (value?: string | null) => value ? new Date(/[zZ]|[+-]\d\d:\d\d$/.test(value) ? value : `${value}Z`).toLocaleString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }).replace(",", "") : "—"
 const kg = (value: any) => `${Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 3 })} kg`
 const errorText = (error: any) => {
   const detail = error?.response?.data?.detail
@@ -94,10 +97,12 @@ export default function ReelAndCoilIssuePage() {
   const [search, setSearch] = useState("")
   const [form, setForm] = useState<"ALL" | "REEL" | "COIL">("ALL")
   const [picked, setPicked] = useState<string[]>([])
-  // No shift or date is asked (client 2026-10-30): the server dates the issue from the moment it is
-  // registered by the shift rule. The desk only shows which shift that is, from the IST clock.
+  // "Issued on" (client 29 Nov 2026): one date + shift for the whole batch, chosen once at the top. Left on
+  // now (null), the server dates the issue from the moment it is registered by the shift rule (2026-10-30).
   const [clock, setClock] = useState(() => shiftAt())
-  useEffect(() => { const timer = window.setInterval(() => setClock(shiftAt()), 20_000); return () => window.clearInterval(timer) }, [])
+  const [tick, setTick] = useState(() => new Date())
+  useEffect(() => { const timer = window.setInterval(() => { setClock(shiftAt()); setTick(new Date()) }, 20_000); return () => window.clearInterval(timer) }, [])
+  const [issuedFor, setIssuedFor] = useState<IssuedFor | null>(null)
   // One key per reel being issued: a double tap or a retry after a dropped line sends the same key, and the
   // server returns the first issue instead of issuing twice. Cleared once the reel is issued.
   const requestKeys = useRef(new Map<string, string>())
@@ -118,7 +123,9 @@ export default function ReelAndCoilIssuePage() {
   const plantsQuery = usePlants()
   const pendingQc = usePendingInventoryQuality()
   const openQuery = useReelIssues({ status: "OPEN", limit: 300 })
-  const todayQuery = useReelIssues({ date_from: clock.businessDate, date_to: clock.businessDate, limit: 300 })
+  // The issued list follows the chosen business day, so a back-dated batch shows up right after it is issued.
+  const listDay = issuedFor?.date || clock.businessDate
+  const todayQuery = useReelIssues({ date_from: listDay, date_to: listDay, limit: 300 })
   const createIssue = useCreateReelIssue()
   const recordCard = useRecordSlittingCard()
   const closeLegacy = useCloseReelIssue()
@@ -184,6 +191,8 @@ export default function ReelAndCoilIssuePage() {
   const roles = new Set([user?.role, activeRole, ...(user?.roles || [])].filter(Boolean) as string[])
   // The Incoming inspection page lets these roles in; everyone else is told to ask QC instead of a link they cannot open.
   const canOpenQc = ["QC", "InwardQC", "Store", "PlantManager", "Owner", "Admin"].some((role) => roles.has(role))
+  const canGoFurther = FURTHER_BACK_ROLES.some((role) => roles.has(role))
+  const issuedOn = issuedOnState(issuedFor, canGoFurther, tick)
   // Same test as /scan and the server: Owner and Admin too are limited to their login's plants.
   const canSeePlant = (plantId: string) => Boolean(user?.is_owner_all_plants) || [...(user?.allowed_plant_ids || []), ...(user?.allowed_plants || [])].some((value) => samePlant(value, plantId))
   // Plain plant name for a label's plant; a plant this login cannot list is just "another plant".
@@ -336,6 +345,8 @@ export default function ReelAndCoilIssuePage() {
 
   async function issueSelected() {
     if (!selected.length) return setNotice({ tone: "error", text: "Pick or scan the reels and coils going to the floor." })
+    const dating = issuedOnState(issuedFor, canGoFurther)
+    if (dating.error) return setNotice({ tone: "error", text: dating.error })
     if (inFlight.current) return
     inFlight.current = true
     setIssuing(true)
@@ -347,7 +358,7 @@ export default function ReelAndCoilIssuePage() {
       const key = requestKeys.current.get(id) || crypto.randomUUID()
       requestKeys.current.set(id, key)
       try {
-        const { data } = await createIssue.mutateAsync({ plantId: row.plant_id || undefined, reel_id: row.id, issued_weight_kg: Number(row.current_weight_kg), request_id: key })
+        const { data } = await createIssue.mutateAsync({ plantId: row.plant_id || undefined, reel_id: row.id, issued_weight_kg: Number(row.current_weight_kg), request_id: key, ...(dating.request ? { issued_for: dating.request } : {}) })
         dated = data?.shift_label || dated
         done.push(id)
         requestKeys.current.delete(id)
@@ -361,7 +372,7 @@ export default function ReelAndCoilIssuePage() {
     setPicked((current) => current.filter((id) => !done.includes(id)))
     setExtraRows((current) => current.filter((row) => !done.includes(String(row.id))))
     const slit = selected.filter((row) => done.includes(String(row.id)) && !isCoil(row)).length
-    const when = dated || shiftAt().label
+    const when = `${dated || dating.label}${dating.backdated ? " (back-dated)" : ""}`
     if (failed.length) {
       setNotice({ tone: "error", text: `${done.length} issued (${when}). Not issued — ${failed.join(" · ")}` })
     } else {
@@ -399,7 +410,7 @@ export default function ReelAndCoilIssuePage() {
       <ProcurementShell
         eyebrow="Stores"
         title="Reel & coil issue to floor"
-        description="Issue to the floor, never to a machine. The shift and date are taken from the clock when you press Issue. A reel goes to the slitter and gets a slitting card; a coil goes straight to the winders. Everything issued is used in full. Any reel that passed incoming QC can go — invoice or rate questions never hold it."
+        description="Issue to the floor, never to a machine. Issued on starts at the running shift; if the reels went out earlier, pick that date and shift once for the whole batch. A reel goes to the slitter and gets a slitting card; a coil goes straight to the winders. Everything issued is used in full. Any reel that passed incoming QC can go — invoice or rate questions never hold it."
         actions={<IssueDeskTabs />}
         allPlants
       >
@@ -421,8 +432,10 @@ export default function ReelAndCoilIssuePage() {
           <Stat icon={PackageCheck} label="Ready for the floor" value={ready.length} hint={kg(readyKg)} tone="emerald" />
           <Stat icon={Hourglass} label="Not cleared yet" value={waiting.length} hint={waiting.length ? "QC decides — see the list" : "Nothing waiting"} tone={waiting.length ? "blue" : "slate"} />
           <Stat icon={Scissors} label="Slitting cards to write" value={cardsDue.length} hint={cardsDue.length ? "Coils made + wastage" : "All written"} tone={cardsDue.length ? "amber" : "slate"} />
-          <Stat icon={Truck} label={`Issued · ${clock.label.replace(/^Shift [AB] · /, "")}`} value={today.length} hint={kg(todayKg)} tone="slate" />
+          <Stat icon={Truck} label={`Issued · ${issuedOn.label.replace(/^Shift [AB] · /, "")}`} value={today.length} hint={kg(todayKg)} tone="slate" />
         </div>
+
+        <IssuedOnPicker value={issuedFor} onChange={setIssuedFor} canGoFurther={canGoFurther} noun="reel and coil" now={tick} />
 
         <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
           <WorkPanel title="Ready for the floor" description="Passed incoming QC and in stock. Tap to pick one or more, or scan the label or type its AIT / reel, vendor reel or old mark number; the whole reel or coil goes out.">
@@ -491,9 +504,9 @@ export default function ReelAndCoilIssuePage() {
             <div className="sticky bottom-0 -mx-4 mt-3 space-y-3 border-t border-border bg-card/95 px-4 pt-3 backdrop-blur sm:-mx-5 sm:px-5">
               <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-xl border border-border bg-muted/50 px-3 py-2 text-[13px]" data-testid="floor-issue-shift">
                 <Clock3 className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                <b className="font-semibold">{clock.label}</b>
-                <span className="text-muted-foreground">(now {clock.clock})</span>
-                <span className="basis-full text-[11.5px] text-muted-foreground sm:basis-auto">Shift and date are taken from the clock when you press Issue.</span>
+                <b className="font-semibold">{issuedOn.label}</b>
+                {issuedOn.isNow ? <span className="text-muted-foreground">(now {clock.clock})</span> : <Chip tone="amber" size="xs" icon={History}>Back-dated</Chip>}
+                <span className="basis-full text-[11.5px] text-muted-foreground sm:basis-auto">{issuedOn.isNow ? "Dated by the clock when you press Issue. Change it in Issued on above." : "Every reel and coil below is dated to this shift (Issued on, above)."}</span>
               </p>
               <div className="flex flex-wrap items-center gap-2">
                 {selected.length ? (
@@ -597,7 +610,7 @@ export default function ReelAndCoilIssuePage() {
             ) : <p className="text-sm text-muted-foreground">No paper reels or coils in stock.</p>}
           </WorkPanel>
 
-          <WorkPanel title={`Issued today · ${today.length}`} description={`Business day ${clock.label.replace(/^Shift [AB] · /, "")}: Shift A from 08:00 and Shift B until 08:00 next morning.`} action={<Link href="/inventory/issue-history" className="inline-flex min-h-11 items-center gap-1 text-[13px] font-semibold text-primary hover:underline sm:min-h-0" data-testid="reel-issue-history-link"><History className="h-4 w-4" aria-hidden="true" />Issue history</Link>}>
+          <WorkPanel title={`${issuedOn.isNow || listDay === clock.businessDate ? "Issued today" : `Issued on ${issuedOn.dayText}`} · ${today.length}`} description={`Business day ${issuedOn.label.replace(/^Shift [AB] · /, "")}: Shift A from 08:00 and Shift B until 08:00 next morning. Back-dated rows show who typed them in and when.`} action={<Link href="/inventory/issue-history" className="inline-flex min-h-11 items-center gap-1 text-[13px] font-semibold text-primary hover:underline sm:min-h-0" data-testid="reel-issue-history-link"><History className="h-4 w-4" aria-hidden="true" />Issue history</Link>}>
             {today.length ? (
               <div className="overflow-x-auto">
                 <table className="tube-grid w-full min-w-[560px]">
@@ -607,7 +620,11 @@ export default function ReelAndCoilIssuePage() {
                       <tr key={row.id}>
                         <td className="font-medium">{row.reel_code}<span className="block text-[12px] font-normal text-muted-foreground">{row.paper_code || ""}</span></td>
                         <td>{row.issue_section === "SLITTING_SECTION" ? "Slitter" : "Winders"}</td>
-                        <td>{shiftWords(row.shift, row.issue_date).replace(/ · .*$/, "")} · {istTime(row.issued_at || row.created_at)}<span className="block text-[12px] text-muted-foreground">{row.issued_by ? who(row.issued_by) : ""}</span></td>
+                        <td>
+                          {row.backdated ? shiftWords(row.shift, row.issue_date).replace(/ · .*$/, "") : `${shiftWords(row.shift, row.issue_date).replace(/ · .*$/, "")} · ${istTime(row.issued_at || row.created_at)}`}
+                          {row.backdated ? <span className="ml-1.5 align-middle"><Chip tone="amber" size="xs" icon={History} title={`Typed in by ${who(row.backdated_by || row.issued_by || "")} on ${istStamp(row.entered_at)}`}>Back-dated</Chip></span> : null}
+                          <span className="block text-[12px] text-muted-foreground">{row.backdated ? `typed by ${who(row.backdated_by || row.issued_by || "")}, ${istStamp(row.entered_at)}` : row.issued_by ? who(row.issued_by) : ""}</span>
+                        </td>
                         <td className="text-right tabular-nums">{kg(row.issued_weight_kg)}</td>
                         <td>{row.issue_section !== "SLITTING_SECTION" ? <span className="text-muted-foreground">—</span> : row.slitting_card ? `${row.slitting_card.coils_made} coils · ${kg(row.slitting_card.wastage_kg)} wastage` : <span className="font-semibold text-signal-amber-ink">To write</span>}</td>
                       </tr>

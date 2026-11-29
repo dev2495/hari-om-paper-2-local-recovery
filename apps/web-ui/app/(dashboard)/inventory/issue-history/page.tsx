@@ -16,6 +16,7 @@ import { IssueDeskTabs } from "@/components/procurement/issue-desk-tabs"
 import { RoleGate } from "@/components/workspace/role-gate"
 import { useAuth } from "@/context/AuthContext"
 import { usePeopleVersion } from "@/hooks/use-people"
+import { Chip } from "@/components/sales/order-chips"
 import { csvCell, issueHistoryApi, type IssueHistoryFilters, type IssueHistoryRow } from "@/lib/api-issue-history"
 import { shiftAt } from "@/lib/shift"
 import { dayText, errorText, pickFromText, qtyText, who } from "@/lib/stock-format"
@@ -74,11 +75,12 @@ function IssueHistory() {
   const month = String(filters.date_to || today).slice(0, 7)
 
   function exportCsv() {
-    const header = ["Shift day", "Date (IST)", "Time (IST)", "Shift", "Material code", "Material", "Reel / lot", "Kind", "Quantity", "Unit", "Went to", "Card", "Issued by", "Picked from rack", "Note"]
+    const header = ["Shift day", "Date (IST)", "Time (IST)", "Shift", "Material code", "Material", "Reel / lot", "Kind", "Quantity", "Unit", "Went to", "Card", "Issued by", "Picked from rack", "Note", "Back-dated", "Typed in (IST)", "Typed by"]
     const body = rows.map((row) => [
-      row.day || "", istDate(row.issued_at) || row.day || "", istTime(row.issued_at), shiftName(row), row.item_code, row.item_name, row.lot || "", row.lot_kind,
+      row.day || "", row.backdated ? row.day || "" : istDate(row.issued_at) || row.day || "", row.backdated ? "" : istTime(row.issued_at), shiftName(row), row.item_code, row.item_name, row.lot || "", row.lot_kind,
       String(row.qty), row.uom, row.to, row.card_label || "", row.issued_by ? who(row.issued_by) : "Not recorded",
       row.from_location ? `${row.from_location.name} (${row.from_location.code})` : "", row.note || "",
+      row.backdated ? "Yes" : "", row.backdated ? `${istDate(row.entered_at)} ${istTime(row.entered_at)}`.trim() : "", row.backdated ? who(row.backdated_by || row.issued_by || "") : "",
     ])
     const text = [header, ...body].map((line) => line.map(csvCell).join(",")).join("\r\n")
     const blob = new Blob([`﻿${text}`], { type: "text/csv;charset=utf-8" })
@@ -95,7 +97,7 @@ function IssueHistory() {
       <ProcurementShell
         eyebrow="Stores"
         title="Issue history"
-        description="Every issue to the floor from both desks. The date is the shift's business day (Shift A 08:00–20:00, Shift B 20:00–08:00 next morning), taken from the clock when the issue was registered. These are the quantities the stock book counts as Issued."
+        description="Every issue to the floor from both desks. The date is the shift's business day (Shift A 08:00–20:00, Shift B 20:00–08:00 next morning): the clock when the issue was registered, or the Issued on shift the desk chose. Back-dated issues are tagged with who typed them in and when. These are the quantities the stock book counts as Issued."
         actions={<IssueDeskTabs />}
         allPlants
       >
@@ -150,7 +152,7 @@ function IssueHistory() {
 
         <WorkPanel
           title={`Issues · ${rows.length}${query.data?.truncated ? "+" : ""}`}
-          description="Newest first. Time is when the issue was registered (India time)."
+          description="Newest first. Time is when the issue was registered (India time); a back-dated issue shows its shift and when it was typed in."
           action={<button type="button" className={secondaryButton} onClick={exportCsv} disabled={!rows.length} data-testid="issue-history-csv"><Download className="h-4 w-4" aria-hidden="true" />CSV</button>}
         >
           {query.data?.truncated ? <MessageBar tone="info">Only the newest {rows.length} issues are shown. Narrow the dates to see the rest.</MessageBar> : null}
@@ -161,8 +163,16 @@ function IssueHistory() {
                 <tbody>
                   {rows.map((row) => (
                     <tr key={row.id} data-testid="issue-history-row">
-                      <td className="whitespace-nowrap">{dayText(istDate(row.issued_at) || row.day)}<span className="block text-[12px] text-muted-foreground">{istTime(row.issued_at) || "—"}</span></td>
-                      <td className="whitespace-nowrap font-medium">{shiftName(row)}{row.day && istDate(row.issued_at) && istDate(row.issued_at) !== row.day ? <span className="block text-[12px] font-normal text-muted-foreground">of {dayText(row.day)}</span> : null}</td>
+                      {row.backdated ? (
+                        <td className="whitespace-nowrap" data-testid="issue-history-backdated">
+                          {dayText(row.day)}
+                          <span className="mt-0.5 block"><Chip tone="amber" size="xs" icon={History} title="Typed in after its shift, dated with Issued on">Back-dated</Chip></span>
+                          <span className="block text-[12px] text-muted-foreground">typed {dayText(istDate(row.entered_at))} {istTime(row.entered_at)}{row.backdated_by || row.issued_by ? ` by ${who(row.backdated_by || row.issued_by || "")}` : ""}</span>
+                        </td>
+                      ) : (
+                        <td className="whitespace-nowrap">{dayText(istDate(row.issued_at) || row.day)}<span className="block text-[12px] text-muted-foreground">{istTime(row.issued_at) || "—"}</span></td>
+                      )}
+                      <td className="whitespace-nowrap font-medium">{shiftName(row)}{!row.backdated && row.day && istDate(row.issued_at) && istDate(row.issued_at) !== row.day ? <span className="block text-[12px] font-normal text-muted-foreground">of {dayText(row.day)}</span> : null}</td>
                       <td><span className="font-medium">{row.item_name}</span><span className="block text-[12px] text-muted-foreground">{row.item_code}</span></td>
                       <td className="whitespace-nowrap"><span className="font-mono font-semibold">{row.lot || "—"}</span><span className="block text-[12px] text-muted-foreground">{row.lot_kind}{row.vendor_reel_no ? ` · vendor ${row.vendor_reel_no}` : ""}</span></td>
                       <td className="num whitespace-nowrap font-semibold tabular-nums">{qtyText(row.qty, row.uom as any)}</td>

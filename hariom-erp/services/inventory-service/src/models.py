@@ -694,6 +694,11 @@ class ReelIssue(Base):
     from_location_id = Column(UUID(as_uuid=True), nullable=True)
     request_id = Column(UUID(as_uuid=True), nullable=True, index=True)
     created_at = Column(DateTime, default=datetime.utcnow)
+    # Back-dated issue (client 29 Nov 2026): issue_date / shift (and created_at, a moment inside that shift)
+    # are the shift the desk chose; entered_at is when it was really typed in, by backdated_by.
+    entered_at = Column(DateTime, nullable=True)
+    backdated = Column(Boolean, nullable=False, default=False, server_default=text("false"))
+    backdated_by = Column(String(200), nullable=True)
 
     reel = relationship("PaperReel", back_populates="issues")
 

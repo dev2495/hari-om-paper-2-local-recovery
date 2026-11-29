@@ -162,7 +162,7 @@ async def create_issue(request: Request, token: str = Depends(get_token)):
     except Exception:
         body = {}
     if isinstance(body, dict):
-        await assert_not_backdated(token, plant_id, effective_date=body.get("date") or body.get("effective_date"))
+        await assert_not_backdated(token, plant_id, effective_date=_issued_for_day(body) or body.get("date") or body.get("effective_date"))
     response = await proxy_to_service(
         INVENTORY_SERVICE_URL, "/issue/", request, token,
         json_body=body if body else None,
@@ -993,9 +993,25 @@ async def get_reel_label(reel_id: str, request: Request, token: str = Depends(ge
     return await proxy_to_service(INVENTORY_SERVICE_URL, f"/inventory/labels/reels/{reel_id}", request, token)
 
 
+def _issued_for_day(body: dict):
+    """The business date of a desk's "Issued on" choice (back-dated issue, client 29 Nov 2026), if any."""
+    chosen = body.get("issued_for") if isinstance(body, dict) else None
+    if not isinstance(chosen, dict):
+        return None
+    return chosen.get("date") or (str(chosen.get("at"))[:10] if chosen.get("at") else None)
+
+
 @router.post("/reel-issues")
 async def create_reel_issue(request: Request, token: str = Depends(get_token)):
-    response = await proxy_to_service(INVENTORY_SERVICE_URL, "/reel-issues", request, token)
+    plant_id = request.headers.get("X-Plant-ID", "")
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    if isinstance(body, dict):
+        # A back-dated issue may not land in a closed month (the service checks the same, by shift).
+        await assert_not_backdated(token, plant_id, effective_date=_issued_for_day(body))
+    response = await proxy_to_service(INVENTORY_SERVICE_URL, "/reel-issues", request, token, json_body=body if body else None)
     await emit_from_response(
         response,
         token=token,
@@ -1017,7 +1033,7 @@ async def issue_parchment_by_weight(request: Request, token: str = Depends(get_t
     except Exception:
         body = {}
     if isinstance(body, dict):
-        await assert_not_backdated(token, plant_id, effective_date=body.get("issue_date"))
+        await assert_not_backdated(token, plant_id, effective_date=_issued_for_day(body))
     response = await proxy_to_service(INVENTORY_SERVICE_URL, "/reel-issues/by-weight", request, token, json_body=body if body else None)
     await emit_from_response(
         response,
@@ -1202,6 +1218,16 @@ async def save_incoming_bill_entries(bill_key: str, request: Request, token: str
     from src.services.incoming_bill_events import notify_bill_entries
 
     response = await proxy_to_service(INVENTORY_SERVICE_URL, f"/inventory/quality/incoming/bills/{bill_key}/entries", request, token)
+    await notify_bill_entries(response, request, token)
+    return response
+
+
+@router.post("/quality/incoming/bills/{bill_key}/change-decision")
+async def change_incoming_decision(bill_key: str, request: Request, token: str = Depends(get_token)):
+    """Change a saved incoming QC decision (29 Nov 2026): QC, the plant head or the owner, with a reason."""
+    from src.services.incoming_bill_events import notify_bill_entries
+
+    response = await proxy_to_service(INVENTORY_SERVICE_URL, f"/inventory/quality/incoming/bills/{bill_key}/change-decision", request, token)
     await notify_bill_entries(response, request, token)
     return response
 

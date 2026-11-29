@@ -20,6 +20,7 @@ from ..models import (
     TransactionType,
 )
 from ..services.books import assert_books_open, ist_today
+from ..services.issue_backdate import IssuedFor, batch_inward_day, check_batch_ready, ready_by, resolve_issue_moment
 from ..services.shift_rule import floor_shift_now
 from ..services import (
     get_batch_balance,
@@ -101,6 +102,8 @@ class IssueCreate(BaseModel):
     effective_date: Optional[date] = None
     customer_id: Optional[uuid.UUID] = None
     sales_order_id: Optional[uuid.UUID] = None
+    # The desk's "Issued on" (client 29 Nov 2026): one business date + shift for the whole batch; left out = now.
+    issued_for: Optional[IssuedFor] = None
 
 
 class IssueResponse(BaseModel):
@@ -116,6 +119,9 @@ class IssueResponse(BaseModel):
     effective_date: Optional[date] = None
     shift_label: Optional[str] = None
     issued_at: Optional[datetime] = None
+    backdated: bool = False
+    backdated_by: Optional[str] = None
+    entered_at: Optional[datetime] = None
     idempotent: bool = False
 
 
@@ -148,7 +154,9 @@ def _replayed_issue(db: Session, plant_id: str, external_ref: str, item: ItemMas
         transaction_id=first.id, item_id=first.item_id, batch_id=first.batch_id, qty_issued=qty,
         item_balance=get_item_balance(str(first.item_id), db), batch_balance=get_batch_balance(str(first.batch_id), db),
         message=f"Already issued: {_qty_text(qty, item.uom.value)} of {item.name} went to the floor · {label}. Nothing was issued twice.",
-        shift=meta.get("shift"), effective_date=first.effective_date, shift_label=label, issued_at=first.created_at, idempotent=True,
+        shift=meta.get("shift"), effective_date=first.effective_date, shift_label=label, issued_at=first.created_at,
+        backdated=bool(meta.get("backdated")), backdated_by=meta.get("backdated_by"), entered_at=meta.get("entered_at") or first.created_at,
+        idempotent=True,
     )
 
 
@@ -164,9 +172,10 @@ def create_issue(
     shift = str(issue.shift or "").strip().upper() or None
     if shift and shift not in VALID_SHIFTS:
         raise HTTPException(status_code=400, detail="Invalid shift")
-    # Registered now (client 2026-10-30): a floor issue never takes a shift or date from the desk; both come
-    # from this moment by the shift rule (A 08-20, B 20-08 IST; the business date is the day the shift began).
-    floor = floor_shift_now()
+    # A floor issue is dated to the desk's "Issued on" shift (client 29 Nov 2026), or registered now when none is
+    # chosen (client 2026-10-30), by the shift rule (A 08-20, B 20-08 IST; the business date is the day it began).
+    moment = resolve_issue_moment(issue.issued_for if reason_code == "FLOOR_ISSUE" else None, current_user)
+    floor = moment.floor
     if reason_code == "FLOOR_ISSUE":
         shift = floor.shift
     elif not shift:
@@ -206,6 +215,17 @@ def create_issue(
     assert_books_open(db, plant_id, effective_date_value)
     # A chosen lot is checked on its own balance below (it may be released by concession).
     cleared = [] if issue.batch_id else _issuable_batches(db, issue.item_id, plant_id)
+    if cleared and moment.backdated:
+        # Back-dated: only lots already in and cleared by that shift, oldest first.
+        ready = {lot.id for lot in ready_by(db, "BATCH", [lot for lot, _ in cleared], moment, lambda lot: batch_inward_day(db, lot))}
+        cleared = [(lot, balance) for lot, balance in cleared if lot.id in ready]
+    if moment.backdated and not issue.batch_id:
+        try:
+            check_issue_quantity(issue.qty, uom, sum(balance for _, balance in cleared), item.name)
+        except HTTPException as exc:
+            if exc.status_code != 400:
+                raise
+            raise HTTPException(status_code=400, detail=f"{exc.detail} Lots that came in or passed QC after {floor.label} don't count for an issue dated then.") from None
     check_issue_quantity(issue.qty, uom, float("inf") if issue.batch_id else sum(balance for _, balance in cleared), item.name)
 
     selected_batch_id = issue.batch_id
@@ -232,6 +252,7 @@ def create_issue(
                            + ("it was rejected by incoming QC." if str(batch.stock_status).upper() == "BLOCKED" else "it has not passed incoming QC yet.")
                            + " Only QC-cleared lots go to the floor.",
         )
+        check_batch_ready(db, batch, moment)
         batch_left = get_batch_balance(str(selected_batch_id), db)
         if float(issue.qty) > batch_left + 1e-9:
             raise HTTPException(
@@ -271,6 +292,7 @@ def create_issue(
                 "shift": shift,
                 "issued_by": current_user.get("sub"),
                 "issued_at": floor.at_utc.isoformat(),
+                **moment.metadata(),
                 "reason_code": reason_code,
                 "notes": issue.notes,
                 "allow_raw_paper_exception": bool(issue.allow_raw_paper_exception),
@@ -305,6 +327,7 @@ def create_issue(
                 "reason_code": reason_code,
                 "effective_date": effective_date_value.isoformat(),
                 "manual_exception": reason_code != "FLOOR_ISSUE",
+                **moment.metadata(),
             },
         )
     except Exception as exc:
@@ -320,6 +343,7 @@ def create_issue(
         batch_balance=get_batch_balance(str(selected_batch_id), db),
         message=(f"Issued {_qty_text(issue.qty, uom)} of {item.name} to the floor · {label}" if reason_code == "FLOOR_ISSUE" else f"Issued {issue.qty} {item.uom.value} of {item.name} as a manual exception against production"),
         shift=shift, effective_date=effective_date_value, shift_label=label, issued_at=floor.at_utc,
+        backdated=moment.backdated, backdated_by=moment.backdated_by, entered_at=moment.entered_at,
     )
 
 

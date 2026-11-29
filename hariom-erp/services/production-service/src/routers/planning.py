@@ -4072,6 +4072,9 @@ def _check_parchment_master(colour: str, colour_id: Any, token: str, plant_id: s
     if colours.status_code != 200 or vendors.status_code != 200:
         raise unavailable
     vendor_names = {str(row.get("id")): str(row.get("name") or "").strip() for row in vendors.json() or []}
+    # Box labels drop the vendor from "NAME / VENDOR" by matching these names (client 29 Nov 2026).
+    from ..boxes import remember_vendor_names
+    remember_vendor_names(vendor_names.values())
     wanted_id = str(colour_id or "").strip().lower()
     wanted = colour.strip().lower()
     for row in colours.json() or []:

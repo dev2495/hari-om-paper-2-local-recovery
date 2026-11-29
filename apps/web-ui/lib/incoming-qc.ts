@@ -279,7 +279,20 @@ export type BillLot = {
   last_inspection?: { id: string; status: string; disposition?: string | null; failures?: string[]; readings?: Record<string, any>; reason_label?: string | null } | null
   inspection_holds?: Array<{ id: string; reason: string }>
   quality_profile?: { parameters?: QcParameterRule[] } | null
+  /** A saved Accept / Hold / Reject (29 Nov 2026): the row is read-only; Change decision moves it. */
+  decided?: boolean
+  decision?: { kind: "ACCEPT" | "HOLD" | "REJECT" | "OTHER"; words: string; by?: string | null; at?: string | null; reason_label?: string | null; changed?: boolean } | null
+  can_change_to?: BillDecision[]
+  change_blocked?: string | null
   [key: string]: any
+}
+
+/** Roles that may change a saved incoming decision. There is no "QC lead" role: QC (all of QC) is the lead. */
+export const DECISION_CHANGE_ROLES = ["QC", "PlantManager", "Owner", "Admin"]
+
+/** Whether a lot already carries a saved decision (its row is read-only). */
+export function isDecided(lot: BillLot): boolean {
+  return Boolean(lot.decided)
 }
 
 export const parseQty = (value: unknown): number | null => {
@@ -365,6 +378,7 @@ export function planRow(lot: BillLot, entry?: BillRowEntry): BillRowPlan {
     else if (typed != null && typed <= 0) problem = "The weight must be above zero"
     else if (decision === "ACCEPT" && lot.weight_required_for_accept !== false && rowActual(lot, row) == null) problem = "Weigh it first: Accept needs the actual weight"
     else if (decision !== "NONE" && lot.can_enter === false) problem = "This lot cannot be inspected now"
+    else if (decision !== "NONE" && explicit && isDecided(lot)) problem = "Already decided: use Change decision"
     else if (needsReason && !row.reasonCode) problem = failing.length ? `Choose why ${failing.join(", ")} is out of band` : "Choose a reason"
     else if (needsReason && /(^|[^A-Z0-9])OTHERS?($|[^A-Z0-9])/.test(row.reasonCode.toUpperCase()) && row.reasonNote.trim().length < 5) problem = "Write a short note for Other"
     else if (typo && !row.confirmFar) problem = `${typo}. Confirm it.`
@@ -394,13 +408,14 @@ export function billRowPayload(lot: BillLot, entry: BillRowEntry, idempotencyKey
   }
 }
 
-/** "Accept all weighed": Accept on every weighed row with no out-of-band reading that is still open. */
+/** "Accept all weighed": Accept on every weighed row with no out-of-band reading that is still undecided.
+ * A lot with a saved decision is never touched (29 Nov 2026). */
 export function acceptAllWeighed(lots: BillLot[], entries: Record<string, BillRowEntry>): Record<string, BillRowEntry> {
   const next = { ...entries }
   for (const lot of lots) {
     const entry = next[lot.key] || EMPTY_BILL_ROW
-    if (rowActual(lot, entry) == null || lot.rejected || lot.can_enter === false) continue
-    if (lot.queue_state !== "AWAITING_INSPECTION" && !entry.decision) continue
+    if (rowActual(lot, entry) == null || lot.rejected || lot.can_enter === false || isDecided(lot)) continue
+    if (lot.queue_state !== "AWAITING_INSPECTION") continue
     if (failingChecks(lot, entry).length) continue
     next[lot.key] = { ...entry, decision: "ACCEPT" }
   }

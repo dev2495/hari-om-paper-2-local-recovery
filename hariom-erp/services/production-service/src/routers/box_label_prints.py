@@ -86,7 +86,10 @@ def _print_dict(row: BoxLabelPrint) -> dict[str, Any]:
 def _card_header(job: JobCard) -> dict[str, Any]:
     fields = box_rules.label_fields(job)
     snap = job.spec_snapshot or {}
-    return {**fields, "job_card_id": str(job.id), "lot_no": job.job_card_no, "colour": clean_colour(fields.get("colour")), "status": job.status,
+    # colour: the master name without its vendor (matched by name); colour_full: as saved, for the desk to clean
+    # with the vendor list it reads itself (client 29 Nov 2026).
+    return {**fields, "job_card_id": str(job.id), "lot_no": job.job_card_no, "colour": clean_colour(fields.get("colour")),
+            "colour_full": fields.get("colour") or "", "status": job.status,
             "current_stage": job.current_stage, "public_origin": os.getenv("PUBLIC_APP_ORIGIN", "").strip().rstrip("/"), "box_master_code": snap.get("box_code") or snap.get("box"), "denier": snap.get("denier") or ""}
 
 

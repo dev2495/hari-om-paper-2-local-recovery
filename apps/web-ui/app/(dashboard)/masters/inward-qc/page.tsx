@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
-import { Suspense, useEffect, useMemo, useState } from "react"
+import { Suspense, useEffect, useMemo, useRef, useState } from "react"
 import { ArrowUpRight, ChevronRight, Layers, RefreshCw, Save, Search, Tag } from "lucide-react"
 
 import { MATERIAL_TYPES, MaterialTypeTabs, materialTypeMeta } from "@/components/qc/MaterialTypeTabs"
@@ -53,6 +53,9 @@ function masterNominals(type: string, item: any, papers: any[], adhesives: any[]
 function ToleranceWorkspace() {
   const params = useSearchParams()
   const initialType = MATERIAL_TYPES.some((type) => type.value === params.get("type")) ? String(params.get("type")) : "RAW_PAPER"
+  // ?check=cobb (from QC checks › "Set one rule for every line", 29 Nov 2026): the default-for-every-line editor
+  // opens with that check marked and in view.
+  const focusCheck = String(params.get("check") || "")
   const [materialType, setMaterialType] = useState(initialType)
   const meta = materialTypeMeta(materialType)
   const data = useQualityStandardTolerances(materialType)
@@ -135,6 +138,15 @@ function ToleranceWorkspace() {
   }, [signature, parameters.length])
 
   useEffect(() => { setSelected({ scope: "TYPE", key: "", label: `All ${materialTypeMeta(materialType).label.toLowerCase()}` }); setError(""); setNotice("") }, [materialType])
+  const focusDone = useRef(false)
+  useEffect(() => {
+    if (!focusCheck || focusDone.current || !parameters.length) return
+    focusDone.current = true
+    const label = parameters.find((row) => row.parameter_key === focusCheck)?.label
+    if (!label) return
+    setNotice(`Set the ${label} band under "All ${meta.label.toLowerCase()}" and save: it becomes the rule for every line. A line or group with its own band keeps it.`)
+    window.setTimeout(() => document.getElementById(`band-${focusCheck}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 120)
+  }, [focusCheck, parameters]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const master = selectedItem ? masterNominals(materialType, selectedItem, paperRows, adhesiveRows) : null
   const unsynced = items.filter((item) => {
@@ -275,7 +287,7 @@ function ToleranceWorkspace() {
                     const line = lines[code] || blankBand
                     const inherited = selectedItem?.bands?.[code]
                     return (
-                      <tr key={code}>
+                      <tr key={code} id={`band-${code}`} className={cn(code === focusCheck && selected.scope === "TYPE" && "bg-signal-amber-soft/60")} data-testid={code === focusCheck ? "band-focus" : undefined}>
                         <td><p className="font-medium">{parameter.label}</p><p className="text-[11.5px] text-muted-foreground">{parameter.unit || "no unit"}{parameter.required ? "" : " · optional"}</p></td>
                         {selectedItem ? <td><input className={cn(fieldClass, "w-24")} type="number" step="any" aria-label={`${parameter.label} nominal`} value={nominals[code] ?? ""} onChange={(e) => setNominals({ ...nominals, [code]: e.target.value })} placeholder={master?.values[code] != null ? String(master.values[code]) : ""} /></td> : null}
                         <td>
