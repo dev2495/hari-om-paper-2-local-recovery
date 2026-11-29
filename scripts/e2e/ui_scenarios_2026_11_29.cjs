@@ -470,3 +470,20 @@ module.exports.legacyprint = async function legacyprint(browser, jobCardId, disp
   await shot(page, "dispatch-challan-print-legacy-desktop-light")
   await page.context().close()
 }
+
+/** Goods inward against a dated PO: the open PO quick actions (pull next delivery / make a dated PO) show. */
+module.exports.inward = async function inward(browser, vendorName, poNo) {
+  const page = await newPage(browser, "nverify.store.a@example.com")
+  await go(page, "/purchase/inward", 4000)
+  const selects = page.locator("main select")
+  await selects.nth(1).selectOption({ label: vendorName })
+  await page.waitForTimeout(1500)
+  const option = await selects.nth(2).locator("option").filter({ hasText: poNo }).first().getAttribute("value")
+  await selects.nth(2).selectOption(option)
+  await page.waitForTimeout(3000)
+  const actions = await page.getByTestId("grn-open-po-actions").innerText().catch(() => "")
+  say(/Pull/i.test(actions) && /dated PO/i.test(actions), "Goods inward on a dated PO shows Pull next delivery + Make dated PO", actions.replace(/\s+/g, " ").slice(0, 200))
+  await page.getByTestId("grn-open-po-actions").scrollIntoViewIfNeeded().catch(() => {})
+  await shot(page, "purchase-goods-inward-open-po-actions-desktop-light", { full: false })
+  await page.context().close()
+}
