@@ -154,13 +154,7 @@ const navigationUnits: NavGroup[] = [
   {
     title: "Purchasing",
     items: [
-      {
-        name: "Purchase orders",
-        href: "/purchase",
-        icon: FileText,
-        description: "Scheduled drafts to send, POs waiting approval, sent and waiting delivery, and every PO.",
-        roles: ["Owner", "Admin", "Store", "Planner", "PlantManager"],
-      },
+      // Order (29 Nov 2026): planner, open POs, purchase orders, expected arrivals, then the rest; each once.
       {
         name: "Purchase planner",
         href: "/purchase/scheduler",
@@ -170,6 +164,13 @@ const navigationUnits: NavGroup[] = [
       },
       // R2 (29 Nov 2026): the vendor agreement (grades, rates, total kg) that dated POs are called off from.
       { name: "Open POs", href: "/purchase/open-orders", icon: FileText, description: "Open POs per vendor: rates, total kg, called off, received and balance; the Owner approves and amends.", roles: ["Owner", "Admin", "Store", "Planner", "PlantManager", "GRN"] },
+      {
+        name: "Purchase orders",
+        href: "/purchase",
+        icon: FileText,
+        description: "Scheduled drafts to send, POs waiting approval, sent and waiting delivery, and every PO.",
+        roles: ["Owner", "Admin", "Store", "Planner", "PlantManager"],
+      },
       { name: "Expected arrivals", href: "/purchase/supplier-deliveries", icon: Truck, description: "What vendors should deliver: overdue, today, this week and later, each with Make GRN.", roles: ["Owner", "Admin", "Store", "Planner", "PlantManager", "GRN"] },
       { name: "Create purchase order", href: "/purchase/new", icon: FileText, description: "Multi-item PO with automatic numbering and vendor terms.", roles: ["Owner", "Admin", "Store", "Planner", "PlantManager"] },
       { name: "Purchase requisitions", href: "/purchase/requisitions", icon: FileText, description: "Request a tool or material for Owner approval." },
