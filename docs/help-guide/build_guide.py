@@ -31,12 +31,12 @@ GROUPS = [
     ("make", "Production, quality and dispatch", range(10, 20), "#0f766e"),
     ("buy", "Purchasing, stores and inward", range(20, 25), "#d97706"),
     ("run", "Stock control, reports and setup", range(25, 30), "#7c3aed"),
-    ("gate", "Gate and documents", range(30, 40), "#be123c"),
+    ("gate", "Gate, documents and transport", range(30, 40), "#be123c"),
 ]
 ROLE_COLORS = {
     "sales": "#2563eb", "owner": "#7c3aed", "admin": "#7c3aed", "planner": "#0f766e", "operator": "#d97706",
     "qc": "#e11d48", "inward qc": "#e11d48", "in-process qc": "#e11d48", "store": "#16a34a", "grn": "#16a34a",
-    "dispatch": "#ea580c", "accounts": "#0891b2", "watchman": "#be123c", "visitor": "#64748b", "host": "#64748b", "plant manager": "#4f46e5", "rm issue": "#65a30d", "system": "#64748b",
+    "dispatch": "#ea580c", "accounts": "#0891b2", "transport": "#0369a1", "watchman": "#be123c", "visitor": "#64748b", "host": "#64748b", "plant manager": "#4f46e5", "rm issue": "#65a30d", "system": "#64748b",
 }
 
 
