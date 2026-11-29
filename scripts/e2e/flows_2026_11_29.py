@@ -1,4 +1,9 @@
 #!/usr/bin/env python3
+# ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
+# NEVER POINT THIS AT LIVE. It writes test data through the BFF AND edits the local Postgres databases directly
+# (it moves rows back in time). It refuses to run unless ERP_ISOLATED_VERIFY=1 is set, the BFF and Postgres are
+# on loopback, and every database it opens carries the isolated prefix (hariom_nverify_). See RUNBOOK.md.
+# ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
 """End-to-end API check for the 29 Nov 2026 release (R1 quick fixes + R3 transport), through the BFF.
 
 Runs against the LOCAL isolated stack only (loopback BFF, test users and values from orchestration/RUNBOOK.md).
@@ -6,8 +11,11 @@ Every run makes its own uniquely named data (run tag), so it can be run again an
 data older than today (back-dated issue, trips open > 24 h, PUC expiry); the script moves those rows back in
 the local Postgres databases directly (loopback only), exactly as the plan's acceptance checks describe.
 
-    . orchestration/local_env.sh
+    . orchestration/local_env.sh        # sets ERP_ISOLATED_VERIFY=1 and ERP_DB_PREFIX=hariom_nverify_
     hariom-erp/venv-verify/bin/python hari-om-erp/scripts/e2e/flows_2026_11_29.py [--only r1,r3,smoke]
+
+Credentials come from E2E_ADMIN_EMAIL / E2E_ADMIN_PASSWORD (bootstrap admin) and E2E_USER_PASSWORD (every
+nverify.* user); only once the guard is satisfied do they default to the local test values in RUNBOOK.md.
 
 Prints a PASS / FAIL table and exits 1 when anything failed.
 """
@@ -25,17 +33,41 @@ import uuid
 from decimal import ROUND_HALF_UP, Decimal
 from zoneinfo import ZoneInfo
 
+from urllib.parse import urlparse
+
 import psycopg2
 import requests
 
+# ── Isolation guard: the local verify stack only, never live ──────────────────────────────────────────────────
+LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+ISOLATED_PREFIX = "hariom_nverify_"
 BFF = os.getenv("BFF", "http://127.0.0.1:24000")
-if not any(host in BFF for host in ("127.0.0.1", "localhost")):
-    sys.exit("This script only runs against the local stack (loopback BFF).")
-DB_PREFIX = os.getenv("ERP_DB_PREFIX", "hariom_nverify_")
+DB_PREFIX = os.getenv("ERP_DB_PREFIX", ISOLATED_PREFIX)
 PG = dict(host=os.getenv("PGHOST_E2E", "127.0.0.1"), port=int(os.getenv("PGPORT_E2E", "5432")))
+
+
+def isolation_problems(env=os.environ, bff=BFF, db_prefix=DB_PREFIX, pg_host=PG["host"]) -> list[str]:
+    """Why this run must not start (empty = the isolated local stack)."""
+    problems = []
+    if env.get("ERP_ISOLATED_VERIFY") != "1":
+        problems.append("ERP_ISOLATED_VERIFY=1 is not set (source orchestration/local_env.sh)")
+    if (urlparse(bff).hostname or "") not in LOOPBACK:
+        problems.append(f"the BFF {bff!r} is not on loopback")
+    if not db_prefix.startswith(ISOLATED_PREFIX):
+        problems.append(f"the database prefix {db_prefix!r} is not the isolated {ISOLATED_PREFIX!r}")
+    if pg_host not in LOOPBACK:
+        problems.append(f"Postgres host {pg_host!r} is not on loopback")
+    return problems
+
+
+if __name__ == "__main__" and isolation_problems():
+    sys.exit("Refusing to run (this script must never point at live): " + "; ".join(isolation_problems()))
+# Test credentials: from the environment, else the local stack's test values (only reached once the guard passed).
+ADMIN_EMAIL = os.getenv("E2E_ADMIN_EMAIL", "admin@hariom.com")
+ADMIN_PW = os.getenv("E2E_ADMIN_PASSWORD", "admin123")
+PW = os.getenv("E2E_USER_PASSWORD", "Nverify_User1!")
 PA = "00000000-0000-0000-0000-0000000000a1"
 PB = "00000000-0000-0000-0000-0000000000b2"
-PW = "Nverify_User1!"
 IST = ZoneInfo("Asia/Kolkata")
 NOW_IST = dt.datetime.now(IST)
 TODAY = NOW_IST.date()
@@ -117,7 +149,11 @@ def expect_status(api: Api, method: str, path: str, body, status: int | tuple, *
 
 
 def db(name: str):
-    return psycopg2.connect(dbname=f"{DB_PREFIX}{name}", **PG)
+    if isolation_problems():  # every direct write re-checks: never a database outside the isolated prefix
+        raise RuntimeError("not the isolated stack: " + "; ".join(isolation_problems()))
+    dbname = f"{DB_PREFIX}{name}"
+    assert dbname.startswith(ISOLATED_PREFIX), dbname
+    return psycopg2.connect(dbname=dbname, **PG)
 
 
 def sql(name: str, query: str, args=()):
@@ -147,12 +183,13 @@ def near(a, b, tol=0.011) -> bool:
 # ───────────────────────────────────────────────────────────── users
 def users():
     U = {}
-    U["admin"] = Api("admin@hariom.com", "admin123")
+    U["admin"] = Api(ADMIN_EMAIL, ADMIN_PW)
     for key, email in (("owner", "nverify.owner@example.com"), ("pm", "nverify.pm.a@example.com"), ("store", "nverify.store.a@example.com"),
                        ("qc", "nverify.qc.a@example.com"), ("dispatch", "nverify.dispatch.a@example.com"),
                        ("planner", "nverify.planner.a@example.com"), ("watchman", "nverify.watchman.a@example.com"),
                        ("sales", "nverify.sales.a@example.com"), ("approver", "nverify.approver.a@example.com"),
-                       ("pm_b", "nverify.pm.b@example.com"), ("dispatch_b", "nverify.dispatch.b@example.com")):
+                       ("pm_b", "nverify.pm.b@example.com"), ("dispatch_b", "nverify.dispatch.b@example.com"),
+                       ("store_b", "nverify.store.b@example.com"), ("qc_b", "nverify.qc.b@example.com")):
         U[key] = Api(email, plant=PB if key.endswith("_b") else PA)
     existing = {u["email"].lower() for u in rows(U["admin"].get("/api/auth/users"))}
     for key, email, roles in (("transport", "nverify.transport.a@example.com", ["Transport"]),
@@ -781,7 +818,7 @@ def r3_reminders(U):
 
 
 # ───────────────────────────────────────────────────────────── R1 · fixtures: receipts + QC (+ dated back in the DB)
-def receive(U, tag, item, vendor, reels=None, qty=None, form="REEL", rate=62.0, gate_entry=None):
+def receive(U, tag, item, vendor, reels=None, qty=None, form="REEL", rate=62.0, gate_entry=None, who="store"):
     body = {"request_id": rid("rcpt-" + tag), "received_date": TODAY.isoformat(), "supplier_challan_no": f"{TAG}-{tag}",
             "invoice_no": f"INV-{TAG}-{tag}", "invoice_date": TODAY.isoformat(), "currency": "INR", "mill_name": "Seema",
             "supplier_id": vendor["id"], "supplier_name": vendor["name"], "reason_code": "MR-URGENT", "reason_note": "E2E: PO to follow",
@@ -791,19 +828,19 @@ def receive(U, tag, item, vendor, reels=None, qty=None, form="REEL", rate=62.0, 
                                   "physical_form": form} for rn, w in reels]})]}
     if gate_entry:
         body["gate_entry_id"] = gate_entry["id"]
-    return U["store"].post("/api/purchase/v2/manual-receipts", body)
+    return U[who].post("/api/purchase/v2/manual-receipts", body)
 
 
-def bill_of(U, challan):
-    bl = next(b for b in rows(U["qc"].get("/api/inventory/quality/incoming/bills")) if challan in b["challan_nos"])
-    return bl["key"], U["qc"].get("/api/inventory/quality/incoming/bills/" + bl["key"])
+def bill_of(U, challan, who="qc"):
+    bl = next(b for b in rows(U[who].get("/api/inventory/quality/incoming/bills")) if challan in b["challan_nos"])
+    return bl["key"], U[who].get("/api/inventory/quality/incoming/bills/" + bl["key"])
 
 
-def qc_accept_all(U, challan, readings):
-    key, d = bill_of(U, challan)
+def qc_accept_all(U, challan, readings, who="qc"):
+    key, d = bill_of(U, challan, who)
     rr = [{"entity_type": l["entity_type"], "entity_id": l["entity_id"], "actual_qty": l.get("bill_qty") or l.get("qty"), "readings": readings,
            "decision": "ACCEPT", "idempotency_key": f"{TAG}-qc-{l['entity_id']}"} for l in d["lots"]]
-    out = U["qc"].post(f"/api/inventory/quality/incoming/bills/{key}/entries", {"rows": rr})
+    out = U[who].post(f"/api/inventory/quality/incoming/bills/{key}/entries", {"rows": rr})
     return d["lots"], out
 
 
@@ -954,6 +991,77 @@ def r1_issue(U):
         check(F2, "issue history lists the back-dated material rows on that day", len(tagged) >= 3, [(h.get("code") or h.get("item_code"), h.get("qty"), h.get("shift")) for h in tagged][:6])
 
 
+# ───────────────────────────────────────────────────────────── R1 · back-dated issue after an approved count (review M2)
+def r1_after_count(U):
+    """Plant B (no other test data): an approved month-end count, then a back-dated issue typed in after it.
+    The issue keeps its real entry time, so the count shows "changed after the count"; the book still counts
+    it on the chosen day. Re-runnable: an already approved count of the month is reused."""
+    F = "1b Back-dated after an approved count"
+    o, sb, qb, pmb = U["owner"], U["store_b"], U["qc_b"], U["pm_b"]
+    month_start = TODAY.replace(day=1)
+    next_month = (month_start + dt.timedelta(days=32)).replace(day=1)
+    if TODAY >= next_month - dt.timedelta(days=3):  # the running month's count opens in its last 3 days
+        counted, cutoff = month_start, TODAY - dt.timedelta(days=1)
+    else:
+        counted = (month_start - dt.timedelta(days=1)).replace(day=1)
+        cutoff = month_start - dt.timedelta(days=1)
+    month = f"{counted:%Y-%m}"
+    items = {i["item_code"]: i for i in rows(o.get("/api/inventory/items", plant=PB))}
+    paper = items["NVB-P250"]
+    mill = next(v for v in rows(o.get("/api/master/vendors", plant=PB)) if v["name"] == "Seema Paper Mills Ltd")
+    read = {"gsm": 256, "moisture_pct": 7.4, "caliper_mm": 0.35, "bf": 19, "width_mm": 850}
+    receive(U, "BC", paper, mill, reels=[("BC1", 540)], who="store_b")
+    lots, _ = qc_accept_all(U, f"{TAG}-BC", read, who="qc_b")
+    reel_id = lots[0]["entity_id"]
+    age([reel_id], days=(TODAY - cutoff).days + 3)
+    C = "/api/inventory/counts"
+
+    @step(F, "the month-end count is approved (Plant B)")
+    def _():
+        count = o.post(C, {"kind": "MONTH_END", "month": month}, plant=PB)
+        count = count.get("count") or count
+        cid = count["id"]
+        if str(count.get("status")) == "DRAFT":
+            detail = sb.get(f"{C}/{cid}", plant=PB)
+            for rack in detail.get("racks") or []:
+                view = sb.get(f"{C}/{cid}/racks/{rack['key']}", plant=PB)
+                for n, row in enumerate(view.get("expected") or []):
+                    if not row.get("entry_id"):
+                        sb.post(f"{C}/{cid}/scan", {"rack": rack["key"], "code": row["code"], "counted_qty": row.get("qty"),
+                                                    "client_ref": f"{TAG}-m2-{rack['key'][:8]}-{n}"}, plant=PB)
+                if (rack.get("status") or "") != "DONE":
+                    sb.post(f"{C}/{cid}/racks/{rack['key']}/done", {}, plant=PB)
+            sb.post(f"{C}/{cid}/submit", {}, plant=PB)
+            o.post(f"{C}/{cid}/approve", {}, plant=PB)
+        after = o.get(f"{C}/{cid}", plant=PB)
+        head = after.get("count") or after
+        CTX["m2_count"] = head
+        check(F, "the month-end count is approved (Plant B)", bool(head.get("approved_at")), {k: head.get(k) for k in ("status", "month", "approved_at")})
+
+    def outward(day):
+        st = sb.get("/api/inventory/stock-control/statement", params={"start_date": day, "end_date": day})
+        return next((float(r["outward_qty"]) for r in rows(st) if r["item_id"] == paper["id"]), 0.0)
+
+    @step(F, "a back-dated issue typed in after the approval is flagged as a change after the count")
+    def _():
+        before = (outward(cutoff.isoformat()), outward(TODAY.isoformat()))
+        r = pmb.req("POST", "/api/inventory/reel-issues", {"reel_id": reel_id, "issued_weight_kg": 540.0, "request_id": str(uuid.uuid4()),
+                                                          "issued_for": {"date": cutoff.isoformat(), "shift": "A"}})
+        b = r.json() if r.status_code == 200 else {}
+        figures = o.get("/api/inventory/stock-control/month-figures", params={"month": month}, plant=PB)
+        me = figures.get("month_end_count") or {}
+        mine = next((row for row in me.get("changed_items") or [] if row.get("item_id") == paper["id"]), {})
+        code = b.get("reel_code") or lots[0].get("code")
+        check(F, "a back-dated issue typed in after the approval is flagged as a change after the count",
+              r.status_code == 200 and b.get("backdated") and me.get("changed_after_count") is True and code in (mine.get("docs") or [])
+              and mine.get("first_day") == cutoff.isoformat(),
+              {"issue": (r.status_code, b.get("issue_date"), b.get("entered_at"), r.text[:120] if r.status_code != 200 else ""),
+               "changed": mine, "flag": me.get("changed_after_count")})
+        after = (outward(cutoff.isoformat()), outward(TODAY.isoformat()))
+        check(F, "the stock statement still counts it on the chosen day, not today",
+              near(after[0] - before[0], 540.0, 0.01) and near(after[1], before[1], 0.01), {"before": before, "after": after, "day": cutoff.isoformat()})
+
+
 # ───────────────────────────────────────────────────────────── R1 · 3 incoming QC decision lock
 def r1_qc_lock(U):
     F, o, qc = "3 Incoming QC lock", U["owner"], U["qc"]
@@ -963,7 +1071,7 @@ def r1_qc_lock(U):
     ge = o.post("/api/gate/entries", {"request_id": rid("gate-qc"), "gate_id": gate["id"], "category_code": "GB-MATERIAL", "vendor_id": mill["id"],
                                       "vendor_name": mill["name"], "vehicle_no": "MH12AB1234", "note": f"{TAG} QC lock bill"})
     ge = ge.get("entry") or ge
-    receive(U, "QL", items["NVA-P350"], mill, reels=[("Q1", 600), ("Q2", 605), ("Q3", 610)], gate_entry=ge)
+    receive(U, "QL", items["NVA-P350"], mill, reels=[("Q1", 600), ("Q2", 605), ("Q3", 610), ("Q4", 615)], gate_entry=ge)
     key, d = bill_of(U, f"{TAG}-QL")
     lots = sorted(d["lots"], key=lambda l: str(l.get("code") or l.get("entity_id")))
     read = {"gsm": 352, "moisture_pct": 7.4, "caliper_mm": 0.54, "bf": 19, "width_mm": 850}
@@ -1008,12 +1116,79 @@ def r1_qc_lock(U):
 
     @step(F, "batch 'accept all' with a decided row: the others still save")
     def _():
-        r = qc.req("POST", f"{url}/entries", {"rows": [row(lots[0]), row(lots[1]), row(lots[2])]})
+        # The held row comes from a tab opened before the change (stale base): refused; the others still save.
+        # (A held lot with fresh readings is a re-test, checked below.)
+        r = qc.req("POST", f"{url}/entries", {"rows": [row(lots[0], base_inspection_id=""), row(lots[1]), row(lots[2])]})
         after = {l["entity_id"]: l for l in qc.get(url)["lots"]}
         check(F, "batch 'accept all' with a decided row: the others still save",
               (after[lots[1]["entity_id"]].get("decision") or {}).get("kind") == "ACCEPT" and (after[lots[0]["entity_id"]].get("decision") or {}).get("kind") == "HOLD",
               (r.status_code, r.text[:200]))
     CTX["qc_bill_key"] = key
+
+    def lot_now(entity_id):
+        return next(l for l in qc.get(url)["lots"] if l["entity_id"] == entity_id)
+
+    def change(user, lot, decision, **kw):
+        body = {"entity_type": "REEL", "entity_id": lot["entity_id"], "decision": decision, "change_reason_code": "QD-RETEST",
+                "change_reason_note": "e2e review M3", "reason_code": "IQ-GSM", "base_inspection_id": (lot.get("last_inspection") or {}).get("id") or "",
+                "idempotency_key": f"{TAG}-m3-{uuid.uuid4()}", **kw}
+        return user.req("POST", f"{url}/change-decision", body)
+
+    def entry(user, lot, decision="ACCEPT", **kw):
+        r = user.req("POST", f"{url}/entries", {"rows": [{"entity_type": "REEL", "entity_id": lot["entity_id"], "actual_qty": None, "decision": decision,
+                                                          "base_inspection_id": (lot.get("last_inspection") or {}).get("id") or "",
+                                                          "idempotency_key": f"{TAG}-m3-{uuid.uuid4()}", **kw}]})
+        return r, ((r.json().get("rows") or [{}])[0] if r.status_code == 200 else {})
+
+    @step(F, "Change decision never accepts (held lot, no readings)")
+    def _():
+        held = lot_now(lots[0]["entity_id"])
+        r1 = change(o, held, "ACCEPT")
+        r2, row2 = entry(o, held, "ACCEPT", change=True, change_reason_code="QD-RETEST", close_holds=True, reason_code="IQ-GSM", readings={})
+        after = lot_now(lots[0]["entity_id"])
+        check(F, "Change decision never accepts (held lot, no readings)",
+              r1.status_code == 422 and row2.get("status_code") == 409 and (after.get("decision") or {}).get("kind") == "HOLD" and after.get("stock_status") != "UNRESTRICTED"
+              and set(after.get("can_change_to") or []) == {"REJECT"} and after.get("can_retest"),
+              {"change ACCEPT": r1.status_code, "entries change ACCEPT": row2.get("status_code"), "now": (after.get("decision") or {}).get("kind"),
+               "stock": after.get("stock_status"), "targets": after.get("can_change_to")})
+
+    @step(F, "held lot re-test: no readings refused, in-band readings release it")
+    def _():
+        held = lot_now(lots[0]["entity_id"])
+        _, empty = entry(qc, held, "ACCEPT", readings={})
+        _, ok = entry(qc, held, "ACCEPT", readings=read)
+        after = lot_now(lots[0]["entity_id"])
+        check(F, "held lot re-test: no readings refused, in-band readings release it",
+              empty.get("status_code") == 422 and "fresh readings" in (empty.get("message") or "") and ok.get("ok") and ok.get("released")
+              and after.get("stock_status") == "UNRESTRICTED" and (after.get("decision") or {}).get("kind") == "ACCEPT",
+              {"empty": (empty.get("status_code"), empty.get("message")), "retest": ok.get("message"), "stock": after.get("stock_status")})
+
+    @step(F, "out-of-band re-test stays held; in band with 'close the earlier hold' releases it")
+    def _():
+        q4 = lot_now(lots[3]["entity_id"])
+        _, first = entry(qc, q4, "ACCEPT", actual_qty=q4.get("bill_qty"), readings={**read, "gsm": 340}, reason_code="IQ-GSM", reason_note="GSM low on receipt")
+        held = lot_now(lots[3]["entity_id"])
+        _, still = entry(qc, held, "ACCEPT", readings={**read, "gsm": 345}, close_holds=True, reason_code="IQ-GSM", reason_note="still low on re-test")
+        held2 = lot_now(lots[3]["entity_id"])
+        _, ok = entry(qc, held2, "ACCEPT", readings=read, close_holds=True, reason_code="IQ-GSM", reason_note="re-test in band")
+        after = lot_now(lots[3]["entity_id"])
+        check(F, "out-of-band re-test stays held; in band with 'close the earlier hold' releases it",
+              first.get("ok") and not first.get("released") and held.get("retest_checks") == ["gsm"] and still.get("ok") and not still.get("released")
+              and held2.get("stock_status") == "QC_HOLD" and ok.get("released") and after.get("stock_status") == "UNRESTRICTED" and not after.get("inspection_holds"),
+              {"first": first.get("message"), "checks": held.get("retest_checks"), "still": still.get("message"), "ok": ok.get("message"), "stock": after.get("stock_status")})
+
+    @step(F, "plant head may reject; only QC / owner take a rejected lot back to Hold")
+    def _():
+        acc = lot_now(lots[1]["entity_id"])
+        rj = change(U["pm"], acc, "REJECT")
+        rejected = lot_now(lots[1]["entity_id"])
+        pm_back = change(U["pm"], rejected, "HOLD")
+        qc_back = change(qc, rejected, "HOLD")
+        after = lot_now(lots[1]["entity_id"])
+        check(F, "plant head may reject; only QC / owner take a rejected lot back to Hold",
+              rj.status_code == 200 and (rejected.get("decision") or {}).get("kind") == "REJECT" and (rejected.get("change_roles") or {}).get("HOLD") == ["Admin", "Owner", "QC"]
+              and pm_back.status_code == 403 and qc_back.status_code == 200 and (after.get("decision") or {}).get("kind") == "HOLD",
+              {"pm reject": rj.status_code, "pm back": pm_back.status_code, "qc back": qc_back.status_code, "now": (after.get("decision") or {}).get("kind")})
 
     F4 = "4 COBB line band"
 
@@ -1284,6 +1459,7 @@ def main():
     U = users()
     if "r1" in parts:
         step("1 Reel issue desk", "fixtures + issue desks")(lambda: r1_issue(U))
+        step("1b Back-dated after an approved count", "fixture + count")(lambda: r1_after_count(U))
         step("3 Incoming QC lock", "fixture bill")(lambda: r1_qc_lock(U))
     if "r3" in parts or "smoke" in parts:
         def fixture():

@@ -1,9 +1,13 @@
 #!/usr/bin/env node
 /*
- * Browser checks and screenshots for the 29 Nov 2026 release (R1 + R3), headless Chromium via Playwright.
- * Local stack only. Test users from orchestration/RUNBOOK.md.
+ * NEVER POINT THIS AT LIVE. It signs in with test users and saves data through the screens. It refuses to run
+ * unless ERP_ISOLATED_VERIFY=1 is set, the web UI is on loopback and ERP_DB_PREFIX is the isolated hariom_nverify_.
  *
- *   cd apps/web-ui && node ../../scripts/e2e/ui_2026_11_29.cjs <scenario> [args...]
+ * Browser checks and screenshots for the 29 Nov 2026 release (R1 + R3), headless Chromium via Playwright.
+ * Local stack only. Test users from orchestration/RUNBOOK.md; passwords from E2E_USER_PASSWORD and
+ * E2E_ADMIN_EMAIL / E2E_ADMIN_PASSWORD, defaulting to the local test values only once the guard passed.
+ *
+ *   . orchestration/local_env.sh && cd apps/web-ui && node ../../scripts/e2e/ui_2026_11_29.cjs <scenario> [args...]
  *
  * Screenshots go to SHOTS (default ../orchestration/e2e-shots), named <area>-<screen>-<desktop|phone>-<light|dark>.jpg.
  */
@@ -12,10 +16,22 @@ const fs = require("fs")
 const { chromium } = require(require.resolve("playwright", { paths: [path.join(__dirname, "../../apps/web-ui")] }))
 
 const BASE = process.env.UI_BASE || "http://127.0.0.1:23000"
-if (!/127\.0\.0\.1|localhost/.test(BASE)) throw new Error("local stack only")
+const ISOLATED_PREFIX = "hariom_nverify_"
+function isolationProblems(env = process.env, base = BASE) {
+  const problems = []
+  if (env.ERP_ISOLATED_VERIFY !== "1") problems.push("ERP_ISOLATED_VERIFY=1 is not set (source orchestration/local_env.sh)")
+  let host = ""
+  try { host = new URL(base).hostname } catch { host = "" }
+  if (!["127.0.0.1", "localhost", "[::1]", "::1"].includes(host)) problems.push(`the web UI ${base} is not on loopback`)
+  if (!String(env.ERP_DB_PREFIX || ISOLATED_PREFIX).startsWith(ISOLATED_PREFIX)) problems.push(`ERP_DB_PREFIX ${env.ERP_DB_PREFIX} is not the isolated ${ISOLATED_PREFIX}`)
+  return problems
+}
+if (isolationProblems().length) throw new Error(`Refusing to run (never point this at live): ${isolationProblems().join("; ")}`)
 const SHOTS = process.env.SHOTS || path.join(__dirname, "../../../orchestration/e2e-shots")
 const STATE_DIR = process.env.UI_STATE_DIR || path.join(require("os").tmpdir(), "hariom-ui-e2e-state")
-const PW = "Nverify_User1!"
+// Test credentials (local stack only): from the environment, else RUNBOOK.md's test values.
+const PW = process.env.E2E_USER_PASSWORD || "Nverify_User1!"
+const ADMIN = { email: process.env.E2E_ADMIN_EMAIL || "admin@hariom.com", password: process.env.E2E_ADMIN_PASSWORD || "admin123" }
 const PA = "00000000-0000-0000-0000-0000000000a1"
 fs.mkdirSync(SHOTS, { recursive: true })
 fs.mkdirSync(STATE_DIR, { recursive: true })
@@ -78,7 +94,7 @@ async function allViews(browser, email, url, base, prepare, views = [["desktop",
   }
 }
 
-module.exports = { BASE, SHOTS, newPage, go, shot, allViews }
+module.exports = { BASE, SHOTS, ADMIN, isolationProblems, newPage, go, shot, allViews }
 
 if (require.main === module) {
   const [scenario, ...args] = process.argv.slice(2)

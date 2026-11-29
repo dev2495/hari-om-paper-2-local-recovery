@@ -1,7 +1,7 @@
 /* Scenarios for ui_2026_11_29.cjs (29 Nov 2026 release). Each takes (browser, ...args). */
 const fs = require("fs")
 const path = require("path")
-const { newPage, go, shot, allViews } = require("./ui_2026_11_29.cjs")
+const { ADMIN, newPage, go, shot, allViews } = require("./ui_2026_11_29.cjs")
 
 const OUT = process.env.UI_OUT || require("os").tmpdir()
 
@@ -419,7 +419,7 @@ module.exports.issue = async function issue(browser, reelCode, backDate) {
 
 /** System › Users: the Transport and Accounts roles are offered when adding a user. */
 module.exports.users = async function users(browser) {
-  const page = await newPage(browser, "admin@hariom.com", { password: "admin123" })
+  const page = await newPage(browser, ADMIN.email, { password: ADMIN.password })
   await go(page, "/system/users", 4000)
   const add = page.getByRole("button", { name: /add user|new user|invite/i }).first()
   if (await add.count()) { await add.click(); await page.waitForTimeout(1500) }
@@ -440,12 +440,12 @@ module.exports.r2shots = async function r2shots(browser, openId, datedId, viewsA
     ["nverify.owner@example.com", `/purchase/${datedId}`, "purchase-dated-po"],
     ["nverify.store.a@example.com", "/purchase/inward", "purchase-goods-inward"],
     ["nverify.owner@example.com", "/purchase/reports/vendor-on-time", "purchase-vendor-on-time"],
-    ["admin@hariom.com", "/system/plants", "system-plants-po-print"],
+    [ADMIN.email, "/system/plants", "system-plants-po-print"],
   ]
   const views = viewsArg === "all" ? [["desktop", "light"], ["desktop", "dark"], ["phone", "light"], ["phone", "dark"]] : [["desktop", "light"], ["phone", "dark"]]
   for (const [email, url, name] of screens) {
     for (const [size, theme] of views) {
-      const page = await newPage(browser, email, { size, theme, password: email.startsWith("admin@") ? "admin123" : undefined })
+      const page = await newPage(browser, email, { size, theme, password: email === ADMIN.email ? ADMIN.password : undefined })
       const errors = []
       page.on("response", (r) => { if (r.status() >= 400 && r.url().includes("/api/")) errors.push(`${r.status()} ${new URL(r.url()).pathname}`) })
       await go(page, url, 4500)
@@ -497,4 +497,58 @@ module.exports.one = async function one(browser, email, url, name) {
     console.log(name, size, theme, "overflow", await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
     await page.context().close()
   }
+}
+
+/** Review M3 (29 Nov 2026): a held lot is re-tested on the sheet (fresh readings decide); Change decision offers only
+ * Hold / Reject. `billKey` has two out-of-band held reels and one accepted reel (codes held1, held2, accepted). */
+module.exports.retest = async function retest(browser, billKey, held1, held2, accepted) {
+  const url = `/quality/incoming?bill=${encodeURIComponent(billKey)}`
+  const qc = await newPage(browser, "nverify.qc.a@example.com")
+  await go(qc, url, 4500)
+  const box = qc.getByTestId(`bill-retest-${held1}`).first()
+  const hint = await box.innerText().catch(() => "")
+  say(/Re-test/.test(hint) && /GSM/.test(hint) && /stays held/.test(hint), "held row shows the re-test block (type GSM again)", hint.replace(/\s+/g, " "))
+  // Change decision on the held row: Reject only, with the re-test note; never Accept.
+  await qc.getByTestId(`bill-change-${held1}`).first().click()
+  await qc.waitForTimeout(600)
+  const heldTargets = await qc.locator("[data-testid^='change-to-']").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-testid")))
+  const note = await qc.getByTestId("change-decision-note").innerText().catch(() => "")
+  say(JSON.stringify(heldTargets) === JSON.stringify(["change-to-REJECT"]) && /re-test/i.test(note), "Change decision on a held lot offers Reject only, and points to the re-test", `${heldTargets} · ${note}`)
+  await shot(qc, "quality-incoming-change-held-desktop-light", { full: false })
+  await qc.keyboard.press("Escape")
+  await qc.waitForTimeout(400)
+  await qc.getByTestId(`bill-change-${accepted}`).first().click()
+  await qc.waitForTimeout(600)
+  const acceptedTargets = await qc.locator("[data-testid^='change-to-']").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-testid")))
+  say(JSON.stringify(acceptedTargets) === JSON.stringify(["change-to-HOLD", "change-to-REJECT"]), "Change decision on an accepted lot offers Hold / Reject (no Accept)", String(acceptedTargets))
+  await qc.keyboard.press("Escape")
+  await qc.waitForTimeout(400)
+  // Re-test in band on the sheet: show the checks, type GSM, the reason for closing the hold, save.
+  const show = qc.getByTestId(`bill-retest-show-${held1}`).first()
+  if (await show.count()) await show.click()
+  await qc.getByLabel(`${held1} GSM`, { exact: true }).first().fill("352")
+  const reason = qc.getByLabel(`${held1} reason`, { exact: true }).first()
+  if (await reason.count()) await reason.selectOption({ index: 1 })
+  await qc.waitForTimeout(400)
+  await shot(qc, "quality-incoming-retest-desktop-light", { full: false })
+  await qc.getByTestId("bill-save").first().click()
+  await qc.waitForTimeout(4500)
+  const after = await qc.getByTestId(`bill-decided-${held1}`).first().innerText().catch(() => "")
+  say(/Accepted · usable/.test(after), "re-test in band on the sheet releases the held lot", after.replace(/\s+/g, " "))
+  await qc.context().close()
+  for (const theme of ["light", "dark"]) {
+    const phone = await newPage(browser, "nverify.qc.a@example.com", { size: "phone", theme })
+    await go(phone, url, 4500)
+    const card = phone.getByTestId(`bill-retest-card-${held2}`).first()
+    const ok = (await card.count()) > 0 && (await card.getByLabel(`${held2} GSM`, { exact: true }).count()) > 0
+    const ovf = await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    await card.scrollIntoViewIfNeeded().catch(() => {})
+    say(ok && ovf <= 2, `phone card: re-test readings on the held reel (${theme})`, `overflow ${ovf}px`)
+    await shot(phone, `quality-incoming-retest-phone-${theme}`, { full: false })
+    await phone.context().close()
+  }
+  const dark = await newPage(browser, "nverify.qc.a@example.com", { theme: "dark" })
+  await go(dark, url, 4500)
+  await shot(dark, "quality-incoming-retest-desktop-dark", { full: false })
+  await dark.context().close()
 }
