@@ -16,6 +16,7 @@ export type LandingRole =
   | "Operator"
   | "Watchman"
   | "Transport"
+  | "Accounts"
 
 type QuickAction = {
   href: string
@@ -39,9 +40,10 @@ export const LANDING_LABELS: Record<LandingRole, string> = {
   Operator: "Operator",
   Watchman: "Watchman (gate)",
   Transport: "Transport",
+  Accounts: "Accounts",
 }
 
-export const ROLE_PRIORITY: LandingRole[] = ["Owner", "Admin", "PlantManager", "QC", "Planner", "Store", "Dispatch", "Transport", "Sales", "InwardQC", "InProcessQC", "GRN", "RMIssue", "Operator", "Watchman"]
+export const ROLE_PRIORITY: LandingRole[] = ["Owner", "Admin", "PlantManager", "QC", "Planner", "Store", "Dispatch", "Transport", "Accounts", "Sales", "InwardQC", "InProcessQC", "GRN", "RMIssue", "Operator", "Watchman"]
 
 // Legacy role aliases are normalized here only so old auth/session rows land on a canonical workspace.
 // User-facing navigation policy should use the condensed role matrix above.
@@ -67,6 +69,7 @@ export const ROLE_TO_LANDING: Record<string, LandingRole> = {
   Operator: "Operator",
   Watchman: "Watchman",
   Transport: "Transport",
+  Accounts: "Accounts",
 }
 
 export function resolveLandingRole(roles: string[] = []): LandingRole {
@@ -170,6 +173,12 @@ export const LANDING_QUICK_ACTIONS: Record<LandingRole, QuickAction[]> = {
     { href: "/transport/fuel", label: "Fuel", detail: "Record a fill: vehicle, quantity, rate, station, odometer." },
     { href: "/transport/maintenance", label: "Maintenance", detail: "Services, tyres and batteries, breakdowns and other vehicle costs." },
     { href: "/transport/reports", label: "Reports", detail: "₹/kg per customer, monthly cost per vehicle, mileage." },
+  ],
+  // Accounts (29 Nov 2026): read-only transport cost reports.
+  Accounts: [
+    { href: "/transport/reports", label: "Transport reports", detail: "₹/kg per customer, monthly cost per vehicle, mileage, transporter payable." },
+    { href: "/transport/reports?report=transporter-payable", label: "Transporter payable", detail: "Freight per transporter for the month, with LR and bill numbers." },
+    { href: "/gate/bills", label: "Gate bills inbox", detail: "Expense bills photographed at the gate, to file." },
   ],
   Operator: [
     { href: "/production/entry", label: "Log output", detail: "Scan or pick a job card and log the run of your stage." },

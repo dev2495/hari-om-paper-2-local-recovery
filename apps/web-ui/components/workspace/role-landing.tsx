@@ -115,6 +115,11 @@ const LANDING_COPY: Record<LandingRole, LandingCopy> = {
     title: "Trips, fuel, maintenance and the cost of every delivery",
     description: "Close trips with km and expenses, record fuel and maintenance, and read ₹/kg per customer.",
   },
+  Accounts: {
+    badge: "Accounts",
+    title: "What each delivery cost and what is owed to transporters",
+    description: "Read-only transport cost reports: ₹/kg per customer, monthly cost per vehicle, mileage and transporter payable.",
+  },
   Watchman: {
     badge: "Gate desk",
     title: "Visitors, bills coming in and goods going out",
@@ -138,6 +143,7 @@ const ROLE_ICONS = {
   Operator: Wrench,
   Watchman: ShieldAlert,
   Transport: Truck,
+  Accounts: Truck,
 } satisfies Record<LandingRole, any>
 
 function statusCounts(rows: any[], key: string): CountRow[] {

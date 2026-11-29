@@ -34,6 +34,7 @@ export const ROLE_DEFINITIONS: RoleDefinition[] = [
   { key: "GRN", label: "GRN / Goods Receipt", group: "Stores", landing: "/purchase/inward", landingLabel: "Goods inward", summary: "Goods receipt only: receive against POs, weigh reels/coils, print labels, GRN register." },
   { key: "RMIssue", label: "Raw Material Issue", group: "Stores", landing: "/inventory/reels/issue", landingLabel: "Reel & material issue", summary: "Raw material issue only: issue reels, coils and materials to the floor by shift; take part in stock counts." },
   { key: "Transport", label: "Transport", group: "Commercial", landing: "/transport/trips", landingLabel: "Trips", summary: "Vehicles and drivers, trips with km and expenses, fuel, maintenance, tyres, driver pay and the transport cost reports." },
+  { key: "Accounts", label: "Accounts", group: "Commercial", landing: "/transport/reports", landingLabel: "Transport reports", summary: "Read only: the transport cost reports (₹/kg per customer, vehicle cost, mileage, transporter payable)." },
   { key: "Watchman", label: "Watchman (gate)", group: "Stores", landing: "/gate", landingLabel: "Gate desk", summary: "Gate desk only: let visitors in and out, photograph bills coming in and goods going out with the Tally bill number." },
 ]
 

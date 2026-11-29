@@ -104,6 +104,7 @@ const ROLE_KPIS: Record<LandingRole, KpiKey[]> = {
   Operator: ["activeCards", "overdue", "produced", "qcHolds"],
   Watchman: [],
   Transport: [],
+  Accounts: [],
 }
 
 type ChartKey = "output" | "orderFlow" | "pipeline" | "machines" | "quality" | "inventory" | "customers" | "orderStatus" | "stageDonut" | "commercial"
@@ -123,6 +124,7 @@ const ROLE_CHARTS: Record<LandingRole, ChartKey[]> = {
   Operator: ["pipeline", "output"],
   Watchman: [],
   Transport: [],
+  Accounts: [],
 }
 
 // Where each figure comes from: sales aggregates, job-card aggregates, or the analytics owner pack.
