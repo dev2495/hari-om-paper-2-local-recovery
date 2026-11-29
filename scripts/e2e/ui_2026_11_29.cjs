@@ -1,0 +1,86 @@
+#!/usr/bin/env node
+/*
+ * Browser checks and screenshots for the 29 Nov 2026 release (R1 + R3), headless Chromium via Playwright.
+ * Local stack only. Test users from orchestration/RUNBOOK.md.
+ *
+ *   cd apps/web-ui && node ../../scripts/e2e/ui_2026_11_29.cjs <scenario> [args...]
+ *
+ * Screenshots go to SHOTS (default ../orchestration/e2e-shots), named <area>-<screen>-<desktop|phone>-<light|dark>.jpg.
+ */
+const path = require("path")
+const fs = require("fs")
+const { chromium } = require(require.resolve("playwright", { paths: [path.join(__dirname, "../../apps/web-ui")] }))
+
+const BASE = process.env.UI_BASE || "http://127.0.0.1:23000"
+if (!/127\.0\.0\.1|localhost/.test(BASE)) throw new Error("local stack only")
+const SHOTS = process.env.SHOTS || path.join(__dirname, "../../../orchestration/e2e-shots")
+const STATE_DIR = process.env.UI_STATE_DIR || path.join(require("os").tmpdir(), "hariom-ui-e2e-state")
+const PW = "Nverify_User1!"
+const PA = "00000000-0000-0000-0000-0000000000a1"
+fs.mkdirSync(SHOTS, { recursive: true })
+fs.mkdirSync(STATE_DIR, { recursive: true })
+
+const SIZES = { desktop: { width: 1366, height: 900 }, phone: { width: 375, height: 812 } }
+
+async function newPage(browser, email, { size = "desktop", theme = "light", password = PW, plant = PA } = {}) {
+  const statePath = path.join(STATE_DIR, `${email.replace(/[^a-z0-9]/gi, "_")}.json`)
+  const context = await browser.newContext({
+    viewport: SIZES[size], deviceScaleFactor: size === "phone" ? 2 : 1, isMobile: size === "phone", hasTouch: size === "phone",
+    colorScheme: theme, storageState: fs.existsSync(statePath) ? statePath : undefined, timezoneId: "Asia/Kolkata",
+  })
+  await context.addInitScript(([t, p]) => { try { localStorage.setItem("hariom_theme_v1", t); if (p) localStorage.setItem("hariom_active_plant", p) } catch {} }, [theme, plant])
+  const page = await context.newPage()
+  page.setDefaultTimeout(45000)
+  await page.goto(`${BASE}/dashboard`, { waitUntil: "domcontentloaded" })
+  await page.waitForTimeout(1500)
+  if (page.url().includes("/login")) {
+    await page.locator("input[type=text]").first().fill(email)
+    await page.locator("input[type=password]").fill(password)
+    await page.getByRole("button", { name: /Open ERP/ }).click()
+    await page.waitForURL((url) => !url.pathname.startsWith("/login"), { timeout: 60000 })
+    await context.storageState({ path: statePath })
+  }
+  return page
+}
+
+async function go(page, url, settle = 2500) {
+  await page.goto(`${BASE}${url}`, { waitUntil: "domcontentloaded" })
+  await page.waitForLoadState("networkidle", { timeout: 30000 }).catch(() => {})
+  await page.waitForTimeout(settle)
+}
+
+async function shot(page, name, { full = true } = {}) {
+  const file = path.join(SHOTS, `${name}.jpg`)
+  await page.screenshot({ path: file, fullPage: full, type: "jpeg", quality: 70 })
+  console.log("shot", file)
+  return file
+}
+
+/** Every theme and size for one screen. `prepare(page)` runs after the page loads. */
+async function allViews(browser, email, url, base, prepare, views = [["desktop", "light"], ["desktop", "dark"], ["phone", "light"], ["phone", "dark"]]) {
+  for (const [size, theme] of views) {
+    const page = await newPage(browser, email, { size, theme })
+    await go(page, url)
+    if (prepare) await prepare(page, size, theme)
+    await shot(page, `${base}-${size}-${theme}`)
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    if (overflow > 2) console.log(`OVERFLOW ${base}-${size}-${theme}: ${overflow}px wider than the screen`)
+    await page.context().close()
+  }
+}
+
+module.exports = { BASE, SHOTS, newPage, go, shot, allViews }
+
+if (require.main === module) {
+  const [scenario, ...args] = process.argv.slice(2)
+  const scenarios = require(path.join(__dirname, "ui_scenarios_2026_11_29.cjs"))
+  ;(async () => {
+    const browser = await chromium.launch()
+    try {
+      if (!scenarios[scenario]) throw new Error(`scenario? ${Object.keys(scenarios).join(", ")}`)
+      await scenarios[scenario](browser, ...args)
+    } finally {
+      await browser.close()
+    }
+  })().catch((error) => { console.error(error); process.exit(1) })
+}
