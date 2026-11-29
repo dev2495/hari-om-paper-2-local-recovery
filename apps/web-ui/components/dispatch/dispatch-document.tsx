@@ -4,6 +4,7 @@ import { businessDate } from "@/lib/business-date"
 import { formatKg } from "@/lib/dispatch-challan"
 import { challanBoxView, type ChallanBoxView } from "@/lib/dispatch-document"
 import { stateCodeFor } from "@/lib/party-formats"
+import { ChallanTransportEditor, ChallanTransportRows } from "@/components/transport/challan-transport"
 
 import React from "react"
 
@@ -82,23 +83,11 @@ function BoxBlock({ view }: { view: ChallanBoxView }) {
     )
 }
 
-const fieldClass = "h-11 min-w-0 flex-1 rounded border border-border bg-card px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-10"
 
 export function DispatchDocument({ dispatchData, onChange, printMode = false }: DispatchDocumentProps) {
     const company = dispatchData.company || {}
     const customer = dispatchData.customer || {}
     const editable = !printMode && Boolean(onChange)
-    const updateTransporter = (field: string, value: string) => {
-        if (!onChange) return
-        onChange({
-            ...dispatchData,
-            transporter: {
-                ...(dispatchData.transporter || {}),
-                [field]: value
-            }
-        })
-    }
-
     const updateRemarks = (value: string) => {
         if (!onChange) return
         onChange({
@@ -137,25 +126,6 @@ export function DispatchDocument({ dispatchData, onChange, printMode = false }: 
     const oneAddress = !customer.billing_address || customer.billing_address === customer.address
     const contact = [customer.contact_name, customer.contact_phone].filter(Boolean).join(" · ")
 
-    const transportRow = (field: "vehicle_no" | "lr_no" | "name", label: string, placeholder: string, id: string) => (
-        <div className="flex min-w-0 items-center gap-2">
-            <label htmlFor={editable ? id : undefined} className="w-24 shrink-0 text-sm font-medium text-muted-foreground">{label}</label>
-            {editable ? (
-                <input
-                    id={id}
-                    type="text"
-                    className={fieldClass}
-                    value={dispatchData.transporter?.[field] || ""}
-                    onChange={(e) => updateTransporter(field, e.target.value)}
-                    placeholder={placeholder}
-                    autoComplete="off"
-                />
-            ) : (
-                <span className="min-w-0 break-words text-sm font-semibold">{dispatchData.transporter?.[field] || "—"}</span>
-            )}
-        </div>
-    )
-
     return (
         <div className="w-full min-w-0">
         <div className={`min-w-0 break-words bg-card text-foreground ${printMode ? "p-0" : "rounded-lg border border-border p-4 shadow-sm sm:p-8"}`} data-testid="challan-document">
@@ -179,7 +149,8 @@ export function DispatchDocument({ dispatchData, onChange, printMode = false }: 
                 </div>
             </div>
 
-            <div className={`mb-8 grid grid-cols-1 gap-4 sm:gap-6 ${oneAddress ? "md:grid-cols-2 print:grid-cols-2" : "md:grid-cols-3 print:grid-cols-3"}`}>
+            {/* Edit mode: the Transport section sits under the parties, full width (R3, 29 Nov 2026). */}
+            <div className={`mb-8 grid grid-cols-1 gap-4 sm:gap-6 ${editable ? (oneAddress ? "" : "md:grid-cols-2") : oneAddress ? "md:grid-cols-2 print:grid-cols-2" : "md:grid-cols-3 print:grid-cols-3"}`}>
                 <PartyBlock
                     title={oneAddress ? "Billed to · Ship to" : "Billed to"}
                     name={customer.name}
@@ -200,16 +171,15 @@ export function DispatchDocument({ dispatchData, onChange, printMode = false }: 
                     />
                 )}
 
-                {/* Transporter Block */}
-                <div className="min-w-0 rounded border border-border p-4">
-                    <h3 className="mb-2 border-b border-border pb-1 text-xs font-semibold uppercase text-muted-foreground">Transport Details</h3>
-                    <div className="mt-3 space-y-3">
-                        {transportRow("vehicle_no", "Vehicle No:", "e.g. GJ15AB1234", "challan-vehicle")}
-                        {transportRow("lr_no", "LR No:", "LR number", "challan-lr")}
-                        {transportRow("name", "Transporter:", "Transporter name", "challan-transporter")}
+                {/* Transport details (read-only and print): mode, vehicle, driver and phone, transporter, LR no., helpers. */}
+                {!editable ? (
+                    <div className="min-w-0 rounded border border-border p-4" data-testid="challan-transport-block">
+                        <h3 className="mb-2 border-b border-border pb-1 text-xs font-semibold uppercase text-muted-foreground">Transport Details</h3>
+                        <ChallanTransportRows snapshot={dispatchData} />
                     </div>
-                </div>
+                ) : null}
             </div>
+            {editable && onChange ? <ChallanTransportEditor snapshot={dispatchData} onChange={onChange} /> : null}
 
             {/* Material Table */}
             <div className="mb-8 space-y-3 md:hidden print:hidden">

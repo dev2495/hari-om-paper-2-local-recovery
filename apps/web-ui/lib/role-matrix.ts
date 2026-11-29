@@ -33,6 +33,7 @@ export const ROLE_DEFINITIONS: RoleDefinition[] = [
   { key: "Store", label: "Store", group: "Stores", landing: "/inventory", landingLabel: "Stock overview", summary: "All stores work: inward, issue, stock count, reservations and stock close." },
   { key: "GRN", label: "GRN / Goods Receipt", group: "Stores", landing: "/purchase/inward", landingLabel: "Goods inward", summary: "Goods receipt only: receive against POs, weigh reels/coils, print labels, GRN register." },
   { key: "RMIssue", label: "Raw Material Issue", group: "Stores", landing: "/inventory/reels/issue", landingLabel: "Reel & material issue", summary: "Raw material issue only: issue reels, coils and materials to the floor by shift; take part in stock counts." },
+  { key: "Transport", label: "Transport", group: "Commercial", landing: "/transport/trips", landingLabel: "Trips", summary: "Vehicles and drivers, trips with km and expenses, fuel, maintenance, tyres, driver pay and the transport cost reports." },
   { key: "Watchman", label: "Watchman (gate)", group: "Stores", landing: "/gate", landingLabel: "Gate desk", summary: "Gate desk only: let visitors in and out, photograph bills coming in and goods going out with the Tally bill number." },
 ]
 
@@ -90,6 +91,13 @@ export const MATRIX_SCREENS: Array<{ area: string; screen: string; href: string;
   { area: "Stores", screen: "Gate register", href: "/gate/history", access: { PlantManager: "view" } },
   { area: "Purchasing", screen: "Purchase orders (send scheduled drafts)", href: "/purchase", access: { Store: "work", Planner: "work", PlantManager: "work" } },
   { area: "Purchasing", screen: "RM inward calendar (the Owner approves arrivals)", href: "/purchase/scheduler", access: { Planner: "work", Store: "work", PlantManager: "work", GRN: "view" } },
+  // Transport (R3, 29 Nov 2026): Dispatch joins trips at the challan and closes them; reports for Accounts too.
+  { area: "Transport", screen: "Trips (close with km and expenses)", href: "/transport/trips", access: { Transport: "work", Dispatch: "work", PlantManager: "work" } },
+  { area: "Transport", screen: "Fuel log and station account", href: "/transport/fuel", access: { Transport: "work", PlantManager: "work" } },
+  { area: "Transport", screen: "Maintenance, tyres and other vehicle costs", href: "/transport/maintenance", access: { Transport: "work", PlantManager: "work" } },
+  { area: "Transport", screen: "Driver pay", href: "/transport/driver-pay", access: { Transport: "work", PlantManager: "work" } },
+  { area: "Transport", screen: "Transport reports (₹/kg, vehicle cost, mileage)", href: "/transport/reports", access: { Transport: "view", PlantManager: "view", Accounts: "view" } },
+  { area: "Transport", screen: "Vehicles, drivers, transporters, fuel stations", href: "/masters/transport", access: { Transport: "work", PlantManager: "work" } },
   { area: "Design", screen: "Specifications", href: "/specifications", access: {} },
   { area: "Design", screen: "Packing setup (box, qty per box, plastic, fadda per spec)", href: "/specifications/packing-setup", access: {} },
   { area: "Foundation", screen: "Masters (incl. inward QC bands per line)", href: "/masters/papers", access: {} },

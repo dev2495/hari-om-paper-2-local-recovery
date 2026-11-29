@@ -13,6 +13,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { QrScanner } from "@/components/common/qr-scanner"
 import { DocumentThumb } from "@/components/documents/DocumentsPanel"
 import { Chip } from "@/components/inventory/stock-ui"
+import { TripMatch } from "@/components/transport/trip-match"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { useAuth } from "@/context/AuthContext"
 import { dispatchRefFromScan, gateApi, type ChallanToLink, type GateEntry } from "@/lib/api-gate"
@@ -163,6 +164,8 @@ export function GoneOutLinkPanel({ entry, presetRef, onClose, onLinked }: { entr
           <div className="min-w-0">
             <h2 className="text-[16px] font-semibold text-foreground">Link {entry.entry_no} to its challan</h2>
             <p className="text-[13px] text-muted-foreground">Truck {entry.vehicle_no || "(no vehicle no.)"} went out {timeText(entry.created_at)}{entry.created_by ? ` · photographed by ${entry.created_by}` : ""}. Pick every challan on this truck and type its Tally bill no. from the photo.</p>
+            {/* Transport (R3): the open trip of this vehicle and its challans. */}
+            {entry.vehicle_no ? <TripMatch vehicleNo={entry.vehicle_no} className="mt-2" testId="gone-out-trip-match" /> : null}
           </div>
           <QrScanner onScan={scan} label="Scan challan QR" title="Scan our challan" hint="Point the camera at the QR printed on the delivery challan." className="erp-btn-secondary max-sm:h-11" />
         </div>

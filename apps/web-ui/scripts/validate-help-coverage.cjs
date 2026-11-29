@@ -45,6 +45,8 @@ const routePatterns = [
   { pattern: /^\/quality\/incoming(?:\/.*)?$/, guideId: "incoming-qc" },
   { pattern: /^\/quality(?:\/.*)?$/, guideId: "quality" },
   { pattern: /^\/(?:dispatch|logistics\/dispatch)(?:\/.*)?$/, guideId: "dispatch" },
+  { pattern: /^\/masters\/transport(?:\/.*)?$/, guideId: "transport" },
+  { pattern: /^\/transport(?:\/.*)?$/, guideId: "transport" },
   { pattern: /^\/masters?(?:\/.*)?$/, guideId: "masters" },
   { pattern: /^\/system\/gates(?:\/.*)?$/, guideId: "system-gates" },
   { pattern: /^\/system(?:\/.*)?$/, guideId: "system" },

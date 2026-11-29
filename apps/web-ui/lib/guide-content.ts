@@ -771,6 +771,32 @@ const guides: GuideContent[] = [
     relatedRoutes: ["/production/job-cards", "/quality/results", "/sales-orders", "/gate", "/system/plants"],
   },
 
+  {
+    id: "transport",
+    route: "/transport/trips",
+    title: "Transport Guide",
+    eyebrow: "Challan to trip to cost",
+    summary: "Vehicles and drivers, the transport section of the challan, trips closed with km and expenses, fuel, maintenance and tyres, driver pay, and the ₹/kg and mileage reports.",
+    flowTitle: "From challan to cost per kg",
+    steps: [
+      { label: "Challan", detail: "On the challan pick Company vehicle, Transporter, 2/4-wheeler or Customer pickup and fill its fields. A company vehicle joins its open trip when the challan is sealed." },
+      { label: "Close trip", detail: "When the vehicle is back, open Transport › Trips, type the closing km and the expenses (toll, unloading, lunch, misc, incentive, helper pay) and press Close trip." },
+      { label: "Fuel", detail: "Enter every fill on Transport › Fuel: vehicle, quantity (L or kg), rate, station, bill no. and the odometer." },
+      { label: "Maintenance", detail: "Enter services, spare changes with tyre positions and serial numbers, breakdowns and other costs on Transport › Maintenance." },
+      { label: "Reports", detail: "Transport › Reports shows ₹/kg per customer, monthly cost per vehicle and mileage, each with Excel." },
+    ],
+    fieldRules: [
+      "Closing km below opening km is refused; over 1,500 km needs a tick; over the route by more than 25% is flagged, never refused.",
+      "A transporter trip closes with freight ₹ and the transporter's bill no.; km is optional.",
+      "Serial numbers are kept exactly as typed (00B17 stays 00B17).",
+      "Paid by Station account needs a fuel station that keeps an account.",
+    ],
+    primaryActions: ["Close trip", "New trip (no challan)", "Record a fuel fill", "Record maintenance", "Record a driver payment", "Download Excel"],
+    controlChecks: ["A closed trip is changed only by the plant head, with a reason.", "A trip with challans cannot be voided.", "Dispatch is never held: a transport link that fails at sealing is retried from the challan."],
+    outputs: ["Trips with cost and ₹/kg", "Vehicle monthly cost", "Mileage in km/L or km/kg", "Driver pay per month"],
+    relatedRoutes: ["/logistics/dispatch", "/masters/transport", "/gate"],
+  },
+
   // ── Purchasing ──────────────────────────────────────────────────────────────
   {
     id: "purchase",
@@ -1688,6 +1714,8 @@ const routeGuideMap: Array<{ pattern: RegExp; guideId: string }> = [
   { pattern: /^\/quality(?:\/.*)?$/, guideId: "quality" },
   { pattern: /^\/(?:dispatch|logistics\/dispatch)(?:\/.*)?$/, guideId: "dispatch" },
   { pattern: /^\/reports(?:\/.*)?$/, guideId: "reports" },
+  { pattern: /^\/masters\/transport(?:\/.*)?$/, guideId: "transport" },
+  { pattern: /^\/transport(?:\/.*)?$/, guideId: "transport" },
   { pattern: /^\/masters?(?:\/.*)?$/, guideId: "masters" },
   { pattern: /^\/system\/gates(?:\/.*)?$/, guideId: "system-gates" },
   { pattern: /^\/system(?:\/.*)?$/, guideId: "system" },
