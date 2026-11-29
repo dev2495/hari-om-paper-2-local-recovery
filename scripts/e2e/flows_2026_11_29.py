@@ -1015,6 +1015,27 @@ def r1_qc_lock(U):
               (r.status_code, r.text[:200]))
     CTX["qc_bill_key"] = key
 
+    F4 = "4 COBB line band"
+
+    @step(F4, "COBB band on one paper line → message + out-of-band flag at incoming QC")
+    def _():
+        ps = {p["parameter_key"]: p for p in rows(o.get("/api/inventory/quality/standards/parameters", params={"material_type": "RAW_PAPER", "include_inactive": True}))}
+        if not ps["cobb"]["active"]:
+            o.put(f"/api/inventory/quality/standards/parameters/{ps['cobb']['id']}", {"label": "COBB", "unit": "s", "input_type": "number", "required": False, "active": True})
+        o.put("/api/inventory/quality/standards/tolerances", {"material_type": "RAW_PAPER", "scope": "ITEM", "scope_key": "NVA-P350",
+              "lines": [{"parameter_key": "cobb", "mode": "RANGE", "min_value": 105, "max_value": 125}], "reason_code": "QV-FIRST-SETUP"})
+        tol = o.get("/api/inventory/quality/standards/tolerances", params={"material_type": "RAW_PAPER"})
+        band = next(i for i in tol["items"] if i["item_code"] == "NVA-P350")["bands"].get("cobb") or {}
+        type_rule = any(t["scope"] == "TYPE" and t["parameter_key"] == "cobb" for t in tol["tolerances"])
+        receive(U, "CB", items["NVA-P350"], mill, reels=[("C1", 600)])
+        bkey, bd = bill_of(U, f"{TAG}-CB")
+        lot = bd["lots"][0]
+        r = qc.post(f"/api/inventory/quality/incoming/bills/{bkey}/entries", {"rows": [{**row(lot), "readings": {**read, "ply_bond": 360, "cobb": 130}}]})
+        first = (r.get("rows") or [{}])[0]
+        check(F4, "COBB band on one paper line → message + out-of-band flag at incoming QC",
+              band.get("source") == "ITEM" and band.get("min") == 105 and not type_rule and not first.get("ok") and "COBB is out of band" in (first.get("message") or ""),
+              {"band": band, "type_rule": type_rule, "row": first.get("message")})
+
 
 # ───────────────────────────────────────────────────────────── 18 smoke: PO → gate bill → QC → GRN; SO; job card
 def smoke(U):

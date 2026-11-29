@@ -51,7 +51,7 @@ function vehicleState(vehicle?: Vehicle | null): VehicleFormState {
   return {
     vehicle_no: vehicle?.vehicle_no || "", vehicle_type: vehicle?.vehicle_type || "", make: vehicle?.make || "", model: vehicle?.model || "",
     body_size: vehicle?.body_size || "", capacity_kg: toText(vehicle?.capacity_kg), fuel_type: vehicle?.fuel_type || "CNG",
-    default_driver_id: vehicle?.default_driver_id || "", opening_odometer_km: toText(vehicle?.opening_odometer_km), opening_odometer_date: vehicle?.opening_odometer_date || "",
+    default_driver_id: vehicle?.default_driver_id || "", opening_odometer_km: toText(vehicle?.opening_odometer_km), opening_odometer_date: vehicle?.opening_odometer_date || (vehicle ? "" : todayIst()),
     service_interval_km: toText(vehicle?.service_interval_km), service_interval_months: toText(vehicle?.service_interval_months),
     tyre_positions: vehicle?.tyre_positions?.length ? [...vehicle.tyre_positions] : [], documents: (vehicle?.documents || []).map((row) => ({ ...row })),
     notes: vehicle?.notes || "", active: vehicle?.active ?? true,

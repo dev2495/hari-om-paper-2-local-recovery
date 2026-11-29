@@ -81,3 +81,287 @@ module.exports.survey = async function survey(browser, only, viewsArg) {
     }
   }
 }
+
+const say = (ok, what, detail = "") => console.log(`${ok ? "PASS" : "FAIL"}  ${what}${detail ? `  ↳ ${String(detail).slice(0, 240)}` : ""}`)
+
+/** Trips desk: incentive pre-fill, close checks, closed drawer with cost split, closed-trip edit by role. */
+module.exports.trips = async function trips(browser, tripNo, tripId, skipClose) {
+  const page = await newPage(browser, "nverify.transport.a@example.com")
+  if (!skipClose) {
+  await go(page, "/transport/trips", 3500)
+  const card = page.getByTestId("open-trip-card").filter({ hasText: tripNo }).first()
+  await card.scrollIntoViewIfNeeded()
+  const incentive = await card.getByTestId("trip-incentive").inputValue()
+  say(Number(incentive) > 0, "incentive pre-filled from the driver's default", incentive)
+  const closing = card.getByTestId("trip-closing-km")
+  const opening = Number(await card.getByTestId("trip-opening-km").inputValue())
+  await closing.fill(String(opening - 10))
+  await card.getByTestId("trip-close-submit").click()
+  await page.waitForTimeout(600)
+  const below = await card.innerText()
+  say(/less than|lower|below/i.test(below), "closing < opening refused on screen", below.match(/[^\n]*(less than|lower|below)[^\n]*/i)?.[0])
+  await closing.fill(String(opening + 1600))
+  await page.waitForTimeout(500)
+  say(await card.getByTestId("trip-confirm-long").isVisible(), "> 1,500 km asks for the tick")
+  await closing.fill(String(opening + 350))
+  await page.waitForTimeout(500)
+  const over = await card.getByTestId("trip-over-route").isVisible().catch(() => false)
+  say(over, "over-route warning shown (350 km vs route 270)")
+  await card.getByTestId("trip-food").fill("100")
+  await shot(page, "transport-trip-close-desktop-light", { full: false })
+  await card.getByTestId("trip-close-submit").click()
+  await page.waitForTimeout(3000)
+  const notice = await page.getByTestId("trip-closed-notice").innerText().catch(() => "")
+  say(Boolean(notice), "trip closed with a notice", notice.replace(/\s+/g, " "))
+  await shot(page, "transport-trip-closed-notice-desktop-light", { full: false })
+  }
+  // Closed trip drawer with the cost split by kg.
+  await go(page, `/transport/trips?status=CLOSED&trip=${tripId}`, 3500)
+  const drawer = page.getByTestId("trip-drawer")
+  const text = await drawer.innerText().catch(() => "")
+  say(/₹/.test(text) && /kg/.test(text) && (await page.getByTestId("trip-cost").count()) > 0, "closed trip drawer shows cost and ₹/kg split", text.replace(/\s+/g, " ").slice(0, 200))
+  say(!(await page.getByTestId("trip-edit-closed").count()), "Transport sees no edit on a closed trip")
+  await shot(page, "transport-trip-drawer-desktop-light", { full: false })
+  await page.context().close()
+  for (const [size, theme] of [["phone", "light"], ["phone", "dark"], ["desktop", "dark"]]) {
+    const p = await newPage(browser, "nverify.transport.a@example.com", { size, theme })
+    await go(p, `/transport/trips?status=CLOSED&trip=${tripId}`, 3500)
+    await shot(p, `transport-trip-drawer-${size}-${theme}`, { full: false })
+    await p.context().close()
+  }
+  const pm = await newPage(browser, "nverify.pm.a@example.com")
+  await go(pm, `/transport/trips?status=CLOSED&trip=${tripId}`, 3500)
+  const edit = pm.getByTestId("trip-edit-closed")
+  say(await edit.isVisible(), "PlantManager can edit a closed trip")
+  if (await edit.isVisible()) {
+    await edit.click()
+    await pm.waitForTimeout(800)
+    await pm.getByTestId("trip-drawer").getByTestId("trip-food").fill("150")
+    const reason = pm.getByLabel(/reason|why/i).first()
+    await reason.fill("Lunch bill came in late")
+    await pm.getByTestId("trip-drawer").getByTestId("trip-close-submit").click()
+    await pm.waitForTimeout(2500)
+    const after = await pm.getByTestId("trip-drawer").innerText()
+    say(/Lunch bill came in late|150/.test(after), "closed trip edited with a reason", after.replace(/\s+/g, " ").slice(0, 200))
+    await shot(pm, "transport-trip-edit-closed-desktop-light", { full: false })
+  }
+  await pm.context().close()
+}
+
+/** Reports: every report opens, shows a table or an empty state, and downloads its Excel. */
+module.exports.reports = async function reports(browser, email = "nverify.transport.a@example.com", tag = "transport") {
+  const keys = ["customer-cost", "vehicle-monthly", "mileage", "km", "driver-benefit", "maintenance-history", "tyre-life", "transporter-payable"]
+  const page = await newPage(browser, email)
+  for (const key of keys) {
+    await go(page, `/transport/reports?report=${key}`, 3000)
+    const body = await page.locator("main").innerText()
+    const bad = body.match(/\b(NaN|undefined|null|Invalid Date)\b/)
+    const [download] = await Promise.all([page.waitForEvent("download", { timeout: 20000 }).catch(() => null), page.getByTestId("report-excel").click()])
+    const name = download ? download.suggestedFilename() : ""
+    if (download) await download.saveAs(path.join(OUT, name))
+    const size = download ? fs.statSync(path.join(OUT, name)).size : 0
+    say(!bad && /\.xlsx$/.test(name) && size > 2000, `${tag} report ${key}: loads + Excel`, `${name} ${size} B${bad ? ` raw "${bad[0]}"` : ""}`)
+    if (["customer-cost", "vehicle-monthly", "mileage"].includes(key)) await shot(page, `transport-report-${key}-desktop-light`)
+  }
+  for (const [size, theme] of [["desktop", "dark"], ["phone", "light"], ["phone", "dark"]]) {
+    const p = await newPage(browser, email, { size, theme })
+    await go(p, "/transport/reports?report=customer-cost", 3000)
+    await shot(p, `transport-report-customer-cost-${size}-${theme}`)
+    await p.context().close()
+  }
+  await page.context().close()
+}
+
+/** Gate goods-out: the typed vehicle no. shows its open trip; an unknown one an amber note; nothing blocks. */
+module.exports.gate = async function gate(browser, knownNo) {
+  for (const [size, theme] of [["desktop", "light"], ["phone", "light"], ["phone", "dark"], ["desktop", "dark"]]) {
+    const page = await newPage(browser, "nverify.watchman.a@example.com", { size, theme })
+    await go(page, "/gate?tab=out", 3000)
+    const gateCard = page.getByText("Main gate").first()
+    if (await gateCard.isVisible().catch(() => false)) { await gateCard.click(); await page.waitForTimeout(2000) }
+    if (!(await page.getByTestId("gate-out-vehicle").count())) {
+      const tab = page.getByRole("tab", { name: /goods out/i }).or(page.getByRole("button", { name: /goods out/i })).first()
+      if (await tab.count()) { await tab.click(); await page.waitForTimeout(1500) }
+    }
+    const input = page.getByTestId("gate-out-vehicle").first()
+    if (!(await input.count())) { say(false, "gate goods-out vehicle field present", page.url()); await page.context().close(); continue }
+    await input.fill(knownNo)
+    await page.waitForTimeout(2500)
+    const match = await page.getByTestId("gate-trip-match").innerText().catch(() => "")
+    if (size === "desktop" && theme === "light") say(/Trip TR\//.test(match), "known vehicle shows its open trip", match)
+    await shot(page, `gate-goods-out-trip-match-${size}-${theme}`, { full: false })
+    await input.fill("GJ01XX9999")
+    await page.waitForTimeout(2500)
+    const none = await page.getByTestId("gate-trip-match").innerText().catch(() => "")
+    if (size === "desktop" && theme === "light") {
+      say(/No open trip/.test(none), "unknown vehicle shows the amber note", none)
+      const buttons = await page.locator("main button:not([disabled])").allInnerTexts()
+      say(buttons.some((b) => /out|save|record/i.test(b)), "the truck is never held (goods-out button enabled)", buttons.filter((b) => /out|save|record/i.test(b)).join(" | "))
+      await shot(page, `gate-goods-out-unknown-${size}-${theme}`, { full: false })
+    }
+    await page.context().close()
+  }
+}
+
+/** Who lands where and sees what. */
+module.exports.roles = async function roles(browser) {
+  for (const [email, want, name] of [["nverify.transport.a@example.com", "/transport/trips", "transport"], ["nverify.accounts.a@example.com", "/transport/reports", "accounts"], ["nverify.watchman.a@example.com", "/gate", "watchman"]]) {
+    const page = await newPage(browser, email)
+    await page.waitForTimeout(2500)
+    const landed = new URL(page.url()).pathname
+    const nav = await page.locator("aside, nav").first().innerText().catch(() => "")
+    say(landed.startsWith(want), `${name} lands on ${want}`, landed)
+    console.log(`   ${name} sidebar: ${nav.replace(/\s+/g, " ").slice(0, 300)}`)
+    await shot(page, `system-landing-${name}-desktop-light`, { full: false })
+    await page.context().close()
+  }
+}
+
+/** Incoming QC by bill: weigh + accept one reel → locked row; QC changes it to Hold; InwardQC sees no Change;
+ * Accept all weighed skips the decided row; phone cards. */
+module.exports.incoming = async function incoming(browser, billKey) {
+  const url = `/quality/incoming?bill=${encodeURIComponent(billKey)}`
+  const qc = await newPage(browser, "nverify.qc.a@example.com")
+  await go(qc, url, 4000)
+  const row0 = qc.getByTestId("bill-row-0")
+  const code0 = (await row0.locator("td").first().innerText()).split("\n")[0].trim()
+  if (await row0.locator("input[data-col='actual']").count()) {
+    await row0.locator("input[data-col='actual']").fill(await row0.locator("td").nth(3).innerText().then((t) => t.replace(/,/g, "")))
+    await qc.getByTestId("bill-save").first().click()
+    await qc.waitForTimeout(4000)
+  }
+  const locked = await qc.getByTestId(`bill-decided-${code0}`).first().innerText().catch(() => "")
+  say(/Accepted · usable/.test(locked) && /QC|Qc|nverify|,/.test(locked), "weigh + accept one reel → locked 'Accepted · usable · <name>, <time>'", locked.replace(/\s+/g, " "))
+  await shot(qc, "quality-incoming-locked-desktop-light", { full: false })
+  await qc.getByTestId(`bill-change-${code0}`).first().click()
+  await qc.getByTestId("change-to-HOLD").click()
+  await qc.getByTestId("change-decision-save").click()
+  await qc.waitForTimeout(800)
+  const err = await qc.getByTestId("change-reason-error").innerText().catch(() => "")
+  say(Boolean(err), "Change decision needs a reason", err)
+  await qc.getByTestId("change-reason-reason").click()
+  await qc.locator("[data-testid^='change-reason-option-QD-RETEST']").click()
+  const qcReason = qc.getByTestId("change-qc-reason-reason")
+  if (await qcReason.count()) { await qcReason.click(); await qc.locator("[data-testid^='change-qc-reason-option-IQ-GSM']").click() }
+  await shot(qc, "quality-incoming-change-decision-desktop-light", { full: false })
+  await qc.getByTestId("change-decision-save").click()
+  await qc.waitForTimeout(3500)
+  const held = await qc.getByTestId(`bill-decided-${code0}`).first().innerText().catch(() => "")
+  say(/Held/.test(held) && /changed/.test(held), "QC: Change decision → Hold with a reason saved", held.replace(/\s+/g, " "))
+  // Accept all weighed: weigh the other two, then accept all; the held row stays held.
+  for (const index of [1, 2]) {
+    const row = qc.getByTestId(`bill-row-${index}`)
+    await row.locator("input[data-col='actual']").fill(await row.locator("td").nth(3).innerText().then((t) => t.replace(/,/g, "")))
+  }
+  await qc.getByTestId("bill-accept-all").click()
+  await qc.waitForTimeout(500)
+  await qc.getByTestId("bill-save").first().click()
+  await qc.waitForTimeout(4500)
+  const after = await qc.getByTestId("qc-entry").innerText()
+  const heldStill = await qc.getByTestId(`bill-decided-${code0}`).first().innerText().catch(() => "")
+  say(/Held/.test(heldStill) && (after.match(/Accepted · usable/g) || []).length >= 2, "Accept all weighed skips the decided row", heldStill.replace(/\s+/g, " "))
+  await shot(qc, "quality-incoming-bill-desktop-light")
+  await qc.context().close()
+  const iq = await newPage(browser, "nverify.inwardqc.a@example.com")
+  await go(iq, url, 4000)
+  const changeButtons = await iq.locator("table [data-testid^='bill-change-']").count()
+  const decidedRows = await iq.locator("table [data-testid^='bill-decided-']").count()
+  say(decidedRows >= 3 && changeButtons === 0, "InwardQC-only user sees no Change decision", `${decidedRows} decided rows, ${changeButtons} change buttons`)
+  await iq.context().close()
+  for (const [size, theme] of [["phone", "light"], ["phone", "dark"], ["desktop", "dark"]]) {
+    const p = await newPage(browser, "nverify.qc.a@example.com", { size, theme })
+    await go(p, url, 4000)
+    const ovf = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    if (size === "phone") say(ovf <= 2 && (await p.getByTestId("bill-cards").count()) > 0, `phone card layout (${theme})`, `overflow ${ovf}px`)
+    await shot(p, `quality-incoming-bill-${size}-${theme}`)
+    await p.context().close()
+  }
+}
+
+/** QC checks page: the COBB line band message, and "Set one rule for every line" opens the type editor on COBB. */
+module.exports.cobb = async function cobb(browser) {
+  for (const [email, name] of [["nverify.qc.a@example.com", "qc"], ["nverify.owner@example.com", "owner"]]) {
+    const page = await newPage(browser, email)
+    await go(page, "/quality/material-standards", 4000)
+    const note = await page.getByTestId("qc-no-type-rule-cobb").innerText().catch(() => "")
+    say(/COBB band set on 1 paper line — NVA-P350/.test(note) && /105–125 s/.test(note), `${name}: COBB message names the line and band`, note.replace(/\s+/g, " "))
+    const link = page.getByTestId("qc-set-type-rule-cobb")
+    if (await link.count()) {
+      await link.scrollIntoViewIfNeeded()
+      await shot(page, "quality-material-standards-cobb-desktop-light", { full: false })
+      await link.click()
+      await page.waitForURL(/masters\/inward-qc/, { timeout: 30000 })
+      await page.waitForTimeout(4000)
+      const focus = await page.getByTestId("band-focus").innerText().catch(() => "")
+      say(page.url().includes("check=cobb") && /COBB/.test(focus), `${name}: 'Set one rule for every line' opens the all-paper editor on COBB`, `${new URL(page.url()).search} ${focus.replace(/\s+/g, " ").slice(0, 80)}`)
+      await shot(page, "masters-inward-qc-cobb-focus-desktop-light", { full: false })
+    } else console.log(`   ${name}: no "Set one rule" link (owner sets the rule)`)
+    await page.context().close()
+  }
+}
+
+/** Job card print and box labels: a colour whose own name has " / " prints in full; the vendor is dropped. */
+module.exports.colour = async function colour(browser, jobCardId, colourName = "RED / WHITE STRIPE", vendor = "Amma") {
+  const page = await newPage(browser, "nverify.pm.a@example.com")
+  for (const [url, name] of [[`/production/job-cards/${jobCardId}/print`, "production-jobcard-print"], [`/production/box-labels?job_card_id=${jobCardId}`, "production-box-labels"]]) {
+    await go(page, url, 6000)
+    const text = await page.locator("body").innerText()
+    const full = text.includes(colourName)
+    const withVendor = text.includes(`${colourName} / ${vendor}`)
+    const cut = /\bRED\b(?! \/ WHITE)/.test(text.replace(/RED \/ WHITE STRIPE/g, ""))
+    say(full && !withVendor, `${name}: colour prints in full, vendor dropped`, `full=${full} withVendor=${withVendor} cutElsewhere=${cut}`)
+    await shot(page, `${name}-desktop-light`)
+  }
+  await page.context().close()
+}
+
+/** Masters › Transport: add a vehicle; the duplicate number's 409 reads as a sentence; vehicle detail tiles. */
+module.exports.masters = async function masters(browser, runTag) {
+  const page = await newPage(browser, "nverify.transport.a@example.com")
+  await go(page, "/masters/transport", 3500)
+  await page.getByTestId("transport-master-add").click()
+  await page.getByTestId("vehicle-no").fill(`gj 05 ui ${runTag}`)
+  await page.getByTestId("vehicle-type").selectOption("TEMPO")
+  await page.getByTestId("vehicle-fuel").selectOption("CNG").catch(() => {})
+  await page.locator("#vehicle-odo").fill("12345")
+  await shot(page, "masters-transport-vehicle-form-desktop-light", { full: false })
+  await page.getByTestId("transport-master-save").click()
+  await page.waitForTimeout(2500)
+  const list = await page.getByTestId("vehicles-table").innerText().catch(() => "")
+  say(list.includes(`GJ-05UI-${runTag}`), "vehicle added from the form, number normalised", `GJ-05UI-${runTag}`)
+  await page.getByTestId("transport-master-add").click()
+  await page.getByTestId("vehicle-no").fill("GJ15AV7527")
+  await page.getByTestId("vehicle-type").selectOption("TEMPO")
+  await page.getByTestId("transport-master-save").click()
+  await page.waitForTimeout(2000)
+  const form = await page.getByTestId("vehicle-form").innerText().catch(() => "")
+  say(/already in (this plant's vehicle list|the master)/.test(form) && !/409|detail|\{/.test(form), "duplicate vehicle no. → plain 409 message in the form", form.match(/[^\n]*already[^\n]*/)?.[0])
+  await shot(page, "masters-transport-vehicle-duplicate-desktop-light", { full: false })
+  await page.keyboard.press("Escape")
+  const id = await page.evaluate(async () => {
+    const r = await fetch("/api/transport/vehicles?q=7527", { headers: { "X-Plant-ID": localStorage.getItem("hariom_active_plant") || "" } }); const j = await r.json(); return (j.items || [])[0]?.id
+  })
+  for (const [size, theme] of [["desktop", "light"], ["desktop", "dark"], ["phone", "light"], ["phone", "dark"]]) {
+    const p = await newPage(browser, "nverify.transport.a@example.com", { size, theme })
+    await go(p, `/masters/transport/vehicles/${id}`, 4000)
+    if (size === "desktop" && theme === "light") {
+      const t = await p.locator("main").innerText()
+      say(/Documents/i.test(t) && /Tyre/i.test(t) && /Maintenance/i.test(t) && /trip/i.test(t), "vehicle detail shows documents, tyres, maintenance and trips", t.replace(/\s+/g, " ").slice(0, 200))
+    }
+    await shot(p, `masters-transport-vehicle-detail-${size}-${theme}`)
+    await p.context().close()
+  }
+  await page.context().close()
+}
+
+/** Customer master: route km field. */
+module.exports.customer = async function customer(browser) {
+  const page = await newPage(browser, "nverify.owner@example.com")
+  await go(page, "/masters/customers?edit=428f0273-3dcb-4aaa-aa48-c280c206a7d5", 5000)
+  const field = page.getByTestId("customer-route-km").first()
+  const value = await field.inputValue().catch(() => "")
+  say(value === "135", "customer form shows route km (one way)", value)
+  await field.scrollIntoViewIfNeeded().catch(() => {})
+  await shot(page, "masters-customer-route-km-desktop-light", { full: false })
+  await page.context().close()
+}
