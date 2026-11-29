@@ -24,8 +24,11 @@ const SOURCE_META: Record<string, { label: string; className: string }> = {
   MANUAL: { label: "Hand-made", className: "border-border bg-card text-muted-foreground" },
 }
 
-export function SourceBadge({ order, className }: { order: Pick<DeskOrder, "source" | "scheduled_at">; className?: string }) {
-  const meta = SOURCE_META[order.source || "MANUAL"] || SOURCE_META.MANUAL
+export function SourceBadge({ order, className }: { order: Pick<DeskOrder, "source" | "scheduled_at"> & { open_order_no?: string | null }; className?: string }) {
+  // A dated PO booked on an open PO (R2) is saved with source MANUAL; it is not hand-made, so say where it came from.
+  const meta = order.open_order_no
+    ? { label: `From open PO ${order.open_order_no}`, className: "border-signal-teal-line bg-signal-teal-soft text-signal-teal-ink" }
+    : SOURCE_META[order.source || "MANUAL"] || SOURCE_META.MANUAL
   const day = order.source === "SCHEDULE" ? istDay(order.scheduled_at) : null
   return (
     <span className={cn("inline-flex h-[22px] max-w-full items-center gap-1 rounded-md border px-1.5 text-[11px] font-semibold", meta.className, className)}>
