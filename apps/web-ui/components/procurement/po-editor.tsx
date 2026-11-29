@@ -3,6 +3,7 @@
 import { useAuth } from "@/context/AuthContext"
 import { businessDate } from "@/lib/business-date"
 
+import Link from "next/link"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useMutation, useQuery } from "@tanstack/react-query"
@@ -15,15 +16,15 @@ import { useVendors } from "@/hooks/use-master-data"
 import { api, purchaseApi } from "@/lib/api"
 import { vendorAddress } from "@/lib/party-formats"
 import { cn } from "@/lib/utils"
-import { unitWord } from "@/components/procurement/rm-calendar/format"
+import { longDate, unitWord } from "@/components/procurement/rm-calendar/format"
 
 const today = () => businessDate()
 // 44 px fields on a phone (36 px from the small breakpoint up, like the other desks).
 const inputClass = cn(fieldClass, "max-sm:h-11")
 /** "Rate / kg", "Rate / piece": plain lower-case units, never the stock code. */
 const rateUnit = (uom: string) => (String(uom).toUpperCase() === "PCS" ? "piece" : unitWord(uom))
-type LineDraft = { logical_line_id?: string; metadata_json?: Record<string, any>; uom: string; key: string; item_id: string; description: string; qty_ordered: string; unit_cost: string; width_mm: string; width_tolerance_mm: string; gsm: string; plybond: string; bulk: string; cobb: string; expected_unit_count: string; count_basis: "ESTIMATED" | "CONTRACTUAL"; delivery_date?: string }
-const emptyLine = (): LineDraft => ({ uom: "KG", key: crypto.randomUUID(), item_id: "", description: "", qty_ordered: "", unit_cost: "", width_mm: "", width_tolerance_mm: "", gsm: "", plybond: "", bulk: "", cobb: "", expected_unit_count: "", count_basis: "ESTIMATED" })
+type LineDraft = { logical_line_id?: string; metadata_json?: Record<string, any>; uom: string; key: string; item_id: string; description: string; qty_ordered: string; unit_cost: string; width_mm: string; width_tolerance_mm: string; gsm: string; plybond: string; bulk: string; cobb: string; diameter_in: string; bf: string; slitted_width_mm: string; expected_unit_count: string; count_basis: "ESTIMATED" | "CONTRACTUAL"; delivery_date?: string }
+const emptyLine = (): LineDraft => ({ uom: "KG", key: crypto.randomUUID(), item_id: "", description: "", qty_ordered: "", unit_cost: "", width_mm: "", width_tolerance_mm: "", gsm: "", plybond: "", bulk: "", cobb: "", diameter_in: "", bf: "", slitted_width_mm: "", expected_unit_count: "", count_basis: "ESTIMATED" })
 
 // Vendor master details snapshotted on the PO with the GSTIN (client 2026-10-27); they print in the supplier block.
 const SUPPLIER_DETAIL_KEYS = ["supplier_legal_name", "supplier_pan_no", "supplier_state", "supplier_state_code", "supplier_phone", "supplier_email", "supplier_msme_no"] as const
@@ -44,8 +45,14 @@ function message(error: any) {
   return typeof detail === "string" ? detail : error?.message || "Purchase order could not be saved."
 }
 
+const SPEC_INPUTS: Array<{ key: "width_mm" | "diameter_in" | "slitted_width_mm" | "gsm" | "bf" | "plybond" | "bulk" | "cobb"; label: string; step: string; text?: boolean }> = [
+  { key: "width_mm", label: "Width · mm", step: "0.1" }, { key: "diameter_in", label: "Reel diameter · inch", step: "0.1" }, { key: "slitted_width_mm", label: "Slitted width · mm", step: "0.1" },
+  { key: "gsm", label: "GSM", step: "1" }, { key: "bf", label: "BF", step: "0.1" }, { key: "plybond", label: "Ply bond", step: "1" }, { key: "bulk", label: "Bulk", step: "0.01" }, { key: "cobb", label: "COBB", step: "1", text: true },
+]
+
 export default function PurchaseOrderEditor({ orderId }: { orderId?: string }) {
-  const { activePlant } = useAuth()
+  const { activePlant, user, activeRole } = useAuth()
+  const isOwner = [user?.role, activeRole, ...(user?.roles || [])].includes("Owner")
   const router = useRouter()
   const searchParams = useSearchParams()
   const [requisitionId, setRequisitionId] = useState(searchParams.get("requisition") || "")
@@ -57,6 +64,8 @@ export default function PurchaseOrderEditor({ orderId }: { orderId?: string }) {
   const changeReason = useReasonChoice("PO_REVISION")
   const existingQuery = useQuery({ queryKey: ["purchase-v2", "edit", orderId, activePlant], refetchOnWindowFocus: false, queryFn: () => purchaseApi.getOrder(orderId!), enabled: Boolean(activePlant && activePlant !== "ALL") && Boolean(orderId) })
   const existing = existingQuery.data?.data
+  // A dated PO (called off from an open PO) keeps the open PO rate; only the Owner changes it here.
+  const datedRateLocked = Boolean(existing?.open_order_id) && !isOwner
   // A draft that was never approved or sent is not a revision: there is no approved document to
   // keep and nothing to re-approve (checker 2026-10-30, RP-PM/34 from the RM calendar).
   const historyQuery = useQuery({ queryKey: ["purchase-v2", "history", orderId, activePlant], refetchOnWindowFocus: false, queryFn: () => purchaseApi.getOrderHistory(orderId!), enabled: Boolean(activePlant && activePlant !== "ALL") && Boolean(orderId) })
@@ -133,6 +142,9 @@ export default function PurchaseOrderEditor({ orderId }: { orderId?: string }) {
         width_tolerance_mm: line.width_tolerance_mm ? Number(line.width_tolerance_mm) : undefined,
         gsm: line.gsm ? Number(line.gsm) : undefined,
         plybond: line.plybond ? Number(line.plybond) : undefined, bulk: line.bulk ? Number(line.bulk) : undefined,
+        // R2: reel diameter, BF and slitted width print on the PO with the width, GSM, PB, bulk and COBB.
+        diameter_in: line.diameter_in ? Number(line.diameter_in) : undefined, bf: line.bf ? Number(line.bf) : undefined,
+        slitted_width_mm: line.slitted_width_mm ? Number(line.slitted_width_mm) : undefined,
         // No QC tick (client 2026-10-30): the server marks every line for incoming QC.
         cobb: line.cobb || undefined })),
     })
@@ -147,6 +159,7 @@ export default function PurchaseOrderEditor({ orderId }: { orderId?: string }) {
       {error ? <MessageBar tone="error">{error}</MessageBar> : null}
       <form onSubmit={submit} className="space-y-5">
         {!orderId ? <WorkPanel title="Approved requisition" description="Required for tools, spares and other purchases. Select the approved request to fill its material and quantity."><Field label="PR reference"><select className={inputClass} value={requisitionId} onChange={(event) => setRequisitionId(event.target.value)}><option value="">No requisition · RM / PM purchase</option>{requisitions.map((pr: any) => <option key={pr.id} value={pr.id}>{pr.pr_no} · {pr.item_name} · {Number(pr.quantity).toLocaleString("en-IN")} {unitWord(pr.uom)}</option>)}</select></Field>{requisitionsQuery.isError ? <MessageBar tone="error">Approved requisitions could not load. Retry before creating an OT purchase.</MessageBar> : null}</WorkPanel> : null}
+        {existing?.open_order_id ? <MessageBar tone="info">Against open P.O. <Link href={`/purchase/open-orders/${existing.open_order_id}`} className="font-semibold underline underline-offset-2">{existing.open_order_no || "open PO"}</Link>{existing.delivery_date ? ` · Delivery ${longDate(existing.delivery_date)}` : ""}. {datedRateLocked ? "The rate comes from the open PO; only the Owner changes it." : "You may change the rate as the Owner; the open PO keeps its own rate."}</MessageBar> : null}
         {draftOnly && existing.source === "SCHEDULE" ? <MessageBar tone="info">Scheduled by the Owner. A change to a quantity, date, vendor or rate needs the Owner&rsquo;s approval before it is sent; a change the Owner makes counts as that approval.</MessageBar> : null}
         {orderId && !draftOnly ? <WorkPanel title="Reason for revision" description="Any vendor, item, quantity, rate, specification or term change creates a fresh draft requiring independent approval. The old approved document remains in history."><ReasonPicker category="PO_REVISION" label="Change reason" value={changeReason.value} onChange={changeReason.setValue} showErrors={changeReason.touched} testIdPrefix="po:revision" /></WorkPanel> : null}
         <WorkPanel title="Document and vendor" description={`PO identity is automatic. Vendor and legal terms are snapshotted into this ${draftOnly ? "draft" : "revision"}.`}>
@@ -173,10 +186,16 @@ export default function PurchaseOrderEditor({ orderId }: { orderId?: string }) {
                 <Field label="Material"><select className={inputClass} required value={line.item_id} onChange={(e) => { const item = items.find((row: any) => String(row.id) === e.target.value); setLine(line.key, { item_id: e.target.value, description: item?.name || line.description, uom: item?.uom || "KG" }) }}><option value="">{itemsQuery.isLoading ? "Loading materials…" : items.length ? "Select material" : "No materials yet — add them in Masters"}</option>{items.map((item: any) => <option key={item.id} value={item.id}>{item.item_code} · {item.name}</option>)}</select></Field>
                 <Field label="Description"><input className={inputClass} value={line.description} onChange={(e) => setLine(line.key, { description: e.target.value })} /></Field>
                 <Field label={`Ordered quantity · ${unitWord(line.uom)}`}><input aria-label={`Line ${index + 1} ordered quantity`} className={inputClass} required min={line.uom === "PCS" ? "1" : "0.001"} step={line.uom === "PCS" ? "1" : "0.001"} type="number" value={line.qty_ordered} onChange={(e) => setLine(line.key, { qty_ordered: e.target.value })} /></Field>
-                <Field label={`Rate / ${rateUnit(line.uom)}`}><input className={inputClass} required min="0" step="0.0001" type="number" value={line.unit_cost} onChange={(e) => setLine(line.key, { unit_cost: e.target.value })} /></Field>
+                <Field label={`Rate / ${rateUnit(line.uom)}`} hint={datedRateLocked ? "from the open PO" : undefined}><input className={inputClass} required min="0" step="0.0001" type="number" value={line.unit_cost} readOnly={datedRateLocked} disabled={datedRateLocked} onChange={(e) => setLine(line.key, { unit_cost: e.target.value })} /></Field>
                 {!orderId ? <Field label="Arrives on" hint="optional"><input aria-label={`Line ${index + 1} arrives on`} className={inputClass} type="date" min={header.po_date} value={line.delivery_date || ""} placeholder={header.expected_date} onChange={(e) => setLine(line.key, { delivery_date: e.target.value })} /></Field> : null}
                 <div className="rounded-lg bg-card px-3 py-2"><p className="text-[11.5px] font-semibold text-muted-foreground">Line amount</p><p className="mt-2 font-semibold tabular-nums text-foreground">₹{(Number(line.qty_ordered || 0) * Number(line.unit_cost || 0)).toLocaleString("en-IN", { maximumFractionDigits: 2 })}</p></div>
               </div>
+              <details className="group mt-3 rounded-lg border border-border bg-card px-3" open={SPEC_INPUTS.some((spec) => Boolean(line[spec.key])) || undefined}>
+                <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-[12.5px] font-semibold text-muted-foreground sm:min-h-9">Paper spec on the PO <span className="font-normal">(optional · prints in the description)</span></summary>
+                <div className="grid grid-cols-2 gap-2 pb-3 sm:grid-cols-4 xl:grid-cols-8">
+                  {SPEC_INPUTS.map((spec) => <Field key={spec.key} label={spec.label}><input aria-label={`Line ${index + 1} ${spec.label}`} className={inputClass} type={spec.text ? "text" : "number"} min={spec.text ? undefined : "0"} step={spec.text ? undefined : spec.step} inputMode="decimal" value={line[spec.key]} onChange={(e) => setLine(line.key, { [spec.key]: e.target.value } as Partial<LineDraft>)} /></Field>)}
+                </div>
+              </details>
             </article>
           ))}</div>
         </WorkPanel>

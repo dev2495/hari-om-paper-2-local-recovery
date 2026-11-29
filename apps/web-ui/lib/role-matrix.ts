@@ -91,7 +91,10 @@ export const MATRIX_SCREENS: Array<{ area: string; screen: string; href: string;
   { area: "Stores", screen: "Gate bills inbox (expense bills)", href: "/gate/bills", access: { Accounts: "work", PlantManager: "work" } },
   { area: "Stores", screen: "Gate register", href: "/gate/history", access: { PlantManager: "view" } },
   { area: "Purchasing", screen: "Purchase orders (send scheduled drafts)", href: "/purchase", access: { Store: "work", Planner: "work", PlantManager: "work" } },
-  { area: "Purchasing", screen: "RM inward calendar (the Owner approves arrivals)", href: "/purchase/scheduler", access: { Planner: "work", Store: "work", PlantManager: "work", GRN: "view" } },
+  { area: "Purchasing", screen: "Purchase planner (book dated POs from open POs)", href: "/purchase/scheduler", access: { Planner: "work", Store: "work", PlantManager: "work", GRN: "view" } },
+  { area: "Purchasing", screen: "Open POs (the Owner approves and amends; plant head short-closes)", href: "/purchase/open-orders", access: { Planner: "work", Store: "work", PlantManager: "work", GRN: "view" } },
+  { area: "Purchasing", screen: "RM inward calendar (the Owner approves arrivals)", href: "/purchase/scheduler/calendar", access: { Planner: "work", Store: "work", PlantManager: "work", GRN: "view" } },
+  { area: "Purchasing", screen: "Vendor on-time report", href: "/purchase/reports/vendor-on-time", access: { Planner: "view", Store: "view", PlantManager: "view" } },
   // Transport (R3, 29 Nov 2026): Dispatch joins trips at the challan and closes them; reports for Accounts too.
   { area: "Transport", screen: "Trips (close with km and expenses)", href: "/transport/trips", access: { Transport: "work", Dispatch: "work", PlantManager: "work" } },
   { area: "Transport", screen: "Fuel log and station account", href: "/transport/fuel", access: { Transport: "work", PlantManager: "work" } },

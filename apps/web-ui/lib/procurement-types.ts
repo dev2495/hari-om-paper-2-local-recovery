@@ -19,6 +19,10 @@ export type PurchaseLine = {
   plybond?: number | null
   bulk?: number | null
   cobb?: string | null
+  /** R2 spec fields printed on the PO. */
+  diameter_in?: number | null
+  bf?: number | null
+  slitted_width_mm?: number | null
 }
 
 export type PurchaseOrder = {
@@ -34,6 +38,11 @@ export type PurchaseOrder = {
   status: string
   notes?: string | null
   lines: PurchaseLine[]
+  /** R2: set on a dated PO called off from an open PO. */
+  open_order_id?: string | null
+  open_order_no?: string | null
+  delivery_date?: string | null
+  unscheduled?: boolean
 }
 
 export type ReceivableLine = {
@@ -57,6 +66,11 @@ export type ReceivableLine = {
   count_variance?: number | null
   count_basis?: string | null
   specification?: Record<string, unknown>
+  /** R2: a dated PO called off from an open PO. */
+  open_order_id?: string | null
+  open_order_no?: string | null
+  open_order_line_id?: string | null
+  delivery_date?: string | null
 }
 
 export type Discrepancy = {

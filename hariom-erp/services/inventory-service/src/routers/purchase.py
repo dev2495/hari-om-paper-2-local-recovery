@@ -283,8 +283,19 @@ class PurchaseOrderLineCreate(BaseModel):
     plybond: Optional[float] = Field(default=None, ge=0)
     bulk: Optional[float] = Field(default=None, ge=0)
     cobb: Optional[str] = Field(default=None, max_length=120)
+    # Reel spec on the PO line (R2, client sample PO): reel diameter (inch), BF and slitted width.
+    diameter_in: Optional[float] = Field(default=None, ge=0)
+    bf: Optional[float] = Field(default=None, ge=0)
+    slitted_width_mm: Optional[float] = Field(default=None, ge=0)
     qualifiers: Optional[list[str]] = None
     metadata_json: Optional[dict[str, Any]] = None
+
+
+SPEC_LINE_FIELDS = ("description", "width_mm", "width_tolerance_mm", "gsm", "plybond", "bulk", "cobb", "diameter_in", "bf", "slitted_width_mm")
+
+
+def _line_spec(line: Any) -> dict[str, Any]:
+    return {key: getattr(line, key, None) for key in SPEC_LINE_FIELDS}
 
 
 class PurchaseOrderCreate(BaseModel):
@@ -369,6 +380,11 @@ class PurchaseOrderResponse(BaseModel):
     # Maker-checker facts for the revision waiting for the Owner (pages hide what the server refuses).
     revision_makers: list[str] = Field(default_factory=list)
     owner_may_decide_own: bool = False
+    # Dated PO (R2): the open PO it calls off, its delivery date and whether it was booked at the gate.
+    open_order_id: Optional[str] = None
+    open_order_no: Optional[str] = None
+    delivery_date: Optional[str] = None
+    unscheduled: bool = False
 
 
 class RevisionActionPayload(BaseModel):
@@ -589,6 +605,10 @@ def _serialize_order(order: PurchaseOrder) -> dict[str, Any]:
         "vendor_confirmed_by": order.vendor_confirmed_by,
         "send_check": rm_calendar.send_check(order),
         **_decision_facts(order),
+        "open_order_id": str(order.open_order_id) if getattr(order, "open_order_id", None) else None,
+        "open_order_no": metadata.get("open_order_no"),
+        "delivery_date": metadata.get("delivery_date") or (order.expected_date.isoformat() if getattr(order, "open_order_id", None) and order.expected_date else None),
+        "unscheduled": bool(metadata.get("unscheduled")),
         "lines": [
             {
                 "id": str(line.id),
@@ -626,6 +646,10 @@ def _serialize_order(order: PurchaseOrder) -> dict[str, Any]:
                 "plybond": (line.metadata_json or {}).get("plybond"),
                 "bulk": (line.metadata_json or {}).get("bulk"),
                 "cobb": (line.metadata_json or {}).get("cobb"),
+                "diameter_in": (line.metadata_json or {}).get("diameter_in"),
+                "bf": (line.metadata_json or {}).get("bf"),
+                "slitted_width_mm": (line.metadata_json or {}).get("slitted_width_mm"),
+                "open_order_line_id": str(line.open_order_line_id) if getattr(line, "open_order_line_id", None) else None,
                 "qualifiers": (line.metadata_json or {}).get("qualifiers"),
                 "qualifier_conflicts": (line.metadata_json or {}).get("qualifier_conflicts") or [],
                 "requires_review": bool((line.metadata_json or {}).get("requires_review")),
@@ -814,38 +838,43 @@ def purchase_order_pdf(
     # Delivery rows belong to the PO line, so every revision prints the current dates (rows made by
     # the supplier-deliveries desk carry no revision line). The old read of a missing
     # ``vendor_confirmation`` attribute made this a 500 for calendar POs.
-    revision_lines = {line.source_order_line_id: line for line in revision.lines or [] if line.source_order_line_id}
-    schedule_rows = []
-    if revision_lines:
-        schedules = db.query(PurchaseDeliverySchedule).filter(
-            PurchaseDeliverySchedule.purchase_order_line_id.in_(list(revision_lines)),
-            PurchaseDeliverySchedule.confirmation_status != "CANCELLED",
-        ).order_by(PurchaseDeliverySchedule.delivery_date, PurchaseDeliverySchedule.created_at).all()
-        for schedule in schedules:
-            line = revision_lines.get(schedule.purchase_order_line_id)
-            planned = Decimal(str(schedule.planned_qty or 0))
-            received = Decimal(str(schedule.received_qty or 0))
-            cancelled = Decimal(str(schedule.cancelled_qty or 0))
-            schedule_rows.append({
-                "delivery_date": schedule.delivery_date,
-                "item_code": line.item.item_code if line and line.item else str(line.item_id) if line else "-",
-                # The delivery table names the material the same way the materials table does.
-                "item_name": (dict(line.specification_json or {}).get("description") or (line.item.name if line.item else None)) if line else None,
-                "uom": line.uom if line else "",
-                "planned_qty": planned,
-                "received_qty": received,
-                "cancelled_qty": cancelled,
-                "open_qty": max(planned - received - cancelled, Decimal("0")),
-                "confirmation": "Confirmed" if schedule.confirmation_status == "CONFIRMED" else "To confirm",
-            })
+    schedule_rows = _schedule_rows_for(db, revision)
+    from ..services.open_orders import plant_settings
+
     pdf_bytes = render_purchase_order_pdf(order, revision, schedule_rows, names=_people_names(current_user.get("token", "")),
-                                           buyer=_plant_master(current_user.get("token", ""), plant_id))
+                                           buyer=_plant_master(current_user.get("token", ""), plant_id), settings=plant_settings(db, plant_id))
     filename = f"{order.po_no.replace('/', '-')}-R{selected_revision}.pdf"
     return StreamingResponse(
         BytesIO(pdf_bytes),
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+def _schedule_rows_for(db: Session, revision: PurchaseOrderRevision) -> list[dict[str, Any]]:
+    """The delivery rows a PO revision prints (every revision prints the line's current dates)."""
+    revision_lines = {line.source_order_line_id: line for line in revision.lines or [] if line.source_order_line_id}
+    rows: list[dict[str, Any]] = []
+    if not revision_lines:
+        return rows
+    schedules = db.query(PurchaseDeliverySchedule).filter(
+        PurchaseDeliverySchedule.purchase_order_line_id.in_(list(revision_lines)),
+        PurchaseDeliverySchedule.confirmation_status != "CANCELLED",
+    ).order_by(PurchaseDeliverySchedule.delivery_date, PurchaseDeliverySchedule.created_at).all()
+    for schedule in schedules:
+        line = revision_lines.get(schedule.purchase_order_line_id)
+        planned = Decimal(str(schedule.planned_qty or 0))
+        received = Decimal(str(schedule.received_qty or 0))
+        cancelled = Decimal(str(schedule.cancelled_qty or 0))
+        rows.append({
+            "delivery_date": schedule.delivery_date,
+            "item_code": line.item.item_code if line and line.item else str(line.item_id) if line else "-",
+            "item_name": (dict(line.specification_json or {}).get("description") or (line.item.name if line.item else None)) if line else None,
+            "uom": line.uom if line else "", "planned_qty": planned, "received_qty": received, "cancelled_qty": cancelled,
+            "open_qty": max(planned - received - cancelled, Decimal("0")),
+            "confirmation": "Confirmed" if schedule.confirmation_status == "CONFIRMED" else "To confirm",
+        })
+    return rows
 
 
 @router.post("/orders", response_model=PurchaseOrderResponse)
@@ -855,6 +884,15 @@ def create_purchase_order(
     plant_id: str = Depends(get_current_plant),
     current_user: dict = Depends(require_role(["Admin", "Store", "PlantManager", "Owner"])),
 ):
+    return _create_purchase_order(payload, db, plant_id, current_user)
+
+
+def _create_purchase_order(payload: PurchaseOrderCreate, db: Session, plant_id: str, current_user: dict, *,
+                           po_no: Optional[str] = None, open_order_id: Any = None, line_links: Optional[list[Any]] = None,
+                           commit: bool = True, after_save: Any = None):
+    """Make a PO. A normal PO always takes the next RP-PM / OT number (a typed number is refused by the
+    payload). A dated PO (R2) comes from ``routers/purchase_open.py`` with its ``<open_po_no>/<NN>`` number,
+    its open PO and the open PO line of each line; ``after_save(order, revision)`` runs before the commit."""
     fingerprint = canonical_hash(payload.model_dump(mode="json", exclude={"request_id", "po_no"}))
     existing_request = db.query(PurchaseOrder).filter(
         PurchaseOrder.plant_id == plant_id, PurchaseOrder.request_id == payload.request_id,
@@ -874,7 +912,7 @@ def create_purchase_order(
             raise HTTPException(409, "Select an approved requisition that has not already become a PO")
         if len(payload.lines) != 1 or payload.lines[0].item_id != requisition.item_id or payload.lines[0].uom != requisition.uom or abs(payload.lines[0].qty_ordered - float(requisition.quantity)) > 0.000001:
             raise HTTPException(422, "PO material, unit and quantity must match the approved requisition")
-    po_no = _next_purchase_order_no(db, plant_id, payload.category)
+    po_no = po_no or _next_purchase_order_no(db, plant_id, payload.category)
 
     order = PurchaseOrder(
         plant_id=plant_id,
@@ -906,6 +944,7 @@ def create_purchase_order(
             "legal_entity": (payload.legal_entity or "").strip() or (payload.metadata_json or {}).get("legal_entity"),
         },
         created_by=_actor(current_user),
+        open_order_id=open_order_id,
     )
     db.add(order)
     db.flush()
@@ -942,15 +981,10 @@ def create_purchase_order(
                 incoming_qc_required=True,
                 line_status="OPEN",
                 notes=line.notes,
+                open_order_line_id=(line_links[idx - 1] if line_links else None),
                 metadata_json={
                     **dict(line.metadata_json or {}),
-                    "description": line.description,
-                    "width_mm": line.width_mm,
-                    "width_tolerance_mm": line.width_tolerance_mm,
-                    "gsm": line.gsm,
-                    "plybond": line.plybond,
-                    "bulk": line.bulk,
-                    "cobb": line.cobb,
+                    **_line_spec(line),
                     "qualifiers_raw": raw_qualifiers,
                     "qualifiers": parsed_qualifiers,
                     "qualifier_conflicts": conflicts,
@@ -981,6 +1015,11 @@ def create_purchase_order(
     if requisition:
         requisition.status = "CONVERTED"; requisition.purchase_order_id = order.id; requisition.version += 1
         requisition.history = [*(requisition.history or []), {"action": "CONVERTED", "actor": _actor(current_user), "at": datetime.utcnow().isoformat(), "po_no": order.po_no}]
+    if after_save is not None:
+        after_save(order, revision)
+    if not commit:
+        db.flush()
+        return order
     db.commit()
     db.refresh(order)
     try:
@@ -1079,6 +1118,12 @@ def create_purchase_order_revision(
     change = _reason_choice(payload, "PO_REVISION", order.plant_id or plant_id, current_user, "the PO change", required=not draft_only)
     change_text = change.text if change else "Draft changed before approval"
     existing_by_logical = {str(line.logical_line_id): line for line in order.lines or []}
+    # A dated PO (R2): what it calls off before this revision, per open PO line.
+    called_before: dict[str, float] = {}
+    for line in order.lines or []:
+        if getattr(line, "open_order_line_id", None):
+            key = str(line.open_order_line_id)
+            called_before[key] = called_before.get(key, 0.0) + max(0.0, float(line.qty_ordered or 0) - float(line.qty_short_closed or 0))
     touched: set[str] = set()
     revised_lines: list[PurchaseOrderLine] = []
     for index, requested in enumerate(payload.lines, start=1):
@@ -1098,6 +1143,11 @@ def create_purchase_order_revision(
                 raise HTTPException(status_code=409, detail=f"Revision line {index} quantity is below received kg")
             previous_meta = dict(line.metadata_json or {})
             rate_changed = abs(float(line.unit_cost or 0) - float(requested.unit_cost or 0)) > 1e-9
+            if getattr(line, "open_order_line_id", None) and not is_actual_owner(current_user):
+                if rate_changed:
+                    raise HTTPException(403, "The rate of a dated PO comes from its open PO; only the Owner changes it here. Or amend the open PO and book a new delivery.")
+                if line.item_id != requested.item_id:
+                    raise HTTPException(409, "A dated PO line keeps the material of its open PO line.")
             line.item_id = requested.item_id
             line.qty_ordered = requested.qty_ordered
             line.unit_cost = requested.unit_cost
@@ -1108,10 +1158,7 @@ def create_purchase_order_revision(
             line.notes = requested.notes
             # Keep what the line already knew (calendar source, rate source) unless this revision says otherwise.
             line.metadata_json = {
-                **previous_meta, **dict(requested.metadata_json or {}), "description": requested.description,
-                "width_mm": requested.width_mm, "width_tolerance_mm": requested.width_tolerance_mm,
-                "gsm": requested.gsm, "plybond": requested.plybond,
-                "bulk": requested.bulk, "cobb": requested.cobb,
+                **previous_meta, **dict(requested.metadata_json or {}), **_line_spec(requested),
                 **({"rate_source": "DESK", "rate_needed": float(requested.unit_cost or 0) <= 0} if rate_changed else {}),
             }
             line.line_status = _settle_line_status(line)
@@ -1121,10 +1168,7 @@ def create_purchase_order_revision(
                 qty_ordered=requested.qty_ordered, qty_received=0, unit_cost=requested.unit_cost, uom=requested.uom,
                 expected_unit_count=requested.expected_unit_count, count_basis=requested.count_basis,
                 incoming_qc_required=True, line_status="OPEN", notes=requested.notes,
-                metadata_json={**dict(requested.metadata_json or {}), "description": requested.description,
-                    "width_mm": requested.width_mm, "width_tolerance_mm": requested.width_tolerance_mm,
-                    "gsm": requested.gsm, "plybond": requested.plybond,
-                    "bulk": requested.bulk, "cobb": requested.cobb},
+                metadata_json={**dict(requested.metadata_json or {}), **_line_spec(requested)},
             )
             db.add(line)
         touched.add(str(line.logical_line_id))
@@ -1132,6 +1176,8 @@ def create_purchase_order_revision(
     omitted = [line for key, line in existing_by_logical.items() if key not in touched]
     if omitted:
         raise HTTPException(status_code=422, detail="Revision must include every existing logical PO line; use short-close for an unwanted balance")
+    if getattr(order, "open_order_id", None):
+        _check_dated_revision(db, order, revised_lines, called_before, current_user)
     vendor_changed = str(payload.supplier_id) != str(order.supplier_id)
     # The revision keeps what the PO already knew (calendar week, vendor master facts, requisition)
     # and overlays what the form sends; a new vendor drops the old vendor's facts.
@@ -1190,6 +1236,35 @@ def create_purchase_order_revision(
     db.commit()
     db.refresh(order)
     return _serialize_order(order)
+
+
+def _check_dated_revision(db: Session, order: PurchaseOrder, lines: list[PurchaseOrderLine], called_before: dict[str, float],
+                          current_user: dict) -> None:
+    """A dated PO's revision may not take it past its open PO (same +10% Owner rule as booking), and adds
+    nothing once the open PO is closed (R2)."""
+    from ..models import PurchaseOpenOrder
+    from ..services import open_orders as open_po
+
+    open_order = db.query(PurchaseOpenOrder).filter(PurchaseOpenOrder.id == order.open_order_id).first()
+    if open_order is None:
+        return
+    requested: dict[str, Decimal] = {}
+    for line in lines:
+        if getattr(line, "open_order_line_id", None):
+            key = str(line.open_order_line_id)
+            requested[key] = requested.get(key, Decimal(0)) + max(Decimal(0), Decimal(str(line.qty_ordered or 0)) - Decimal(str(line.qty_short_closed or 0)))
+    if not requested:
+        return
+    grows = any(float(value) > called_before.get(key, 0.0) + 1e-6 for key, value in requested.items())
+    if not grows:
+        return
+    if open_order.status != "ACTIVE":
+        raise HTTPException(409, f"{open_order.open_po_no} is {open_order.status.lower()}: a dated PO from it cannot grow. Lower the quantity, or book from another open PO.")
+    balances = open_po.balances_from(open_po.linked_lines(db, [open_order.id]), exclude_po_id=order.id)
+    owner = is_actual_owner(current_user)
+    check = open_po.release_check(open_order, balances, requested, is_owner=owner)
+    # The Owner's PO_REVISION reason is his reason for going up to +10% over.
+    open_po.assert_release_allowed(check, is_owner=owner, has_reason=True)
 
 
 class SendToVendorPayload(BaseModel):
@@ -1341,10 +1416,10 @@ def approve_purchase_order(
         raise HTTPException(status_code=409, detail="Current purchase revision is not awaiting approval")
     if payload.content_hash and payload.content_hash != revision.content_hash:
         raise HTTPException(status_code=409, detail="Purchase order content changed; reload before approving")
-    if _owner_may_decide_own(order):
-        missing = [rm_calendar.material_name(line) for line in order.lines or [] if float(line.unit_cost or 0) <= 0]
-        if missing:
-            raise HTTPException(status_code=422, detail=f"Fill the rate for {', '.join(missing)} first (Edit / vendor change).")
+    # No PO of any source is approved with a zero or blank rate on a line (R2; before, only scheduled POs were checked).
+    missing = [rm_calendar.material_name(line) for line in order.lines or [] if float(line.unit_cost or 0) <= 0]
+    if missing:
+        raise HTTPException(status_code=422, detail=f"Fill the rate for {', '.join(missing)} first (Edit / vendor change).")
     actor = _actor(current_user).strip().lower()
     makers = {str(revision.created_by or "").strip().lower(), str(revision.submitted_by or "").strip().lower()}
     # The Owner and an Admin may approve a revision they made or submitted (user decision 2026-10-30);
@@ -1960,13 +2035,21 @@ def print_purchase_order(
     plant_id: str = Depends(get_current_plant),
     current_user: dict = Depends(get_current_user),
 ):
-    del current_user
+    from ..services.open_orders import plant_settings
+    from ..services.po_print import revision_document
+
     order = _order_for_plant(db, po_id, plant_id)
     serialized = _serialize_order(order)
     issuer = resolve_po_issuer(order.metadata_json or {})
+    revision = db.query(PurchaseOrderRevision).filter(PurchaseOrderRevision.purchase_order_id == order.id,
+                                                      PurchaseOrderRevision.revision_no == order.current_revision_no).first()
+    # The same document the PDF prints (client format, R2), so the page and the PDF say the same thing.
+    document = revision_document(order, revision, _schedule_rows_for(db, revision), plant=_plant_master(current_user.get("token", ""), plant_id),
+                                 settings=plant_settings(db, plant_id), names=_people_names(current_user.get("token", ""))) if revision else None
     return {
         **serialized,
         **issuer,
+        "document": document,
         "letterhead": {
             "issuer_name": issuer.get("issuer_name"),
             "issuer_status": issuer.get("issuer_status"),

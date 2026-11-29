@@ -1182,6 +1182,8 @@ class PurchaseOrder(Base):
     sent_channel = Column(String(20), nullable=True)
     vendor_confirmed_at = Column(DateTime, nullable=True)
     vendor_confirmed_by = Column(String(200), nullable=True)
+    # A dated PO booked against an open PO (R2, 29 Nov 2026); NULL for every other PO.
+    open_order_id = Column(UUID(as_uuid=True), nullable=True, index=True)
 
     lines = relationship("PurchaseOrderLine", back_populates="order", cascade="all, delete-orphan")
     receipts = relationship("PurchaseReceipt", back_populates="order", cascade="all, delete-orphan")
@@ -1230,6 +1232,8 @@ class PurchaseOrderLine(Base):
     notes = Column(String(500), nullable=True)
     metadata_json = Column(JSON, nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow)
+    # The open PO line this dated PO line calls off (R2); NULL for every other PO line.
+    open_order_line_id = Column(UUID(as_uuid=True), nullable=True, index=True)
 
     order = relationship("PurchaseOrder", back_populates="lines")
     item = relationship("ItemMaster")
@@ -2020,3 +2024,5 @@ from .models_vault import Document, DocumentEvent, DocumentLink, DocumentPage  #
 from .models_gate import DispatchGateOut, Gate, GateEntry, GateNoticeLog, GatePlantSetting, GateVisit, GateVisitor  # noqa: E402,F401
 # Inward QC by bill (6 Nov 2026): weight check of each bill, plant settings, weigh-in request keys.
 from .models_weight import IncomingQcEntryKey, PlantSetting, PurchaseWeightVariance  # noqa: E402,F401
+# Open POs (R2, 29 Nov 2026): the agreement; each dated delivery is a normal PO linked to it.
+from .models_open_po import PurchaseOpenOrder, PurchaseOpenOrderEvent, PurchaseOpenOrderLine  # noqa: E402,F401

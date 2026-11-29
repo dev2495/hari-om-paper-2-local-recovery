@@ -16,6 +16,7 @@ import { useAuth } from "@/context/AuthContext"
 import { api, purchaseApi } from "@/lib/api"
 import { EMPTY_REASON, ReasonPicker, reasonPayload, reasonProblem, useReasonList, type ReasonValue } from "@/components/reasons"
 import type { PurchaseOrder } from "@/lib/procurement-types"
+import { OpenOrdersWaiting } from "@/components/procurement/open-orders/open-orders-waiting"
 
 export default function PurchaseApprovalsPage() {
   const { activePlant, user } = useAuth(); const client = useQueryClient()
@@ -79,6 +80,7 @@ export default function PurchaseApprovalsPage() {
         </article>)}</div> : <p className="text-sm text-muted-foreground">No requisitions are waiting. New requests appear here and in your inbox.</p>}
       </WorkPanel>
       </> : null}
+      {decider ? <OpenOrdersWaiting /> : null}
       <WorkPanel title="Purchase order approval inbox" description="Step 3 of purchasing. Open the full saved PO before deciding. Sending one back needs a reason from the list.">
         {query.isLoading ? <div className="h-40 animate-pulse rounded-lg bg-muted" /> : orders.length ? <div className="space-y-3">{orders.map((order) => <article key={order.id} className="rounded-xl border border-border p-4">
           <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)_auto] xl:items-end">

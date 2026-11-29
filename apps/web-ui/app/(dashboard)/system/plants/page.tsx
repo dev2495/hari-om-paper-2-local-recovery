@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { ReelSerialSetting, TankSerialSetting } from "@/components/inventory/reel-serial-setting"
 import { CopyCommonMasters } from "@/components/system/copy-common-masters"
 import { WeightLimitsSetting } from "@/components/system/weight-limits-setting"
+import { PurchasePrintSetting } from "@/components/system/purchase-print-setting"
 import { GateSettingsSetting } from "@/components/system/gate-settings-setting"
 import { useAuth } from "@/context/AuthContext"
 import { labelHeading } from "@/lib/reel-label"
@@ -212,6 +213,7 @@ function PlantsBody() {
                             <ReelSerialSetting plantId={plant.id} />
                             <TankSerialSetting plantId={plant.id} />
                             <WeightLimitsSetting plantId={plant.id} />
+                            <PurchasePrintSetting plantId={plant.id} />
                             <GateSettingsSetting plantId={plant.id} />
                             <div className="mt-auto flex flex-wrap justify-end gap-2 pt-3">
                                 {canCopyMasters && plants.length > 1 ? (

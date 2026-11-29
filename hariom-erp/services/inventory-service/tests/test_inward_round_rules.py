@@ -99,7 +99,7 @@ def test_issue_units_follow_the_item_master_and_stock_on_hand():
     assert over.value.detail == "Only 40 kg of PVA adhesive is in stock and cleared for issue. You asked for 41 kg."
 
 
-def test_po_pdf_prints_only_the_ordered_quantity():
+def test_po_pdf_prints_the_ordered_quantity_and_the_line_spec_in_two_rows():
     line = NS(item_id=uuid.uuid4(), item=NS(item_code="KRAFT-230", name="Kraft 230"), logical_line_id=uuid.uuid4(),
               qty_ordered=Decimal("5000"), unit_rate=Decimal("30"), uom="KG", expected_unit_count=8, count_basis="ESTIMATED",
               specification_json={"width_mm": 900, "gsm": 230, "plybond": 180, "bulk": 1.4, "cobb": "COBB 30"})
@@ -110,7 +110,10 @@ def test_po_pdf_prints_only_the_ordered_quantity():
                side_effect=lambda *args, **kwargs: SimpleDocTemplate(*args, **kwargs, pageCompression=0)):
         pdf = render_purchase_order_pdf(order, revision)
     text = b" ".join(re.findall(rb"\(([^()]*)\)\s*Tj", pdf))
-    # Plain words on the vendor's copy too: "5,000 kg" (spec 0.6).
-    assert b"Ordered quantity" in text and b"5,000 kg" in text
-    for gone in (b"GSM 230", b"Width 900", b"PB 180", b"estimated", b"Units"):
+    # The client's sample PO (R2, 29 Nov 2026) prints the spec again, in two description rows, and the
+    # ordered kg in en-IN; the expected reel count still does not print.
+    assert b"5,000" in text and b"150,000" not in text
+    assert b"900 MM \\267 KRAFT-230 \\267 230 GSM \\267 180 PB \\267 1.4 BULK" in text
+    assert b"COBB 30" in text and b"COBB 30 COBB" not in text
+    for gone in (b"estimated", b"Units"):
         assert gone not in text

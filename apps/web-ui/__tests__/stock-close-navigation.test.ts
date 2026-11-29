@@ -62,12 +62,14 @@ assert.match(nextConfig, /\.map\(\(\[source, destination\]\) => \(\{ source, des
 
 // Sidebar: the new names, nothing that points at a retired page.
 const sidebar = read("app/(dashboard)/layout.tsx")
-for (const name of ["Month-end close", "Stock counts & book", "RM inward calendar", "Expected arrivals"]) assert.match(sidebar, new RegExp(`name: "${name}"`))
+// R2 (29 Nov 2026): the RM inward calendar entry became the Purchase planner; the calendar is its tab.
+for (const name of ["Month-end close", "Stock counts & book", "Purchase planner", "Open POs", "Expected arrivals"]) assert.match(sidebar, new RegExp(`name: "${name}"`))
 for (const href of ["/inventory/lifecycle", "/analytics/mrp", "/system/tolerances", "/system/locations"]) assert.doesNotMatch(sidebar, new RegExp(`href: "${href}"`))
 assert.doesNotMatch(sidebar, /name: "Reconciliation"|name: "RM & PM Schedule"|name: "Supplier deliveries"|name: "Stock Lifecycle"/)
 
 // Module navigation: Usage limits under Month-end close, one Stock place, Background jobs in System.
 const names = (key: string) => (MODULE_NAVIGATION[key] || []).map((link) => `${link.name} ${link.href}`)
+assert.ok(names("/purchase/scheduler").includes("RM inward calendar /purchase/scheduler/calendar"))
 assert.deepEqual(names("/production/reconciliation"), ["Month-end close /production/reconciliation", "Usage limits /production/reconciliation/limits"])
 assert.deepEqual(names("/inventory/stock-control"), ["Counts /inventory/stock-control?tab=counts", "Corrections /inventory/stock-control?tab=corrections",
   "Stock book /inventory/stock-control?tab=book", "Locations /inventory/locations", "Opening stock /inventory/opening-stock"])

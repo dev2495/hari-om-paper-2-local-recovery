@@ -162,12 +162,14 @@ const navigationUnits: NavGroup[] = [
         roles: ["Owner", "Admin", "Store", "Planner", "PlantManager"],
       },
       {
-        name: "RM inward calendar",
+        name: "Purchase planner",
         href: "/purchase/scheduler",
         icon: CalendarClock,
-        description: "Forward RM demand against stock and arrivals, day by day. Propose arrivals; the Owner approves them into draft POs.",
+        description: "Open PO balances, 30-day need per grade and dated deliveries on a calendar; book a dated PO from an open PO. The RM inward calendar is a tab here.",
         roles: ["Owner", "Admin", "Store", "Planner", "PlantManager", "GRN"],
       },
+      // R2 (29 Nov 2026): the vendor agreement (grades, rates, total kg) that dated POs are called off from.
+      { name: "Open POs", href: "/purchase/open-orders", icon: FileText, description: "Open POs per vendor: rates, total kg, called off, received and balance; the Owner approves and amends.", roles: ["Owner", "Admin", "Store", "Planner", "PlantManager", "GRN"] },
       { name: "Expected arrivals", href: "/purchase/supplier-deliveries", icon: Truck, description: "What vendors should deliver: overdue, today, this week and later, each with Make GRN.", roles: ["Owner", "Admin", "Store", "Planner", "PlantManager", "GRN"] },
       { name: "Create purchase order", href: "/purchase/new", icon: FileText, description: "Multi-item PO with automatic numbering and vendor terms.", roles: ["Owner", "Admin", "Store", "Planner", "PlantManager"] },
       { name: "Purchase requisitions", href: "/purchase/requisitions", icon: FileText, description: "Request a tool or material for Owner approval." },

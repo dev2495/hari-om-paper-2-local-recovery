@@ -11,7 +11,10 @@ export type WorkspaceJumpItem = {
 export const WORKSPACE_JUMP_ITEMS: WorkspaceJumpItem[] = [
   { name: "Inbox", href: "/inbox", description: "Notifications, handoffs, QC holds and your role work queue.", group: "Overview" },
   { name: "Expected arrivals", href: "/purchase/supplier-deliveries", description: "Overdue, today, this week and later vendor deliveries, each with Make GRN.", group: "Purchasing", keywords: ["supplier deliveries", "arrivals", "delivery", "grn"] },
-  { name: "RM inward calendar", href: "/purchase/scheduler", description: "Forward RM demand against stock and arrivals; the Owner approves arrivals into draft POs.", group: "Purchasing", keywords: ["calendar", "schedule", "mrp", "shortage", "arrivals", "excel", "workbook"] },
+  { name: "Purchase planner", href: "/purchase/scheduler", description: "Open PO balances, 30-day need per grade and dated deliveries; book a dated PO from an open PO.", group: "Purchasing", keywords: ["planner", "schedule", "mrp", "shortage", "delivery", "call off", "excel"] },
+  { name: "Open POs", href: "/purchase/open-orders", description: "Vendor agreements with rates and total kg: called off, received and balance.", group: "Purchasing", keywords: ["open po", "blanket", "agreement", "rate contract", "call off"] },
+  { name: "RM inward calendar", href: "/purchase/scheduler/calendar", description: "Forward RM demand against stock and arrivals; the Owner approves arrivals into draft POs.", group: "Purchasing", keywords: ["calendar", "schedule", "mrp", "shortage", "arrivals", "excel", "workbook"] },
+  { name: "Vendor on-time report", href: "/purchase/reports/vendor-on-time", description: "Dated POs received on time and in full, per vendor and month.", group: "Purchasing", keywords: ["otif", "on time", "vendor", "supplier", "late"] },
   { name: "Goods inward", href: "/purchase/inward", description: "Measured receipt and distinct physical lot labels.", group: "Stores & inventory", keywords: ["grn", "receipt"] },
   { name: "GRN register", href: "/purchase/receipts", description: "Receipts, invoice status and saved labels.", group: "Stores & inventory" },
   { name: "Dashboard", href: "/dashboard", description: "Control room overview, alerts, and operating posture.", group: "Overview" },
