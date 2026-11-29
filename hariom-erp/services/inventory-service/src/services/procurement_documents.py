@@ -314,6 +314,8 @@ def render_po_document_pdf(document: dict[str, Any], *, reference: str) -> bytes
         right.append(Paragraph(f"Against open P.O. <b>{_text(document.get('against_open_po'))}</b>", styles["right"]))
     if document.get("delivery_text"):
         right.append(Paragraph(f"<b>Delivery:</b> {_text(document.get('delivery_text'))}", styles["right"]))
+    if document.get("expected_text"):
+        right.append(Paragraph(f"<b>Expected:</b> {_text(document.get('expected_text'))}", styles["right"]))
     if document.get("valid_till_text"):
         right.append(Paragraph(f"<b>Valid till:</b> {_text(document.get('valid_till_text'))}", styles["right"]))
     if document.get("contact_person"):

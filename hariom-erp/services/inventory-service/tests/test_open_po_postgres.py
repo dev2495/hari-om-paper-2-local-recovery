@@ -41,9 +41,17 @@ def setup_module() -> None:
     ensure_runtime_schema()
 
 
+def fake_vendor(token, plant_id, supplier_id):
+    """Stand-in for the vendor master read (inventory checks the vendor itself since the 29 Nov review)."""
+    if str(supplier_id) != str(VENDOR):
+        raise HTTPException(422, "Pick a vendor from this plant's vendor list. This vendor is not in it (unknown, switched off or another plant's).")
+    return "Urvashi Paper & Pulp", {"supplier_address": "Ankleshwar", "supplier_gst_no": "24AAACU1234F1Z5"}, "Mr. Sundeepji"
+
+
 @contextmanager
 def session():
-    with SessionLocal() as db, patch("src.routers.purchase.emit_audit_event"), patch("src.routers.purchase_open.emit_audit_event"):
+    with SessionLocal() as db, patch("src.routers.purchase.emit_audit_event"), patch("src.routers.purchase_open.emit_audit_event"), \
+            patch("src.services.vendor_master.checked_vendor", side_effect=fake_vendor):
         yield db
 
 

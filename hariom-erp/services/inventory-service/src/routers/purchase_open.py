@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import or_
+from sqlalchemy import text as sql_text
 from sqlalchemy.orm import Session, selectinload
 
 from ..database import get_db
@@ -34,15 +35,24 @@ from ..services import rm_calendar
 from ..services.books import ist_today
 from ..services.procurement import canonical_hash
 from ..utils.audit_client import emit_audit_event
-from ..utils.auth import get_current_plant, get_current_user, is_actual_owner, require_role
+from ..utils.auth import authorized_plant_ids, get_current_plant, get_current_plant_scope, get_current_user, is_actual_owner, require_role
+from ..utils.people import actor_name
+from ..utils.plain_validation import PlainValidationRoute
 from . import purchase as po_router
 
 _log = logging.getLogger(__name__)
-router = APIRouter(prefix="/inventory/purchase", tags=["inventory-purchase-open"])
+# Validation answers are plain sentences (never the input echoed back), so a raw NaN is a 422, not a 500.
+router = APIRouter(prefix="/inventory/purchase", tags=["inventory-purchase-open"], route_class=PlainValidationRoute)
 
 MAKER_ROLES = ["Store", "Planner", "PlantManager", "Owner"]
 CLOSER_ROLES = ["PlantManager", "Owner"]
 VIEWER_ROLES = ["Store", "Planner", "PlantManager", "Owner", "GRN", "Accounts"]
+# Purchase print settings and the release check: the purchase desk (and GRN, which books at the gate), Owner, Admin.
+PURCHASE_ROLES = ["Store", "Planner", "PlantManager", "GRN", "Accounts", "Owner"]
+KG = Decimal("0.001")
+MAX_FUTURE_DAYS = 366       # a delivery or a move is at most a year ahead
+MAX_VALID_DAYS = 5 * 366    # an open PO is valid for at most about five years
+MAX_BACK_DAYS = 366         # an open PO is dated at most a year back
 BOOKING_DESK = {"Store", "Planner", "PlantManager"}
 PULL_ROLES = {"Store", "Planner", "PlantManager", "GRN"}
 
@@ -108,7 +118,7 @@ class PurchaseSettingsIn(BaseModel):
 
 @router.get("/settings")
 def get_purchase_settings(db: Session = Depends(get_db), plant_id: str = Depends(get_current_plant),
-                          current_user: dict = Depends(get_current_user)):
+                          current_user: dict = Depends(require_role(PURCHASE_ROLES))):
     return svc.plant_settings(db, plant_id)
 
 
@@ -145,11 +155,16 @@ def update_purchase_settings(payload: PurchaseSettingsIn, db: Session = Depends(
 # ---------------------------------------------------------------- payloads
 
 
+# INR rates are typed to the paisa (2 places), kg to the gram (3 places), so rate × qty prints as the amount.
+Rate = Field(default=None, ge=0, le=1000000, decimal_places=2)
+LineKg = Field(default=None, ge=KG, le=100000000, decimal_places=3)
+
+
 class OpenLineIn(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     item_id: uuid.UUID
-    rate: Optional[Decimal] = Field(default=None, ge=0, le=1000000)
-    qty_kg: Optional[Decimal] = Field(default=None, gt=0, le=100000000)
+    rate: Optional[Decimal] = Rate
+    qty_kg: Optional[Decimal] = LineKg
     width_mm: Optional[Decimal] = Field(default=None, ge=0, le=100000)
     diameter_in: Optional[Decimal] = Field(default=None, ge=0, le=1000)
     cobb: Optional[str] = Field(default=None, max_length=40)
@@ -159,24 +174,18 @@ class OpenLineIn(BaseModel):
 class OpenOrderFields(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     supplier_id: uuid.UUID
-    supplier_name: str = Field(min_length=1, max_length=200)
+    # Accepted for old callers but ignored: inventory reads the vendor's name and facts from the vendor master.
+    supplier_name: Optional[str] = Field(default=None, max_length=200)
     vendor_snapshot: Optional[dict[str, Any]] = None
     po_date: Optional[date] = None
     contact_person: Optional[str] = Field(default=None, max_length=200)
-    total_qty_kg: Decimal = Field(gt=0, le=100000000)
+    total_qty_kg: Decimal = Field(ge=KG, le=100000000, decimal_places=3)
     valid_till: Optional[date] = None
     terms: Optional[list[str]] = Field(default=None, max_length=20)
     special_instruction: Optional[str] = Field(default=None, max_length=1000)
     notes: Optional[str] = Field(default=None, max_length=1000)
     lines: list[OpenLineIn] = Field(min_length=1, max_length=60)
 
-    @field_validator("supplier_name")
-    @classmethod
-    def _name(cls, value: str) -> str:
-        cleaned = " ".join(value.split())
-        if not cleaned:
-            raise ValueError("vendor is required")
-        return cleaned
 
 
 class OpenOrderCreate(OpenOrderFields):
@@ -197,8 +206,8 @@ class VersionPayload(BaseModel):
 class AmendLine(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     line_id: uuid.UUID
-    rate: Optional[Decimal] = Field(default=None, ge=0, le=1000000)
-    qty_kg: Optional[Decimal] = Field(default=None, gt=0, le=100000000)
+    rate: Optional[Decimal] = Rate
+    qty_kg: Optional[Decimal] = LineKg
     width_mm: Optional[Decimal] = Field(default=None, ge=0, le=100000)
     diameter_in: Optional[Decimal] = Field(default=None, ge=0, le=1000)
     cobb: Optional[str] = Field(default=None, max_length=40)
@@ -207,7 +216,7 @@ class AmendLine(BaseModel):
 class AmendPayload(VersionPayload):
     lines: list[AmendLine] = Field(default_factory=list, max_length=60)
     add_lines: list[OpenLineIn] = Field(default_factory=list, max_length=60)
-    total_qty_kg: Optional[Decimal] = Field(default=None, gt=0, le=100000000)
+    total_qty_kg: Optional[Decimal] = LineKg
     valid_till: Optional[date] = None
     contact_person: Optional[str] = Field(default=None, max_length=200)
     terms: Optional[list[str]] = Field(default=None, max_length=20)
@@ -217,7 +226,7 @@ class AmendPayload(VersionPayload):
 class ReleaseLine(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     open_order_line_id: uuid.UUID
-    qty_kg: Decimal = Field(gt=0, le=100000000)
+    qty_kg: Decimal = Field(ge=KG, le=100000000, decimal_places=3)
 
 
 class ReleaseCheckIn(BaseModel):
@@ -229,16 +238,16 @@ class ReleaseCheckIn(BaseModel):
 class DatedLineIn(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     open_order_line_id: uuid.UUID
-    qty_kg: Decimal = Field(gt=0, le=100000000)
-    width_mm: Optional[float] = Field(default=None, ge=0)
-    diameter_in: Optional[float] = Field(default=None, ge=0)
-    slitted_width_mm: Optional[float] = Field(default=None, ge=0)
-    gsm: Optional[float] = Field(default=None, ge=0)
-    bf: Optional[float] = Field(default=None, ge=0)
-    plybond: Optional[float] = Field(default=None, ge=0)
-    bulk: Optional[float] = Field(default=None, ge=0)
+    qty_kg: Decimal = Field(ge=KG, le=100000000, decimal_places=3)
+    width_mm: Optional[float] = Field(default=None, ge=0, le=100000)
+    diameter_in: Optional[float] = Field(default=None, ge=0, le=1000)
+    slitted_width_mm: Optional[float] = Field(default=None, ge=0, le=100000)
+    gsm: Optional[float] = Field(default=None, ge=0, le=10000)
+    bf: Optional[float] = Field(default=None, ge=0, le=1000)
+    plybond: Optional[float] = Field(default=None, ge=0, le=100000)
+    bulk: Optional[float] = Field(default=None, ge=0, le=100)
     cobb: Optional[str] = Field(default=None, max_length=120)
-    rate: Optional[Decimal] = Field(default=None, ge=0, le=1000000)
+    rate: Optional[Decimal] = Rate
     notes: Optional[str] = Field(default=None, max_length=500)
 
 
@@ -250,6 +259,9 @@ class DatedOrderIn(BaseModel):
     notes: Optional[str] = Field(default=None, max_length=500)
     over_release_reason_code: Optional[str] = Field(default=None, max_length=80)
     over_release_reason_note: Optional[str] = Field(default=None, max_length=1000)
+    # The Owner's rate that differs from the open PO line needs an OPEN_PO_AMEND reason (falls back to the over-release one).
+    rate_reason_code: Optional[str] = Field(default=None, max_length=80)
+    rate_reason_note: Optional[str] = Field(default=None, max_length=1000)
     lines: list[DatedLineIn] = Field(min_length=1, max_length=60)
 
 
@@ -305,8 +317,47 @@ def _make_line(order: PurchaseOpenOrder, line_no: int, line: OpenLineIn, item: I
 
 
 def _check_dates(po_date: date, valid_till: Optional[date]) -> None:
+    today = ist_today()
+    if po_date < today - timedelta(days=MAX_BACK_DAYS) or po_date > today + timedelta(days=31):
+        raise HTTPException(422, f"Pick an open PO date between {rm_calendar.indian_date(today - timedelta(days=MAX_BACK_DAYS))} and "
+                                 f"{rm_calendar.indian_date(today + timedelta(days=31))}.")
     if valid_till and valid_till < po_date:
         raise HTTPException(422, "Valid till is before the open PO date.")
+    if valid_till and valid_till > today + timedelta(days=MAX_VALID_DAYS):
+        raise HTTPException(422, f"Valid till can be at most five years ahead ({rm_calendar.indian_date(today + timedelta(days=MAX_VALID_DAYS))}).")
+
+
+def delivery_window(day: date, what: str = "the delivery date") -> None:
+    """A delivery (booking, move or a dated PO revision) is today or later, and at most a year ahead."""
+    today = ist_today()
+    if day < today:
+        raise HTTPException(422, f"{rm_calendar.indian_date(day)} has passed. Pick today or a later day for {what}.")
+    if day > today + timedelta(days=MAX_FUTURE_DAYS):
+        raise HTTPException(422, f"Pick {what} within a year, by {rm_calendar.indian_date(today + timedelta(days=MAX_FUTURE_DAYS))}.")
+
+
+def after_valid_till(open_order: Any, day: Optional[date]) -> Optional[str]:
+    """A warning (never a refusal) when a delivery falls after the open PO's valid-till date; the Owner may extend it."""
+    if open_order is None or not open_order.valid_till or not day or day <= open_order.valid_till:
+        return None
+    return (f"{rm_calendar.indian_date(day)} is after {open_order.open_po_no}'s valid-till date ({rm_calendar.indian_date(open_order.valid_till)}). "
+            "It is booked and flagged; the Owner can extend the date by amending the open PO.")
+
+
+def request_lock(db: Session, kind: str, plant_id: str, request_id: Any) -> None:
+    """Serialise retries of one request key, so a double click or a retry returns the saved record (never a 500)."""
+    db.execute(sql_text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": f"{kind}:{plant_id}:{request_id}"})
+
+
+def apply_vendor(order: PurchaseOpenOrder, current_user: dict, plant_id: str, supplier_id: Any, contact_person: Optional[str]) -> None:
+    """Vendor name and facts from this plant's vendor master (whatever the caller sent is ignored)."""
+    from ..services.vendor_master import checked_vendor
+
+    name, facts, contact = checked_vendor(str(current_user.get("token") or ""), plant_id, supplier_id)
+    order.supplier_id = supplier_id
+    order.supplier_name_snapshot = name
+    order.vendor_snapshot = facts
+    order.contact_person = (contact_person or "").strip() or contact
 
 
 def _snapshot(order: PurchaseOpenOrder) -> dict[str, Any]:
@@ -341,10 +392,11 @@ def list_open_orders(
     limit: int = Query(default=200, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
-    plant_id: str = Depends(get_current_plant),
+    plant_scope: dict = Depends(get_current_plant_scope),
     current_user: dict = Depends(require_role(VIEWER_ROLES)),
 ):
-    base = db.query(PurchaseOpenOrder).filter(PurchaseOpenOrder.plant_id == plant_id)
+    # "All plants" lists across the plants this login may see (read-only, Owner / Admin), as other registers do.
+    base = db.query(PurchaseOpenOrder).filter(PurchaseOpenOrder.plant_id.in_(authorized_plant_ids(plant_scope)))
     if supplier_id:
         base = base.filter(PurchaseOpenOrder.supplier_id == supplier_id)
     if item_id:
@@ -386,7 +438,9 @@ def list_open_orders(
 @router.post("/open-orders")
 def create_open_order(payload: OpenOrderCreate, db: Session = Depends(get_db), plant_id: str = Depends(get_current_plant),
                       current_user: dict = Depends(require_role(MAKER_ROLES))):
-    fingerprint = canonical_hash(payload.model_dump(mode="json", exclude={"request_id"}))
+    fingerprint = canonical_hash(payload.model_dump(mode="json", exclude={"request_id", "supplier_name", "vendor_snapshot"}))
+    # Retries of one request key wait for the first and get its record back (no unique-key 500).
+    request_lock(db, "open-po-request", plant_id, payload.request_id)
     existing = db.query(PurchaseOpenOrder).filter(PurchaseOpenOrder.plant_id == plant_id, PurchaseOpenOrder.request_id == payload.request_id).first()
     if existing is not None:
         if existing.request_fingerprint != fingerprint:
@@ -397,15 +451,15 @@ def create_open_order(payload: OpenOrderCreate, db: Session = Depends(get_db), p
     items = _items_for(db, plant_id, payload.lines)
     settings = svc.plant_settings(db, plant_id)
     order = PurchaseOpenOrder(
-        plant_id=plant_id, open_po_no=svc.next_open_po_no(db, plant_id, settings["open_po_prefix"]), request_id=payload.request_id,
-        request_fingerprint=fingerprint, supplier_id=payload.supplier_id, supplier_name_snapshot=payload.supplier_name,
-        vendor_snapshot={key: value for key, value in dict(payload.vendor_snapshot or {}).items() if value not in (None, "")},
-        po_date=po_date, contact_person=(payload.contact_person or "").strip() or None, total_qty_kg=payload.total_qty_kg,
+        plant_id=plant_id, request_id=payload.request_id, request_fingerprint=fingerprint,
+        po_date=po_date, total_qty_kg=payload.total_qty_kg,
         valid_till=payload.valid_till, terms=_clean_terms(payload.terms, plant_id, db),
         special_instruction=(payload.special_instruction or "").strip() or None, notes=(payload.notes or "").strip() or None,
         status="DRAFT", approval_state="PENDING", revision_no=1, version=1, next_call_off_no=1,
         created_by=svc.actor_of(current_user), created_at=datetime.utcnow(),
     )
+    apply_vendor(order, current_user, plant_id, payload.supplier_id, payload.contact_person)
+    order.open_po_no = svc.next_open_po_no(db, plant_id, settings["open_po_prefix"])
     db.add(order)
     db.flush()
     for index, line in enumerate(payload.lines, start=1):
@@ -430,7 +484,10 @@ def open_order_planner_supply(start: Optional[date] = Query(default=None), end: 
                               db: Session = Depends(get_db), plant_id: str = Depends(get_current_plant),
                               current_user: dict = Depends(require_role(rm_calendar.CALENDAR_VIEWERS))):
     """Open PO balances, which open POs carry each grade at what rate, and the PO delivery chips of the window."""
-    first = start or ist_today().replace(day=1)
+    today = ist_today()
+    first = start or today.replace(day=1)
+    if abs((first - today).days) > 3 * 366:
+        raise HTTPException(422, "Pick a start date within three years of today.")
     last = end or (first.replace(day=28) + timedelta(days=40))
     if last < first or (last - first).days > 190:
         raise HTTPException(422, "Pick a window of up to six months.")
@@ -458,60 +515,74 @@ def reschedule_dated_order(po_id: uuid.UUID, payload: ReschedulePayload, db: Ses
         raise HTTPException(409, "Purchase order changed; reload before moving it")
     if order.status in {"RECEIVED", "SHORT_CLOSED", "CANCELLED"}:
         raise HTTPException(409, f"{order.po_no} is closed; nothing is left to move.")
-    if payload.delivery_date < ist_today():
-        raise HTTPException(422, f"{rm_calendar.indian_date(payload.delivery_date)} has passed. Pick today or a later day.")
+    delivery_window(payload.delivery_date, "the new delivery date")
     choice = _reason(payload, "SUPPLIER_SCHEDULE", plant_id, current_user, "moving the delivery")
     actor = svc.actor_of(current_user)
-    rows = rm_calendar._order_rows(db, order)
-    moved = Decimal(0)
     previous = order.expected_date
-    for row in rows:
-        if row.confirmation_status == "CANCELLED":
-            continue
-        open_qty = Decimal(str(row.scheduled_qty or 0)) - Decimal(str(row.cancelled_qty or 0)) - Decimal(str(row.received_qty or 0))
-        if open_qty <= Decimal("0.0005") or row.current_date == payload.delivery_date:
-            continue
-        if Decimal(str(row.received_qty or 0)) > 0:
-            rm_calendar._row_change(row, actor, f"{choice.text}: {rm_calendar.qty_words(open_qty, 'KG')} moved to {rm_calendar.indian_date(payload.delivery_date)}")
-            row.cancelled_qty = float(Decimal(str(row.cancelled_qty or 0)) + open_qty)
-            db.add(PurchaseLineSchedule(plant_id=order.plant_id, purchase_order_line_id=row.purchase_order_line_id, scheduled_qty=float(open_qty),
-                                        promised_date=payload.delivery_date, current_date=payload.delivery_date, confirmation_status="TENTATIVE",
-                                        notes=choice.text[:500], created_by=actor, revision_line_id=row.revision_line_id, cancelled_qty=0, version=1,
-                                        change_history=[{"version": 1, "previous_date": row.current_date.isoformat(), "current_date": payload.delivery_date.isoformat(),
-                                                         "reason": choice.text, "actor": actor, "changed_at": datetime.utcnow().isoformat() + "Z"}]))
-        else:
-            rm_calendar._move_row(row, payload.delivery_date, actor, choice.text)
-        moved += open_qty
+    moved = move_open_rows(db, order, payload.delivery_date, actor, choice.text)
     if moved <= 0 and order.expected_date == payload.delivery_date:
         raise HTTPException(409, f"{order.po_no} is already due on {rm_calendar.indian_date(payload.delivery_date)}.")
+    open_order = db.query(PurchaseOpenOrder).filter(PurchaseOpenOrder.id == order.open_order_id).first() if order.open_order_id else None
+    warning = after_valid_till(open_order, payload.delivery_date)
     order.expected_date = payload.delivery_date
     metadata = dict(order.metadata_json or {})
     if metadata.get("delivery_date") or order.open_order_id:
+        # One delivery date: expected_date; the copy in metadata follows it (print, planner, report read the same day).
         metadata["delivery_date"] = payload.delivery_date.isoformat()
+    if order.open_order_id:
+        metadata["after_valid_till"] = bool(warning)
     order.metadata_json = metadata
     db.flush()
-    _refresh_revision_after_change(db, order, actor, svc.role_of(current_user), f"Delivery moved to {rm_calendar.indian_date(payload.delivery_date)}: {choice.text}")
+    _refresh_revision_after_change(db, order, actor, svc.role_of(current_user), f"Delivery moved to {rm_calendar.indian_date(payload.delivery_date)}: {choice.text}",
+                                   kind="RESCHEDULE", actor_label=actor_name(current_user))
     order.version = int(order.version or 1) + 1
-    if order.open_order_id:
-        open_order = db.query(PurchaseOpenOrder).filter(PurchaseOpenOrder.id == order.open_order_id).first()
-        if open_order is not None:
-            svc.record_event(db, open_order, "RESCHEDULED", current_user, reason=choice, purchase_order_id=order.id,
-                             before={"po_no": order.po_no, "delivery_date": previous.isoformat() if previous else None},
-                             after={"po_no": order.po_no, "delivery_date": payload.delivery_date.isoformat()})
+    if open_order is not None:
+        svc.record_event(db, open_order, "RESCHEDULED", current_user, reason=choice, purchase_order_id=order.id,
+                         before={"po_no": order.po_no, "delivery_date": previous.isoformat() if previous else None},
+                         after={"po_no": order.po_no, "delivery_date": payload.delivery_date.isoformat(), "after_valid_till": bool(warning)})
     db.commit()
     db.refresh(order)
-    return po_router._serialize_order(order)
+    return {**po_router._serialize_order(order), "warnings": [warning] if warning else []}
 
 
-def _refresh_revision_after_change(db: Session, order: PurchaseOrder, actor: str, actor_role: str, reason: str) -> None:
+def move_open_rows(db: Session, order: PurchaseOrder, new_date: date, actor: str, reason: str) -> Decimal:
+    """Move every open delivery row of a PO to ``new_date``; a row partly received keeps what came on its day and
+    its open rest moves to a new row. Returns the kg moved."""
+    moved = Decimal(0)
+    for row in rm_calendar._order_rows(db, order):
+        if row.confirmation_status == "CANCELLED":
+            continue
+        open_qty = Decimal(str(row.scheduled_qty or 0)) - Decimal(str(row.cancelled_qty or 0)) - Decimal(str(row.received_qty or 0))
+        if open_qty <= Decimal("0.0005") or row.current_date == new_date:
+            continue
+        if Decimal(str(row.received_qty or 0)) > 0:
+            rm_calendar._row_change(row, actor, f"{reason}: {rm_calendar.qty_words(open_qty, 'KG')} moved to {rm_calendar.indian_date(new_date)}")
+            row.cancelled_qty = float(Decimal(str(row.cancelled_qty or 0)) + open_qty)
+            db.add(PurchaseLineSchedule(plant_id=order.plant_id, purchase_order_line_id=row.purchase_order_line_id, scheduled_qty=float(open_qty),
+                                        promised_date=new_date, current_date=new_date, confirmation_status="TENTATIVE",
+                                        notes=reason[:500], created_by=actor, revision_line_id=row.revision_line_id, cancelled_qty=0, version=1,
+                                        change_history=[{"version": 1, "previous_date": row.current_date.isoformat(), "current_date": new_date.isoformat(),
+                                                         "reason": reason, "actor": actor, "changed_at": datetime.utcnow().isoformat() + "Z"}]))
+        else:
+            rm_calendar._move_row(row, new_date, actor, reason)
+        moved += open_qty
+    db.flush()
+    return moved
+
+
+def _refresh_revision_after_change(db: Session, order: PurchaseOrder, actor: str, actor_role: str, reason: str, *,
+                                   kind: str = "RESCHEDULE", actor_label: Optional[str] = None) -> None:
     """Keep the printable revision in step with a date or quantity move the desk made.
 
     A draft revision is rewritten in place; a submitted one has its snapshot refreshed (the Owner approves what
-    it now says); an approved PO gets a new revision recorded as approved (qty and rates as already approved
-    across the two POs or the same PO) and must be sent to the vendor again."""
+    it now says); an approved PO gets a new *automatic* revision: it keeps the approval of the revision before it
+    (qty and rates as already approved across the two POs or the same PO), records who moved it, and must be sent
+    to the vendor again. The print says "moved by <name>, approved as part of the open PO", not a fresh approval."""
     revision = db.query(PurchaseOrderRevision).filter(PurchaseOrderRevision.purchase_order_id == order.id,
                                                       PurchaseOrderRevision.revision_no == order.current_revision_no).with_for_update().first()
     lines = list(order.lines or [])
+    # An earlier automatic revision's note never rides on a draft or a submitted one.
+    order.metadata_json = {key: value for key, value in dict(order.metadata_json or {}).items() if key != "auto_revision"}
     if revision is not None and revision.approval_state == "DRAFT":
         rm_calendar.refresh_draft_revision(db, order, actor)
         return
@@ -529,13 +600,19 @@ def _refresh_revision_after_change(db: Session, order: PurchaseOrder, actor: str
         return
     previous_no = int(order.current_revision_no or 1)
     order.current_revision_no = previous_no + 1
+    approver = getattr(revision, "approved_by", None) or order.approved_by
+    approved_at = getattr(revision, "approved_at", None) or order.approved_at
+    # The snapshot says this revision is automatic, so the print and history never claim a normal approval.
+    order.metadata_json = {**dict(order.metadata_json or {}), "auto_revision": {
+        "kind": kind, "by": actor, "by_name": actor_label, "at": datetime.utcnow().isoformat() + "Z", "reason": reason,
+        "approved_revision_no": previous_no, "approved_by": approver, "approved_at": approved_at.isoformat() if approved_at else None}}
     new_revision = po_router._persist_revision(db, order, lines, revision_no=order.current_revision_no, request_id=uuid.uuid4(),
-                                               actor=actor, change_reason=reason)
-    now = datetime.utcnow()
+                                               actor=actor, change_reason=f"Automatic revision: {reason}")
     new_revision.approval_state = "APPROVED"
-    new_revision.approved_by, new_revision.approved_at = actor, now
+    new_revision.approved_by, new_revision.approved_at = approver or actor, approved_at or datetime.utcnow()
     db.add(PurchaseApprovalDecision(revision_id=new_revision.id, decision="APPROVED", content_hash=new_revision.content_hash, actor=actor,
-                                    actor_role=actor_role, reason=f"{reason}. Rates are as approved in revision {previous_no}."))
+                                    actor_role=actor_role, reason=(f"Automatic revision: {reason}. Moved by {actor_label or actor}, approved as part of the open PO "
+                                                                   f"(qty and rates as approved in revision {previous_no}).")))
     db.flush()
     revision_lines = {row.source_order_line_id: row.id for row in db.query(PurchaseOrderRevisionLine).filter(
         PurchaseOrderRevisionLine.revision_id == new_revision.id).all()}
@@ -599,12 +676,18 @@ def pull_next_delivery(po_id: uuid.UUID, payload: PullNextPayload, db: Session =
         open_qty = Decimal(str(line.qty_ordered or 0)) - Decimal(str(line.qty_received or 0)) - Decimal(str(line.qty_short_closed or 0))
         if open_qty <= Decimal("0.0005"):
             continue
-        # The next PO gives up its open kg: its line now orders what came (or is closed when nothing came).
+        # The next PO gives up its open kg: its line now orders what came (or, when nothing came, the moved kg are
+        # closed on it and marked "moved", which is not a commercial short close and never counts against the vendor).
         kept = Decimal(str(line.qty_received or 0)) + Decimal(str(line.qty_short_closed or 0))
+        line_meta = dict(line.metadata_json or {})
         if kept > 0:
             line.qty_ordered = float(kept)
+            line_meta["moved_out_reduced_kg"] = float(Decimal(str(line_meta.get("moved_out_reduced_kg") or 0)) + open_qty)
         else:
             line.qty_short_closed = float(Decimal(str(line.qty_short_closed or 0)) + open_qty)
+            line_meta["moved_out_kg"] = float(Decimal(str(line_meta.get("moved_out_kg") or 0)) + open_qty)
+        line_meta["moved_into"] = [*(line_meta.get("moved_into") or []), {"po_no": order.po_no, "po_id": str(order.id), "qty_kg": float(open_qty)}]
+        line.metadata_json = line_meta
         line.line_status = po_router._settle_line_status(line)
         remaining = open_qty
         for row in db.query(PurchaseLineSchedule).filter(PurchaseLineSchedule.purchase_order_line_id == line.id,
@@ -627,20 +710,26 @@ def pull_next_delivery(po_id: uuid.UUID, payload: PullNextPayload, db: Session =
     if not moved:
         raise HTTPException(409, "No later delivery of this open PO carries that grade.")
     db.flush()
+    # Lock the open PO last (after both POs), so a revision or booking running at the same time cannot deadlock with this.
+    open_order = db.query(PurchaseOpenOrder).filter(PurchaseOpenOrder.id == order.open_order_id).with_for_update().first()
     note = f"{choice.text} · " + ", ".join(f"{svc.kg_words(row['qty_kg'])} {row['item_code'] or ''}".strip() for row in moved)
+    who = actor_name(current_user)
     source.metadata_json = {**dict(source.metadata_json or {}), "moved_out": [*((source.metadata_json or {}).get("moved_out") or []),
-                                                                              {"to_po_no": order.po_no, "lines": moved, "at": datetime.utcnow().isoformat(), "by": actor}]}
+                                                                              {"to_po_no": order.po_no, "to_po_id": str(order.id), "lines": moved,
+                                                                               "at": datetime.utcnow().isoformat() + "Z", "by": actor, "by_name": who,
+                                                                               "reason_code": choice.code, "reason": choice.text}]}
     source.status = po_router._approved_po_status(source)
-    _refresh_revision_after_change(db, source, actor, svc.role_of(current_user), f"Moved into {order.po_no} (one truck): {note}")
+    _refresh_revision_after_change(db, source, actor, svc.role_of(current_user), f"Moved into {order.po_no} (one truck): {note}",
+                                   kind="PULL_NEXT", actor_label=who)
     source.version = int(source.version or 1) + 1
     order.metadata_json = {**dict(order.metadata_json or {}), "pulled_in": [*((order.metadata_json or {}).get("pulled_in") or []),
                                                                             {"from_po_no": source.po_no, "lines": moved, "at": datetime.utcnow().isoformat(), "by": actor}]}
     rm_calendar.sync_rows_to_lines(db, order, actor, revision_no=int(order.current_revision_no or 1) + 1, default_note=po_router.DEFAULT_ROW_NOTE,
                                    lines=[target_lines[key] for key in wanted if key in target_lines])
     order.status = po_router._approved_po_status(order)
-    _refresh_revision_after_change(db, order, actor, svc.role_of(current_user), f"Pulled in from {source.po_no} (one truck): {note}")
+    _refresh_revision_after_change(db, order, actor, svc.role_of(current_user), f"Pulled in from {source.po_no} (one truck): {note}",
+                                   kind="PULL_NEXT", actor_label=who)
     order.version = int(order.version or 1) + 1
-    open_order = db.query(PurchaseOpenOrder).filter(PurchaseOpenOrder.id == order.open_order_id).first()
     if open_order is not None:
         svc.record_event(db, open_order, "PULLED_NEXT", current_user, reason=choice, purchase_order_id=order.id,
                          before={"from_po_no": source.po_no}, after={"into_po_no": order.po_no, "lines": moved})
@@ -667,10 +756,8 @@ def edit_open_order(open_order_id: uuid.UUID, payload: OpenOrderEdit, db: Sessio
     _check_dates(po_date, payload.valid_till)
     items = _items_for(db, plant_id, payload.lines)
     before = _snapshot(order)
-    order.supplier_id, order.supplier_name_snapshot = payload.supplier_id, payload.supplier_name
-    if payload.vendor_snapshot is not None:
-        order.vendor_snapshot = {key: value for key, value in payload.vendor_snapshot.items() if value not in (None, "")}
-    order.po_date, order.contact_person = po_date, (payload.contact_person or "").strip() or None
+    apply_vendor(order, current_user, plant_id, payload.supplier_id, payload.contact_person)
+    order.po_date = po_date
     order.total_qty_kg, order.valid_till = payload.total_qty_kg, payload.valid_till
     order.terms = _clean_terms(payload.terms, plant_id, db)
     order.special_instruction = (payload.special_instruction or "").strip() or None
@@ -868,7 +955,7 @@ def open_order_pdf(open_order_id: uuid.UUID, db: Session = Depends(get_db), plan
 
 @router.post("/open-orders/{open_order_id}/release-check")
 def open_order_release_check(open_order_id: uuid.UUID, payload: ReleaseCheckIn, db: Session = Depends(get_db),
-                             plant_id: str = Depends(get_current_plant), current_user: dict = Depends(get_current_user)):
+                             plant_id: str = Depends(get_current_plant), current_user: dict = Depends(require_role(PURCHASE_ROLES))):
     order = _load(db, plant_id, open_order_id)
     requested: dict[str, Decimal] = {}
     for line in payload.lines:
@@ -886,6 +973,8 @@ def create_dated_order(open_order_id: uuid.UUID, payload: DatedOrderIn, db: Sess
     roles = set(current_user.get("roles") or [])
     if not owner and not roles & BOOKING_DESK and not (payload.unscheduled and "GRN" in roles):
         raise HTTPException(403, "Only the Owner, the plant head, the Planner or Store book deliveries on an open PO (GRN only for goods nobody booked).")
+    # Retries of one booking key wait for the first and get its PO back (never a second PO, never a 409/500 race).
+    request_lock(db, "dated-po-request", plant_id, payload.request_id)
     replay = db.query(PurchaseOrder).filter(PurchaseOrder.plant_id == plant_id, PurchaseOrder.request_id == payload.request_id).first()
     if replay is not None:
         if str(replay.open_order_id) != str(open_order_id):
@@ -900,8 +989,8 @@ def create_dated_order(open_order_id: uuid.UUID, payload: DatedOrderIn, db: Sess
     if order.valid_till and order.valid_till < today:
         raise HTTPException(409, f"{order.open_po_no} was valid till {rm_calendar.indian_date(order.valid_till)}. Amend its valid-till date to book more.")
     delivery = today if payload.unscheduled else payload.delivery_date
-    if delivery < today:
-        raise HTTPException(422, f"{rm_calendar.indian_date(delivery)} has passed. Pick today or a later day.")
+    delivery_window(delivery)
+    valid_warning = after_valid_till(order, delivery)
     lines_by_id = {str(line.id): line for line in order.lines or []}
     ids = [str(line.open_order_line_id) for line in payload.lines]
     if len(set(ids)) != len(ids):
@@ -921,10 +1010,15 @@ def create_dated_order(open_order_id: uuid.UUID, payload: DatedOrderIn, db: Sess
                                                "OPEN_PO_AMEND", plant_id, current_user, "calling off more than the open PO")
     po_lines = []
     links = []
+    rate_changes = []
     for line in payload.lines:
         source = lines_by_id[str(line.open_order_line_id)]
-        if line.rate is not None and not owner and (source.rate is None or abs(Decimal(str(line.rate)) - Decimal(str(source.rate))) > Decimal("0.00005")):
+        differs = line.rate is not None and (source.rate is None or abs(Decimal(str(line.rate)) - Decimal(str(source.rate))) > Decimal("0.00005"))
+        if differs and not owner:
             raise HTTPException(403, "The rate comes from the open PO; only the Owner changes it on a delivery.")
+        if differs:
+            rate_changes.append({"open_order_line_id": str(source.id), "item_code": source.item_code_snapshot,
+                                 "open_po_rate": float(source.rate) if source.rate is not None else None, "rate": float(line.rate)})
         rate = line.rate if (owner and line.rate is not None) else (source.rate if source.rate is not None else Decimal(0))
         master = dict(source.spec_json or {})
         pick = lambda value, fallback: value if value is not None else fallback  # noqa: E731
@@ -938,11 +1032,22 @@ def create_dated_order(open_order_id: uuid.UUID, payload: DatedOrderIn, db: Sess
             bulk=pick(line.bulk, master.get("bulk")),
             cobb=line.cobb if line.cobb is not None else (source.cobb or (str(master["cobb"]) if master.get("cobb") is not None else None)),
             notes=line.notes,
-            metadata_json={"rate_source": "OPEN_PO" if not (owner and line.rate is not None and source.rate is not None and line.rate != source.rate) else "OWNER",
+            metadata_json={"rate_source": "OWNER" if differs else "OPEN_PO",
+                           **({"open_po_rate": float(source.rate) if source.rate is not None else None} if differs else {}),
                            "open_order_no": order.open_po_no, "open_order_revision_no": int(order.revision_no or 1),
                            "master_cobb": master.get("cobb")},
         ))
         links.append(source.id)
+    rate_reason = None
+    if rate_changes:
+        # The Owner may book at another rate, but says why (OPEN_PO_AMEND); it is recorded on the PO and the open PO.
+        rate_reason = po_router._reason_choice({"reason_code": payload.rate_reason_code or payload.over_release_reason_code,
+                                                "reason_note": payload.rate_reason_note or payload.over_release_reason_note},
+                                               "OPEN_PO_AMEND", plant_id, current_user, "booking at a rate other than the open PO's")
+        for row in po_lines:
+            if (row.metadata_json or {}).get("rate_source") == "OWNER":
+                row.metadata_json = {**row.metadata_json, "rate_reason_code": rate_reason.code, "rate_reason_label": rate_reason.label,
+                                     "rate_reason_note": rate_reason.note}
     vendor = dict(order.vendor_snapshot or {})
     po_no = svc.next_dated_po_no(db, order)
     metadata = {
@@ -952,6 +1057,9 @@ def create_dated_order(open_order_id: uuid.UUID, payload: DatedOrderIn, db: Sess
         "call_off_no": po_no.rsplit("/", 1)[-1],
         **({"over_release": {"reason_code": over_reason.code, "reason_label": over_reason.label, "reason_note": over_reason.note,
                              "warnings": check["warnings"]}} if over_reason else {}),
+        **({"rate_change": {"reason_code": rate_reason.code, "reason_label": rate_reason.label, "reason_note": rate_reason.note,
+                            "lines": rate_changes}} if rate_reason else {}),
+        **({"after_valid_till": True} if valid_warning else {}),
     }
     create = po_router.PurchaseOrderCreate(
         request_id=payload.request_id, category="RM_PM", po_date=today, supplier_id=order.supplier_id, supplier_name=order.supplier_name_snapshot,
@@ -985,9 +1093,11 @@ def create_dated_order(open_order_id: uuid.UUID, payload: DatedOrderIn, db: Sess
                                              commit=False, after_save=decide)
     order.version = int(order.version or 1) + 1
     called = {str(line.open_order_line_id): float(line.qty_kg) for line in payload.lines}
-    svc.record_event(db, order, "CALL_OFF_OVER" if over_reason else "CALLED_OFF", current_user, reason=over_reason, purchase_order_id=saved.id,
+    svc.record_event(db, order, "CALL_OFF_OVER" if over_reason else "CALLED_OFF", current_user, reason=over_reason or rate_reason, purchase_order_id=saved.id,
                      after={"po_no": po_no, "delivery_date": delivery.isoformat(), "lines": called, "unscheduled": bool(payload.unscheduled),
-                            **({"warnings": check["warnings"]} if over_reason else {})})
+                            **({"warnings": check["warnings"]} if over_reason else {}),
+                            **({"rate_changes": rate_changes} if rate_changes else {}),
+                            **({"after_valid_till": True} if valid_warning else {})})
     db.commit()
     db.refresh(saved)
     _audit(current_user, plant_id, "purchase_order_created", saved.id,
@@ -999,4 +1109,7 @@ def create_dated_order(open_order_id: uuid.UUID, payload: DatedOrderIn, db: Sess
         message = f"{po_no} booked for {rm_calendar.indian_date(delivery)} as a draft: fill the rate, then approve it."
     else:
         message = f"{po_no} booked for {rm_calendar.indian_date(delivery)}. It waits for the Owner's approval."
-    return {"purchase_order": po_router._serialize_order(saved), "release": check, "approved": approved_now, "message": message}
+    if valid_warning:
+        message = f"{message} {valid_warning}"
+    return {"purchase_order": po_router._serialize_order(saved), "release": check, "approved": approved_now, "message": message,
+            "warnings": [valid_warning] if valid_warning else []}

@@ -386,6 +386,8 @@ class PurchaseOrderResponse(BaseModel):
     open_order_no: Optional[str] = None
     delivery_date: Optional[str] = None
     unscheduled: bool = False
+    # Pull next delivery (one truck): the dated POs this one's open kg were moved into.
+    moved_into: list[str] = Field(default_factory=list)
 
 
 class RevisionActionPayload(BaseModel):
@@ -608,7 +610,10 @@ def _serialize_order(order: PurchaseOrder) -> dict[str, Any]:
         **_decision_facts(order),
         "open_order_id": str(order.open_order_id) if getattr(order, "open_order_id", None) else None,
         "open_order_no": metadata.get("open_order_no"),
-        "delivery_date": metadata.get("delivery_date") or (order.expected_date.isoformat() if getattr(order, "open_order_id", None) and order.expected_date else None),
+        # One delivery date: a dated PO's is its expected_date (revisions, moves, print, planner and report all read it).
+        "delivery_date": (order.expected_date.isoformat() if order.expected_date else metadata.get("delivery_date")) if getattr(order, "open_order_id", None)
+        else metadata.get("delivery_date"),
+        "moved_into": [str(row.get("to_po_no")) for row in metadata.get("moved_out") or [] if isinstance(row, dict) and row.get("to_po_no")],
         "unscheduled": bool(metadata.get("unscheduled")),
         "lines": [
             {
@@ -1090,6 +1095,7 @@ def create_purchase_order_revision(
         raise HTTPException(status_code=422, detail="A PO category cannot change after its automatic series number is assigned")
     if order.receipts and payload.supplier_id != order.supplier_id:
         raise HTTPException(status_code=409, detail="Vendor cannot change after an inward exists; short-close the balance and create a new PO")
+    dated_open_order = _dated_revision_guard(db, order, payload) if getattr(order, "open_order_id", None) else None
     pr_id = (order.metadata_json or {}).get("requisition_id")
     if pr_id:
         pr = db.query(PurchaseRequisition).filter_by(id=pr_id, plant_id=plant_id).first()
@@ -1102,12 +1108,15 @@ def create_purchase_order_revision(
     change = _reason_choice(payload, "PO_REVISION", order.plant_id or plant_id, current_user, "the PO change", required=not draft_only)
     change_text = change.text if change else "Draft changed before approval"
     existing_by_logical = {str(line.logical_line_id): line for line in order.lines or []}
-    # A dated PO (R2): what it calls off before this revision, per open PO line.
+    # A dated PO (R2): what it calls off before this revision, per open PO line (a rejected one held nothing).
     called_before: dict[str, float] = {}
     for line in order.lines or []:
-        if getattr(line, "open_order_line_id", None):
+        if getattr(line, "open_order_line_id", None) and order.status != "REJECTED":
             key = str(line.open_order_line_id)
-            called_before[key] = called_before.get(key, 0.0) + max(0.0, float(line.qty_ordered or 0) - float(line.qty_short_closed or 0))
+            called_before[key] = called_before.get(key, 0.0) + max(0.0, float(line.qty_ordered or 0) - float(line.qty_short_closed or 0),
+                                                                    float(line.qty_received or 0))
+    open_lines_by_item = {str(line.item_id): line for line in (dated_open_order.lines if dated_open_order is not None else [])}
+    previous_date = order.expected_date
     touched: set[str] = set()
     revised_lines: list[PurchaseOrderLine] = []
     for index, requested in enumerate(payload.lines, start=1):
@@ -1127,8 +1136,8 @@ def create_purchase_order_revision(
                 raise HTTPException(status_code=409, detail=f"Revision line {index} quantity is below received kg")
             previous_meta = dict(line.metadata_json or {})
             rate_changed = abs(float(line.unit_cost or 0) - float(requested.unit_cost or 0)) > 1e-9
-            if getattr(line, "open_order_line_id", None) and not is_actual_owner(current_user):
-                if rate_changed:
+            if getattr(line, "open_order_line_id", None):
+                if rate_changed and not is_actual_owner(current_user):
                     raise HTTPException(403, "The rate of a dated PO comes from its open PO; only the Owner changes it here. Or amend the open PO and book a new delivery.")
                 if line.item_id != requested.item_id:
                     raise HTTPException(409, "A dated PO line keeps the material of its open PO line.")
@@ -1147,12 +1156,24 @@ def create_purchase_order_revision(
             }
             line.line_status = _settle_line_status(line)
         else:
+            open_line = None
+            if dated_open_order is not None:
+                # Every line of a dated PO is a grade of its open PO, at the open PO rate (the Owner may set another).
+                open_line = open_lines_by_item.get(str(requested.item_id))
+                if open_line is None:
+                    raise HTTPException(422, f"{item.item_code} · {item.name} is not on open PO {dated_open_order.open_po_no}. Amend the open PO to add it, "
+                                             "or buy it on a separate PO.")
+                agreed = float(open_line.rate) if open_line.rate is not None else 0.0
+                if abs(float(requested.unit_cost or 0) - agreed) > 1e-9 and not is_actual_owner(current_user):
+                    raise HTTPException(403, "The rate of a dated PO comes from its open PO; only the Owner changes it here.")
             line = PurchaseOrderLine(
                 purchase_order_id=order.id, item_id=requested.item_id, logical_line_id=requested.logical_line_id or uuid.uuid4(),
                 qty_ordered=requested.qty_ordered, qty_received=0, unit_cost=requested.unit_cost, uom=requested.uom,
                 expected_unit_count=requested.expected_unit_count, count_basis=requested.count_basis,
                 incoming_qc_required=True, line_status="OPEN", notes=requested.notes,
-                metadata_json={**dict(requested.metadata_json or {}), **_line_spec(requested)},
+                open_order_line_id=open_line.id if open_line is not None else None,
+                metadata_json={**dict(requested.metadata_json or {}), **_line_spec(requested),
+                               **({"open_order_no": dated_open_order.open_po_no, "rate_source": "OPEN_PO"} if open_line is not None else {})},
             )
             db.add(line)
         touched.add(str(line.logical_line_id))
@@ -1160,15 +1181,15 @@ def create_purchase_order_revision(
     omitted = [line for key, line in existing_by_logical.items() if key not in touched]
     if omitted:
         raise HTTPException(status_code=422, detail="Revision must include every existing logical PO line; use short-close for an unwanted balance")
-    if getattr(order, "open_order_id", None):
-        _check_dated_revision(db, order, revised_lines, called_before, current_user)
+    if dated_open_order is not None:
+        _check_dated_revision(db, order, revised_lines, called_before, current_user, open_order=dated_open_order, has_reason=change is not None)
     vendor_changed = str(payload.supplier_id) != str(order.supplier_id)
     # The revision keeps what the PO already knew (calendar week, vendor master facts, requisition)
     # and overlays what the form sends; a new vendor drops the old vendor's facts.
     previous = dict(order.metadata_json or {})
     kept = {key: value for key, value in previous.items()
             if not (vendor_changed and (key.startswith("supplier_") or key == "payment_terms"))
-            and key not in {"resend_reason"}}
+            and key not in {"resend_reason", "auto_revision"}}
     explicit = {
         "supplier_contact": payload.supplier_contact, "supplier_address": payload.supplier_address,
         "supplier_gst_no": payload.supplier_gst_no, "freight_terms": payload.freight_terms,
@@ -1188,6 +1209,15 @@ def create_purchase_order_revision(
         "po_date": (payload.po_date or date.today()).isoformat(),
         **{key: value if value is not None else kept.get(key) for key, value in explicit.items()},
     }
+    valid_warning = None
+    if dated_open_order is not None:
+        # A dated PO prints its open PO's terms and contact, and one delivery date (expected_date) everywhere.
+        from .purchase_open import after_valid_till
+
+        valid_warning = after_valid_till(dated_open_order, order.expected_date)
+        protected = {key: previous[key] for key in DATED_PROTECTED_KEYS if key in previous}
+        order.metadata_json = {**order.metadata_json, **protected, "delivery_date": order.expected_date.isoformat(),
+                               "after_valid_till": bool(valid_warning)}
     next_revision = int(order.current_revision_no or 1) + 1
     if order.sent_at:
         # The vendor has the old revision: this one must go to them again once approved.
@@ -1212,6 +1242,15 @@ def create_purchase_order_revision(
     revision_lines = {row.source_order_line_id: row.id for row in db.query(PurchaseOrderRevisionLine).filter(PurchaseOrderRevisionLine.revision_id == revision.id).all()}
     rm_calendar.sync_rows_to_lines(db, order, _actor(current_user), revision_no=order.current_revision_no, default_note=DEFAULT_ROW_NOTE,
                                    revision_lines=revision_lines, vendor_changed=vendor_changed, lines=revised_lines)
+    if dated_open_order is not None and previous_date != order.expected_date:
+        # The new date moves every open delivery row too, so the planner, Expected arrivals and the print agree.
+        from ..services import open_orders as open_po
+        from .purchase_open import move_open_rows
+
+        move_open_rows(db, order, order.expected_date, _actor(current_user), f"Revision {order.current_revision_no}: {change_text}")
+        open_po.record_event(db, dated_open_order, "RESCHEDULED", current_user, reason=change, purchase_order_id=order.id,
+                             before={"po_no": order.po_no, "delivery_date": previous_date.isoformat() if previous_date else None},
+                             after={"po_no": order.po_no, "delivery_date": order.expected_date.isoformat(), "after_valid_till": bool(valid_warning)})
     if order.source == "SCHEDULE" and is_actual_owner(current_user):
         # The Owner changed his own scheduled PO (e.g. filled a missing rate): his change is his
         # approval, so the desk sends it on the schedule approval without a second Owner (there is
@@ -1222,23 +1261,46 @@ def create_purchase_order_revision(
     return _serialize_order(order)
 
 
+# Facts of a dated PO that come from its open PO: a revision keeps them whatever the form sends.
+DATED_PROTECTED_KEYS = ("terms", "contact_person", "open_order_id", "open_order_no", "call_off_no", "unscheduled", "over_release", "rate_change")
+
+
+def _dated_revision_guard(db: Session, order: PurchaseOrder, payload: Any):
+    """A dated PO stays on its open PO: same vendor, a delivery date in the sane window. Locks the open PO row
+    (``FOR UPDATE``) so a booking or another revision cannot pass the +10% cap at the same time."""
+    from ..models import PurchaseOpenOrder
+    from .purchase_open import delivery_window
+
+    open_order = db.query(PurchaseOpenOrder).filter(PurchaseOpenOrder.id == order.open_order_id).with_for_update().first()
+    if open_order is None:
+        return None
+    if str(payload.supplier_id) != str(order.supplier_id):
+        raise HTTPException(409, f"A dated PO keeps the vendor of its open PO {open_order.open_po_no} ({open_order.supplier_name_snapshot}). "
+                                 "To buy from another vendor, short close what is not needed here and make a PO for them.")
+    if payload.expected_date is None:
+        raise HTTPException(422, "A dated PO needs its delivery date.")
+    if payload.expected_date != order.expected_date:
+        delivery_window(payload.expected_date)
+    return open_order
+
+
 def _check_dated_revision(db: Session, order: PurchaseOrder, lines: list[PurchaseOrderLine], called_before: dict[str, float],
-                          current_user: dict) -> None:
-    """A dated PO's revision may not take it past its open PO (same +10% Owner rule as booking), and adds
-    nothing once the open PO is closed (R2)."""
+                          current_user: dict, *, open_order: Any = None, has_reason: bool = True) -> None:
+    """A dated PO's revision may not take it past its open PO: every quantity rise goes through the booking rules
+    (the Owner up to +10% with a reason, anyone else 409), and nothing grows once the open PO is closed (R2)."""
     from ..models import PurchaseOpenOrder
     from ..services import open_orders as open_po
 
-    open_order = db.query(PurchaseOpenOrder).filter(PurchaseOpenOrder.id == order.open_order_id).first()
+    if open_order is None:
+        open_order = db.query(PurchaseOpenOrder).filter(PurchaseOpenOrder.id == order.open_order_id).with_for_update().first()
     if open_order is None:
         return
     requested: dict[str, Decimal] = {}
     for line in lines:
-        if getattr(line, "open_order_line_id", None):
-            key = str(line.open_order_line_id)
-            requested[key] = requested.get(key, Decimal(0)) + max(Decimal(0), Decimal(str(line.qty_ordered or 0)) - Decimal(str(line.qty_short_closed or 0)))
-    if not requested:
-        return
+        if not getattr(line, "open_order_line_id", None):
+            raise HTTPException(422, f"Every line of dated PO {order.po_no} must be a grade of open PO {open_order.open_po_no}.")
+        key = str(line.open_order_line_id)
+        requested[key] = requested.get(key, Decimal(0)) + open_po.line_called_off(line)
     grows = any(float(value) > called_before.get(key, 0.0) + 1e-6 for key, value in requested.items())
     if not grows:
         return
@@ -1247,8 +1309,8 @@ def _check_dated_revision(db: Session, order: PurchaseOrder, lines: list[Purchas
     balances = open_po.balances_from(open_po.linked_lines(db, [open_order.id]), exclude_po_id=order.id)
     owner = is_actual_owner(current_user)
     check = open_po.release_check(open_order, balances, requested, is_owner=owner)
-    # The Owner's PO_REVISION reason is his reason for going up to +10% over.
-    open_po.assert_release_allowed(check, is_owner=owner, has_reason=True)
+    # The Owner's PO_REVISION reason is his reason for going up to +10% over (a never-approved draft has none: he picks one).
+    open_po.assert_release_allowed(check, is_owner=owner, has_reason=has_reason)
 
 
 class SendToVendorPayload(BaseModel):

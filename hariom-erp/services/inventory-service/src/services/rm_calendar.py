@@ -528,7 +528,11 @@ def send_check(order: PurchaseOrder) -> dict[str, Any]:
     reasons: list[str] = []
     changes: list[str] = []
     if order.status == "DRAFT":
-        if order.source != "SCHEDULE":
+        if getattr(order, "open_order_id", None):
+            # A dated PO (R2) is booked on an open PO: not hand-made (review 29 Nov 2026).
+            open_no = (order.metadata_json or {}).get("open_order_no") or "its open PO"
+            reasons.append(f"A dated PO booked on open PO {open_no} needs the Owner's approval before sending.")
+        elif order.source != "SCHEDULE":
             reasons.append("Hand-made POs need the Owner's approval before sending.")
         elif not unchanged:
             changes = change_reasons(order)

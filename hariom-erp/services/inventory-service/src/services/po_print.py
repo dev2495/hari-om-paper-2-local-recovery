@@ -97,8 +97,14 @@ def as_date(value: Any) -> Optional[date]:
         return stamp.astimezone(ZoneInfo("Asia/Kolkata")).date()
     if isinstance(value, date):
         return value
+    raw = str(value or "").strip()
+    if "T" in raw:
+        try:  # a UTC stamp saved as text ("…T18:40:00Z"): its IST day
+            return as_date(datetime.fromisoformat(raw.replace("Z", "+00:00")))
+        except ValueError:
+            pass
     try:
-        return date.fromisoformat(str(value or "").strip()[:10])
+        return date.fromisoformat(raw[:10])
     except ValueError:
         return None
 
@@ -228,6 +234,15 @@ def _unit(uom: Any) -> str:
     return UNIT_WORDS.get(raw.upper(), raw.lower())
 
 
+def rate_places(rate: Optional[Decimal]) -> int:
+    """Places a rate prints with: 2 for INR, more only when the saved rate has them (50.125 prints 50.125),
+    so rate × qty on paper is the amount printed beside it."""
+    if rate is None:
+        return 2
+    exponent = rate.normalize().as_tuple().exponent
+    return min(6, max(2, -exponent if isinstance(exponent, int) and exponent < 0 else 0))
+
+
 def _line(sr: int, item: str, rows: tuple[str, str], rate: Optional[Decimal], qty: Optional[Decimal], uom: str, *,
           blank_rate_is_dash: bool) -> dict[str, Any]:
     priced = rate is not None and rate > 0
@@ -238,7 +253,7 @@ def _line(sr: int, item: str, rows: tuple[str, str], rate: Optional[Decimal], qt
         "sr": sr, "item": item, "rows": list(rows), "uom": str(uom or "KG").upper(),
         "rate": float(rate) if priced else None, "qty": float(qty) if qty is not None else None,
         "amount": float(amount) if amount is not None else None,
-        "rate_text": en_in(rate, 2) if priced else ("Rate needed" if rate_needed else DASH),
+        "rate_text": en_in(rate, rate_places(rate)) if priced else ("Rate needed" if rate_needed else DASH),
         "qty_text": (en_in(qty, 3, keep_places=False) + unit) if qty is not None else DASH,
         "amount_text": en_in(amount, 2) if amount is not None else DASH,
         "rate_needed": rate_needed,
@@ -288,7 +303,9 @@ def revision_document(order: Any, revision: Any, schedule_rows: Iterable[dict[st
     dated = bool(metadata.get("open_order_no") or getattr(order, "open_order_id", None))
     doc = _base("DATED" if dated else "NORMAL", head)
     po_date = metadata.get("po_date") or getattr(order, "created_at", None)
-    delivery = metadata.get("delivery_date") or (snapshot.get("expected_date") if dated else None)
+    # One delivery date: the revision's expected_date (a revision or a move updates it); metadata only as a fallback.
+    delivery = (snapshot.get("expected_date") or metadata.get("delivery_date")) if dated else None
+    expected = snapshot.get("expected_date")
     snapshot_order = {str(row.get("logical_line_id")): index for index, row in enumerate(snapshot.get("lines") or [])}
     ordered = sorted(getattr(revision, "lines", None) or [], key=lambda row: snapshot_order.get(str(row.logical_line_id), 10**9))
     lines = []
@@ -314,11 +331,24 @@ def revision_document(order: Any, revision: Any, schedule_rows: Iterable[dict[st
                 "confirmation": str(row.get("confirmation") or row.get("vendor_confirmation") or ""),
             })
     approved_by = getattr(revision, "approved_by", None)
+    auto = metadata.get("auto_revision") if isinstance(metadata.get("auto_revision"), dict) else None
+    if auto:
+        what = "Delivery moved" if auto.get("kind") == "RESCHEDULE" else "Quantity moved (one truck)"
+        mover = auto.get("by_name") or person_name(auto.get("by"), names)
+        approval_text = (f"Automatic revision: {what.lower()} by {mover} on {_indian(auto.get('at'))}, approved as part of the open PO"
+                         + (f" (qty and rates as approved by {person_name(auto.get('approved_by'), names)} on {_indian(auto.get('approved_at'))})"
+                            if auto.get("approved_by") else ""))
+    elif approved_by:
+        approval_text = f"Approved by {person_name(approved_by, names)} on {_indian(getattr(revision, 'approved_at', None))}"
+    else:
+        approval_text = "Approval pending"
     doc.update({
         "po_no": getattr(order, "po_no", ""), "po_date": str(as_date(po_date) or ""), "date_text": short_date(po_date),
         "against_open_po": metadata.get("open_order_no") if dated else None,
         "delivery_date": str(as_date(delivery)) if delivery and as_date(delivery) else None,
         "delivery_text": day_date(delivery) if delivery else None,
+        # A normal PO keeps its "Expected" line: the expected date, or "As agreed" when none was set.
+        "expected_text": None if dated else (day_date(expected) if expected and as_date(expected) else "As agreed"),
         "vendor": vendor_block(snapshot.get("supplier_name") or getattr(order, "supplier_name_snapshot", ""), metadata),
         "contact_person": metadata.get("contact_person") or None,
         "lines": lines, "total_qty_text": qty_text, "total_amount_text": amount_text,
@@ -327,8 +357,7 @@ def revision_document(order: Any, revision: Any, schedule_rows: Iterable[dict[st
         "deliveries": deliveries, "revision_no": getattr(revision, "revision_no", None),
         "unscheduled": bool(metadata.get("unscheduled")),
         "prepared_by": person_name(getattr(revision, "created_by", None), names),
-        "approval_text": (f"Approved by {person_name(approved_by, names)} on {_indian(getattr(revision, 'approved_at', None))}"
-                          if approved_by else "Approval pending"),
+        "approval_text": approval_text, "automatic_revision": bool(auto),
     })
     return doc
 
