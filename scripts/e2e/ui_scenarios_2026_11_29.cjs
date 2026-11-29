@@ -428,3 +428,35 @@ module.exports.users = async function users(browser) {
   await shot(page, "system-users-roles-desktop-light", { full: false })
   await page.context().close()
 }
+
+/** R2 screens in four views. */
+module.exports.r2shots = async function r2shots(browser, openId, datedId, viewsArg) {
+  const screens = [
+    ["nverify.owner@example.com", "/purchase/open-orders", "purchase-open-orders"],
+    ["nverify.owner@example.com", `/purchase/open-orders/${openId}`, "purchase-open-order-detail"],
+    ["nverify.owner@example.com", "/purchase/open-orders/new", "purchase-open-order-new"],
+    ["nverify.owner@example.com", "/purchase/scheduler", "purchase-planner"],
+    ["nverify.owner@example.com", "/purchase/scheduler/calendar", "purchase-rm-calendar"],
+    ["nverify.owner@example.com", `/purchase/${datedId}`, "purchase-dated-po"],
+    ["nverify.store.a@example.com", "/purchase/inward", "purchase-goods-inward"],
+    ["nverify.owner@example.com", "/purchase/reports/vendor-on-time", "purchase-vendor-on-time"],
+    ["admin@hariom.com", "/system/plants", "system-plants-po-print"],
+  ]
+  const views = viewsArg === "all" ? [["desktop", "light"], ["desktop", "dark"], ["phone", "light"], ["phone", "dark"]] : [["desktop", "light"], ["phone", "dark"]]
+  for (const [email, url, name] of screens) {
+    for (const [size, theme] of views) {
+      const page = await newPage(browser, email, { size, theme, password: email.startsWith("admin@") ? "admin123" : undefined })
+      const errors = []
+      page.on("response", (r) => { if (r.status() >= 400 && r.url().includes("/api/")) errors.push(`${r.status()} ${new URL(r.url()).pathname}`) })
+      await go(page, url, 4500)
+      await shot(page, `${name}-${size}-${theme}`)
+      const info = await page.evaluate(() => {
+        const text = document.querySelector("main")?.innerText || document.body.innerText
+        return { overflow: document.documentElement.scrollWidth - window.innerWidth, uuids: (text.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g) || []).length,
+          raw: Array.from(new Set(text.match(/\b(undefined|NaN|null|Invalid Date)\b/g) || [])), head: text.slice(0, 160).replace(/\s+/g, " ") }
+      })
+      console.log(JSON.stringify({ name, size, theme, ...info, errors: Array.from(new Set(errors)).slice(0, 5) }))
+      await page.context().close()
+    }
+  }
+}

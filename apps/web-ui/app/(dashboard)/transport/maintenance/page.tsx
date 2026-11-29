@@ -115,7 +115,7 @@ function MaintenancePage() {
   const rows = history.data?.items || []
   const columns: Array<TableColumn<MaintenanceEvent>> = [
     { key: "date", label: "Date", value: (row) => row.date, render: (row) => day(row.date) },
-    { key: "vehicle", label: "Vehicle", value: (row) => row.vehicle_no, render: (row) => <span className="font-semibold">{row.vehicle_no}</span> },
+    { key: "vehicle", label: "Vehicle", value: (row) => row.vehicle_no, render: (row) => <span className="whitespace-nowrap font-semibold">{row.vehicle_no}</span> },
     { key: "type", label: "Type", value: (row) => `${MAINT_TYPE_LABEL[row.type]} ${row.expense_category ? EXPENSE_LABEL[row.expense_category] : ""}`, render: (row) => <span>{MAINT_TYPE_LABEL[row.type]}{row.expense_category ? <span className="block text-[12px] text-muted-foreground">{EXPENSE_LABEL[row.expense_category]}</span> : null}{row.status === "VOID" ? <Chip tone="rose" className="mt-1">Void</Chip> : null}</span> },
     { key: "work", label: "Work", value: (row) => [row.description, ...row.parts.map((p) => p.serial_no)].join(" "), render: (row) => <span>{row.description || "—"}{row.parts.length ? <span className="block text-[12px] text-muted-foreground">{row.parts.map((p) => `${SPARE_LABEL[p.spare_type]}${p.position ? ` ${positionLabel(p.position)}` : ""} ${p.serial_no}`).join(" · ")}</span> : null}</span> },
     { key: "garage", label: "Garage", value: (row) => row.garage || "", render: (row) => row.garage || "—" },

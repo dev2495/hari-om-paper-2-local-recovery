@@ -39,13 +39,14 @@ function DriverPayPage() {
   const sum = (pick: (row: DriverPayRow) => number) => rows.reduce((total, row) => total + pick(row), 0)
 
   const columns: Array<TableColumn<DriverPayRow>> = [
-    { key: "name", label: "Driver", value: (row) => row.driver_name, render: (row) => <span className="font-semibold">{row.driver_name}</span> },
+    { key: "name", label: "Driver", value: (row) => row.driver_name, render: (row) => <span className="whitespace-nowrap font-semibold">{row.driver_name}</span> },
     { key: "trips", label: "Trips", align: "right", value: (row) => row.trips, render: (row) => count(row.trips) },
     { key: "km", label: "Km", align: "right", value: (row) => row.km, render: (row) => km(row.km) },
     { key: "inc", label: "Incentive", align: "right", value: (row) => row.incentive, render: (row) => money(row.incentive) },
     { key: "helper", label: "Helper pay", align: "right", value: (row) => row.helper_pay, render: (row) => money(row.helper_pay) },
     { key: "food", label: "Food", align: "right", value: (row) => row.food, render: (row) => money(row.food) },
-    ...ADDED_KINDS.map((kind): TableColumn<DriverPayRow> => ({ key: kind, label: PAYMENT_KIND_LABEL[kind], align: "right", value: (row) => pay(row, kind), render: (row) => money(pay(row, kind)) })),
+    // Allowance, fixed pay and other show only in a month that has them, so Total and Net payable stay in view.
+    ...ADDED_KINDS.filter((kind) => rows.some((row) => pay(row, kind))).map((kind): TableColumn<DriverPayRow> => ({ key: kind, label: PAYMENT_KIND_LABEL[kind], align: "right", value: (row) => pay(row, kind), render: (row) => money(pay(row, kind)) })),
     { key: "total", label: "Total", align: "right", value: (row) => row.total, render: (row) => <span className="font-semibold">{money(row.total)}</span> },
     { key: "ADVANCE", label: "Advances", align: "right", value: (row) => pay(row, "ADVANCE"), render: (row) => (pay(row, "ADVANCE") ? `− ${money(pay(row, "ADVANCE"))}` : money(0)) },
     { key: "net", label: "Net payable", align: "right", value: net, render: (row) => <span className="font-semibold">{money(net(row))}</span> },

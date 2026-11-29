@@ -99,7 +99,7 @@ function FuelPage() {
 
   const columns: Array<TableColumn<FuelEntry>> = [
     { key: "date", label: "Date", value: (row) => row.date, render: (row) => day(row.date) },
-    { key: "vehicle", label: "Vehicle", value: (row) => row.vehicle_no, render: (row) => <span className="font-semibold">{row.vehicle_no}</span> },
+    { key: "vehicle", label: "Vehicle", value: (row) => row.vehicle_no, render: (row) => <span className="whitespace-nowrap font-semibold">{row.vehicle_no}</span> },
     { key: "qty", label: "Qty", align: "right", value: (row) => row.qty, render: (row) => fuelQty(row.qty, row.unit) },
     { key: "rate", label: "Rate", align: "right", value: (row) => row.rate, render: (row) => `${money(row.rate)}${row.unit ? `/${row.unit}` : ""}` },
     { key: "amount", label: "Amount", align: "right", value: (row) => row.amount, render: (row) => money(row.amount) },
