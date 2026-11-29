@@ -498,6 +498,15 @@ def r3_dispatch(U, jc):
         link = (dispatch.get("dispatch_snapshot") or {}).get("transport_link") or {}
         listed = next((x for x in rows(t.get(f"{T}/trips/unlinked")) if x["dispatch_id"] == dispatch["id"]), {})
         early = t.req("POST", f"{T}/trips/attach-dispatch/{dispatch['id']}", {})
+        # N-E (final fix round): 'Start a new trip' on the tempo with the km its open trip T2 started at (it carries a
+        # challan) is refused in words, and T2 stays open; the challan stays unlinked.
+        t2_before = t.get(f"{T}/trips/{CTX['T2']['id']}")
+        same_km = t.req("POST", f"{T}/trips/attach-dispatch/{dispatch['id']}", {"vehicle_id": vc["id"], "trip_action": "NEW", "previous_closing_km": t2_before["opening_km"]})
+        t2_after = t.get(f"{T}/trips/{CTX['T2']['id']}")
+        want = f"Type the km the vehicle shows now; {t2_before['trip_no']} started at {int(t2_before['opening_km']):,} km"
+        check(F, "'Start a new trip' again with the same km is refused in words; the open trip stays open",
+              same_km.status_code == 422 and want in (same_km.json().get("detail") or "") and t2_after["status"] == "OPEN" and len(t2_after["challans"]) == 1,
+              (same_km.status_code, same_km.text[:200], t2_after["status"]))
         added = t.post(f"{T}/vehicles", {"vehicle_no": f"GJ05PV{RUN}", "vehicle_type": "TEMPO", "fuel_type": "DIESEL", "opening_odometer_km": 3000,
                                          "opening_odometer_date": TODAY.isoformat()})
         done = t.post(f"{T}/trips/attach-dispatch/{dispatch['id']}", {})
@@ -605,6 +614,14 @@ def r3_trips(U):
               c["status"] == "CLOSED" and near(c["actual_km"], 60) and near(c["expenses_total"], 600) and "KM_OVER_ROUTE" not in c["flags"]
               and "EXPENSES_PENDING" not in c["flags"] and again.status_code == 403,
               {**{k: c.get(k) for k in ("trip_no", "actual_km", "expenses_total", "flags")}, "again": again.status_code})
+
+    @step(F, "0 km close of a trip carrying a challan needs 'The vehicle did not move'")
+    def _():
+        t2 = t.get(f"{T}/trips/{T2['id']}")
+        r = t.req("POST", f"{T}/trips/{T2['id']}/close", {"opening_km": t2["opening_km"], "closing_km": t2["opening_km"], **exp2})
+        still = t.get(f"{T}/trips/{T2['id']}")
+        check(F, "0 km close of a trip carrying a challan needs 'The vehicle did not move'",
+              r.status_code == 422 and "The vehicle did not move" in r.text and still["status"] == "OPEN", (r.status_code, r.text[:200], still["status"]))
 
     @step(F, "over-route flagged (T2 400 km vs route 270)")
     def _():

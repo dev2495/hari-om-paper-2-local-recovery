@@ -552,3 +552,28 @@ module.exports.retest = async function retest(browser, billKey, held1, held2, ac
   await shot(dark, "quality-incoming-retest-desktop-dark", { full: false })
   await dark.context().close()
 }
+
+/** Final fix round: on the phone the driver-phone link is ≥ 44 px tall; a 0 km close of a trip with a challan asks
+ * for "The vehicle did not move" and is not sent without it. */
+module.exports.zerokm = async function zerokm(browser, tripNo) {
+  const page = await newPage(browser, "nverify.transport.a@example.com", { size: "phone" })
+  await go(page, "/transport/trips", 3500)
+  const card = page.getByTestId("open-trip-card").filter({ hasText: tripNo }).first()
+  await card.scrollIntoViewIfNeeded()
+  const tel = card.locator('a[href^="tel:"]').first()
+  const box = await tel.boundingBox()
+  say(Boolean(box) && box.height >= 44, "driver phone link is at least 44 px tall on the phone", box && `${Math.round(box.width)} × ${Math.round(box.height)}`)
+  const opening = await card.getByTestId("trip-opening-km").inputValue()
+  await card.getByTestId("trip-closing-km").fill(opening)
+  await page.waitForTimeout(400)
+  const tick = card.getByTestId("trip-confirm-no-move")
+  say(await tick.isVisible(), "0 km on a trip with a challan shows 'The vehicle did not move'")
+  let sent = false
+  page.on("request", (request) => { if (request.method() === "POST" && /\/close$/.test(request.url())) sent = true })
+  await card.getByTestId("trip-close-submit").click()
+  await page.waitForTimeout(800)
+  const text = await card.innerText()
+  say(!sent && /did not move/.test(text), "without the tick nothing is sent and the reason is shown", text.match(/[^\n]*same as the opening km[^\n]*/)?.[0])
+  await shot(page, "transport-trip-zero-km-phone-light", { full: false })
+  await page.context().close()
+}
