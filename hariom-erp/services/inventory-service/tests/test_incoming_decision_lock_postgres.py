@@ -203,11 +203,12 @@ def test_rejected_to_hold_roles_then_retest_and_returned_or_conceded_lots_stay()
                                     _row(second, None, "REJECT", reason_code="IQ-OTHER", reason_note="wet core")])
         assert all(row["ok"] for row in saved["rows"]), saved["rows"]
         lots = {row["entity_id"]: row for row in _lots(db, receipt)}
-        # Owner: Rejected → Hold; then the re-test (no failed check on record: any fresh reading) decides.
+        # Owner: Rejected → Hold; then the re-test (no failed check on record: every measured check, here GSM) decides.
         held = _change(db, receipt, lots[first["entity_id"]], "HOLD", OWNER, reason_code="IQ-OTHER", reason_note="second look")
         assert held["rows"][0]["ok"]
         now = next(row for row in _lots(db, receipt) if row["entity_id"] == first["entity_id"])
-        assert now["can_retest"] is True and now["retest_checks"] == [] and now["can_change_to"] == ["REJECT"]
+        assert now["can_retest"] is True and now["retest_checks"] == ["gsm"] and now["can_change_to"] == ["REJECT"]
+        assert now["retest_roles"] == ["Admin", "Owner", "QC"] and now["retest_all"] is True
         weighed = _save(db, receipt, [_row(now, 800, "ACCEPT", readings={"gsm": "235"}, base_inspection_id=now["last_inspection"]["id"])])["rows"][0]
         assert weighed["ok"] and weighed["released"] is True, weighed
 
@@ -229,3 +230,84 @@ def test_rejected_to_hold_roles_then_retest_and_returned_or_conceded_lots_stay()
         after = next(row for row in _lots(db, receipt) if row["entity_id"] == conceded["entity_id"])
         assert after["can_change_to"] == [] and after["can_retest"] is False and "concession" in after["change_blocked"]
         _refused(lambda: _change(db, receipt, after, "HOLD", OWNER, reason_code="IQ-OTHER", reason_note="look again"), 409, "concession")
+
+
+FULL_PROFILE = {"status": "approved", "revision": 1, "parameters": [
+    {"code": "gsm", "label": "GSM", "input_type": "number", "min": 200, "max": 260},
+    {"code": "moisture_pct", "label": "Moisture", "input_type": "number", "min": 6, "max": 9},
+    {"code": "width_mm", "label": "Paper width", "input_type": "number", "record_only": True},
+    {"code": "remark", "label": "Remark", "input_type": "text"},
+    {"code": "reel_weight_kg", "label": "Reel weight", "required": True},
+]}
+
+
+def test_change_hold_is_released_only_by_qc_or_owner_after_every_measured_check():
+    """Review 29 Nov 2026 (N-A): QC moved a reel Accept → Hold; Inward QC sent Accept with one record-only reading
+    and close_holds and the reel was released. Now Inward QC sees it read-only, and QC's re-test needs every
+    measured check (GSM and Moisture; width is record-only, remark is text)."""
+    from src.models import ItemMaster
+    from src.routers.quality import QualityInspectionCreate, record_quality_inspection
+
+    with SessionLocal() as db:
+        item = ItemMaster(item_code=f"FULL-{uuid.uuid4().hex[:8]}", name="Kraft full profile", type="RAW_PAPER", tracking_mode="REEL",
+                          uom="KG", plant_id=PLANT, active="true", quality_profile=FULL_PROFILE)
+        db.add(item)
+        db.commit()
+        po = _po(db, item)
+        receipt = _grn(db, po, [1000, 900])
+        first, second = _lots(db, receipt)
+        saved = _save(db, receipt, [_row(first, 1000, readings={"gsm": "230", "moisture_pct": "7"}), _row(second, 900, readings={"gsm": "231"})])
+        assert all(row["ok"] and row["released"] for row in saved["rows"]), saved["rows"]
+        lots = {row["entity_id"]: row for row in _lots(db, receipt)}
+        held = _change(db, receipt, lots[first["entity_id"]], "HOLD", QC, why="QD-FLOOR-COMPLAINT", reason_code="IQ-OTHER", reason_note="floor complaint")
+        assert held["rows"][0]["ok"], held["rows"]
+        now = next(row for row in _lots(db, receipt) if row["entity_id"] == first["entity_id"])
+        reel_id = uuid.UUID(now["entity_id"])
+        assert now["can_retest"] is True and now["retest_checks"] == ["gsm", "moisture_pct"] and now["retest_all"] is True
+        assert now["retest_roles"] == ["Admin", "Owner", "QC"]
+        assert now["retest_locked_note"].startswith("Held by ") and now["retest_locked_note"].endswith("Only QC or the owner can release it after a re-test.")
+        base = now["last_inspection"]["id"]
+
+        # The reviewer's case: Inward QC, one record-only reading, close the hold. Refused, with the sentence.
+        sneak = _save(db, receipt, [_row(now, None, "ACCEPT", readings={"width_mm": "850"}, close_holds=True, reason_code="IQ-OTHER",
+                                         reason_note="retest", base_inspection_id=base)], user=INWARD)["rows"][0]
+        assert sneak["ok"] is False and sneak["status_code"] == 403 and "Only QC or the owner can release it" in sneak["message"], sneak
+        # Every check typed does not help Inward QC either.
+        full = _save(db, receipt, [_row(now, None, "ACCEPT", readings={"gsm": "230", "moisture_pct": "7"}, close_holds=True, reason_code="IQ-OTHER",
+                                        reason_note="retest", base_inspection_id=base)], user=INWARD)["rows"][0]
+        assert full["status_code"] == 403, full
+        # Nor the generic inspection endpoint (any desk).
+        with pytest.raises(HTTPException) as direct:
+            record_quality_inspection(QualityInspectionCreate(entity_type="REEL", entity_id=reel_id, source="INWARD",
+                                                              readings={"gsm": "230", "moisture_pct": "7"}),
+                                      db, PLANT, INWARD, commit=False)
+        assert direct.value.status_code == 403 and "Only QC or the owner" in str(direct.value.detail)
+        with pytest.raises(HTTPException) as one_check:
+            record_quality_inspection(QualityInspectionCreate(entity_type="REEL", entity_id=reel_id, source="INWARD", readings={"width_mm": "850"}),
+                                      db, PLANT, QC, commit=False)
+        assert one_check.value.status_code == 422 and "GSM, Moisture" in str(one_check.value.detail)
+        db.rollback()
+        db.expire_all()
+        assert db.get(PaperReel, reel_id).stock_status == "QC_HOLD"
+
+        # QC with one reading: names the missing check.
+        partial = _save(db, receipt, [_row(now, None, "ACCEPT", readings={"gsm": "230"}, close_holds=True, reason_code="IQ-OTHER",
+                                           reason_note="retest", base_inspection_id=base)])["rows"][0]
+        assert partial["status_code"] == 422 and "Moisture" in partial["message"], partial
+        # QC with every measured check in band: the evaluation releases it.
+        ok = _save(db, receipt, [_row(now, None, "ACCEPT", readings={"gsm": "232", "moisture_pct": "7.5"}, close_holds=True, reason_code="IQ-OTHER",
+                                      reason_note="re-test in band", base_inspection_id=base)])["rows"][0]
+        assert ok["ok"] and ok["released"] is True and ok["message"] == "Re-test in band · released for issue", ok
+        db.expire_all()
+        assert db.get(PaperReel, reel_id).stock_status == "UNRESTRICTED"
+
+        # A hold by an out-of-band reading keeps its rule: the failed check only, and Inward QC may re-test it.
+        receipt2 = _grn(db, po, [800])
+        (lone,) = _lots(db, receipt2)
+        saved = _save(db, receipt2, [_row(lone, 800, "ACCEPT", readings={"gsm": "300"}, reason_code="IQ-OTHER", reason_note="gsm high")], user=INWARD)
+        assert saved["rows"][0]["ok"] and saved["rows"][0]["released"] is False, saved["rows"]
+        out = next(row for row in _lots(db, receipt2) if row["entity_id"] == lone["entity_id"])
+        assert out["retest_checks"] == ["gsm"] and out["retest_roles"] is None and out["retest_locked_note"] is None and out["retest_all"] is False
+        again = _save(db, receipt2, [_row(out, None, "ACCEPT", readings={"gsm": "240"}, close_holds=True, reason_code="IQ-OTHER",
+                                          reason_note="re-test in band", base_inspection_id=out["last_inspection"]["id"])], user=INWARD)["rows"][0]
+        assert again["ok"] and again["released"] is True, again

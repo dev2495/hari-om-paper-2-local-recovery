@@ -288,8 +288,13 @@ export type BillLot = {
   change_blocked?: string | null
   /** A held lot takes a re-test on the sheet: fresh readings decide (in band releases it). */
   can_retest?: boolean
-  /** Checks the re-test must read again (they failed on the hold). */
+  /** Checks the re-test must read again (they failed on the hold; held by choice: every measured check). */
   retest_checks?: string[]
+  /** Held through Change decision (review 29 Nov 2026): only these roles may re-test it; others see the note. */
+  retest_roles?: string[] | null
+  retest_locked_note?: string | null
+  /** The re-test needs every measured check (held by choice or through Change decision). */
+  retest_all?: boolean
   [key: string]: any
 }
 
@@ -302,8 +307,16 @@ export function isDecided(lot: BillLot): boolean {
 }
 
 /** A held lot whose readings can be entered again (the re-test path; the evaluation decides). */
-export function isRetest(lot: BillLot): boolean {
-  return Boolean(lot.decided && lot.can_retest)
+export function isRetest(lot: BillLot, roles?: Set<string>): boolean {
+  return Boolean(lot.decided && lot.can_retest) && !(roles && retestLockedFor(lot, roles))
+}
+
+/** A lot QC held through Change decision is re-tested only by QC or the owner: for anyone else, the plain sentence
+ * ("Held by … Only QC or the owner can release it after a re-test."), else null. */
+export function retestLockedFor(lot: BillLot, roles: Set<string>): string | null {
+  if (!lot.decided || !lot.can_retest || !lot.retest_roles?.length) return null
+  if (lot.retest_roles.some((role) => roles.has(role))) return null
+  return lot.retest_locked_note || "Held by QC. Only QC or the owner can release it after a re-test."
 }
 
 /** The Change decision moves this person may make: Hold / Reject, Rejected → Hold for QC and the owner only. */

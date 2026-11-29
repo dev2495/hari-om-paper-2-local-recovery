@@ -950,7 +950,8 @@ def receive(U, tag, item, vendor, reels=None, qty=None, form="REEL", rate=62.0, 
 
 
 def bill_of(U, challan, who="qc"):
-    bl = next(b for b in rows(U[who].get("/api/inventory/quality/incoming/bills")) if challan in b["challan_nos"])
+    # Search by challan: the plain list shows at most 200 bills, and a busy local DB (many runs a day) has more.
+    bl = next(b for b in rows(U[who].get("/api/inventory/quality/incoming/bills", params={"q": challan})) if challan in b["challan_nos"])
     return bl["key"], U[who].get("/api/inventory/quality/incoming/bills/" + bl["key"])
 
 
@@ -1276,11 +1277,31 @@ def r1_qc_lock(U):
               {"change ACCEPT": r1.status_code, "entries change ACCEPT": row2.get("status_code"), "now": (after.get("decision") or {}).get("kind"),
                "stock": after.get("stock_status"), "targets": after.get("can_change_to")})
 
+    # Every measured check of NVA-P350 (width is record-only): a Change-decision hold needs all of them (N-A).
+    full = {**read, "ply_bond": 360, "cobb": 115}
+
+    @step(F, "N-A: a Change-decision hold is read-only for Inward QC; QC's re-test needs every measured check")
+    def _():
+        held = next(l for l in U["inwardqc"].get(url)["lots"] if l["entity_id"] == lots[0]["entity_id"])
+        note = held.get("retest_locked_note") or ""
+        # The reviewer's case: Inward QC sends Accept with one record-only reading and close_holds.
+        _, sneak = entry(U["inwardqc"], held, "ACCEPT", readings={"width_mm": 850}, close_holds=True, reason_code="IQ-GSM", reason_note="re-test")
+        _, sneak_full = entry(U["inwardqc"], held, "ACCEPT", readings=full, close_holds=True, reason_code="IQ-GSM", reason_note="re-test")
+        _, one = entry(qc, held, "ACCEPT", readings={"width_mm": 850})
+        after = lot_now(lots[0]["entity_id"])
+        check(F, "N-A: a Change-decision hold is read-only for Inward QC; QC's re-test needs every measured check",
+              held.get("retest_roles") == ["Admin", "Owner", "QC"] and note.startswith("Held by ") and note.endswith("Only QC or the owner can release it after a re-test.")
+              and sneak.get("status_code") == 403 and "Only QC or the owner" in (sneak.get("message") or "") and sneak_full.get("status_code") == 403
+              and one.get("status_code") == 422 and "GSM" in (one.get("message") or "") and after.get("stock_status") == "QC_HOLD"
+              and set(after.get("retest_checks") or []) >= {"gsm", "moisture_pct", "caliper_mm", "bf"} and "width_mm" not in (after.get("retest_checks") or []),
+              {"roles": held.get("retest_roles"), "note": note, "inward": (sneak.get("status_code"), sneak.get("message")), "inward full": sneak_full.get("status_code"),
+               "qc one": (one.get("status_code"), one.get("message")), "stock": after.get("stock_status"), "checks": after.get("retest_checks")})
+
     @step(F, "held lot re-test: no readings refused, in-band readings release it")
     def _():
         held = lot_now(lots[0]["entity_id"])
         _, empty = entry(qc, held, "ACCEPT", readings={})
-        _, ok = entry(qc, held, "ACCEPT", readings=read)
+        _, ok = entry(qc, held, "ACCEPT", readings=full)
         after = lot_now(lots[0]["entity_id"])
         check(F, "held lot re-test: no readings refused, in-band readings release it",
               empty.get("status_code") == 422 and "fresh readings" in (empty.get("message") or "") and ok.get("ok") and ok.get("released")

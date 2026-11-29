@@ -29,6 +29,7 @@ from ..models import (
     SupplierInvoice,
 )
 from ..models_weight import IncomingQcEntryKey, PurchaseWeightVariance
+from .. import qc_change_hold
 from ..quality_pin import is_missing_profile_pin, pin_quality_profile_metadata
 from ..quality_templates import RETIRED_WEIGHT_PARAMETERS
 from ..reasons import resolve_reason, token_of
@@ -222,15 +223,37 @@ def can_retest(lot: wv.LotFact) -> bool:
     return decided is not None and decided["kind"] == "HOLD" and status in {"QC_HOLD", "BLOCKED"} and not lot.rejected
 
 
-def retest_checks(db: Session, lot: wv.LotFact) -> list[str]:
-    """The checks a re-test must read again: every check that failed on the inspections still holding the lot
-    (and on its last inspection). Empty when it was held by choice: then any fresh reading is a re-test."""
+CHANGE_HOLD_RELEASE_ROLES = qc_change_hold.RELEASE_ROLES
+
+
+def _holding_inspections(db: Session, lot: wv.LotFact) -> list:
+    """The inspections still holding the lot (their open holds), then its last inspection."""
     from ..models import InventoryQualityInspection
 
     ids = {hold.source_inspection_id for hold in lot.holds if getattr(hold, "source_inspection_id", None)}
     inspections = list(db.query(InventoryQualityInspection).filter(InventoryQualityInspection.id.in_(list(ids))).all()) if ids else []
-    if lot.inspection is not None:
+    if lot.inspection is not None and all(row.id != lot.inspection.id for row in inspections):
         inspections.append(lot.inspection)
+    return inspections
+
+
+def change_hold_of(db: Session, lot: wv.LotFact) -> Optional[dict[str, Any]]:
+    """The Change decision that put this held lot on hold (who, why), or None when readings or a first decision
+    held it. Such a lot is released only by QC or the owner, after a re-test of every measured check."""
+    if not can_retest(lot):
+        return None
+    return qc_change_hold.active_change_hold(db, lot.entity_type, lot.entity_id)
+
+
+def measured_checks(lot: wv.LotFact) -> list[str]:
+    return qc_change_hold.measured_check_codes(effective_profile(lot))
+
+
+def retest_checks(db: Session, lot: wv.LotFact) -> list[str]:
+    """The checks a re-test must read again. Held by an out-of-band reading: every check that failed on the
+    inspections still holding the lot (and on its last inspection). Held by choice (a Hold with nothing out of
+    band, or a Change decision): every measured check of the lot's profile, so one reading never releases it."""
+    inspections = _holding_inspections(db, lot)
     profile_codes = {str(rule.get("code")) for rule in ((effective_profile(lot) or {}).get("parameters") or []) if isinstance(rule, dict)}
     codes: list[str] = []
     for inspection in inspections:
@@ -238,7 +261,15 @@ def retest_checks(db: Session, lot: wv.LotFact) -> list[str]:
             code = str((failure or {}).get("code") or "") if isinstance(failure, dict) else ""
             if code and code not in RETIRED_CODES and (not profile_codes or code in profile_codes) and code not in codes:
                 codes.append(code)
+    if not codes or change_hold_of(db, lot) is not None:
+        codes += [code for code in measured_checks(lot) if code not in codes]
     return codes
+
+
+def change_hold_words(db: Session, lot: wv.LotFact, change: Optional[dict[str, Any]] = None) -> Optional[str]:
+    """Plain sentence for Inward QC on a lot QC held through Change decision."""
+    change = change if change is not None else change_hold_of(db, lot)
+    return qc_change_hold.held_sentence(change) if change else None
 
 
 def concession_of(db: Session, lot: wv.LotFact) -> bool:
@@ -295,6 +326,7 @@ def lot_payload(db: Session, lot: wv.LotFact, frozen: Optional[str]) -> dict[str
     if lot.entity_type == "REEL":
         nominal = {key: value for key, value in (("gsm", entity.gsm), ("bf", entity.bf), ("width_mm", entity.width_mm)) if value is not None}
     diff = (lot.actual_qty - lot.bill_qty) if lot.weighed and lot.bill_qty is not None else None
+    change_hold = change_hold_of(db, lot)
     return {
         "key": lot.key, "entity_type": lot.entity_type, "entity_id": str(lot.entity_id), "code": lot.code,
         "unit_label": lot.code, "label": f"{lot.code} · {getattr(item, 'name', None) or 'material'}",
@@ -338,6 +370,11 @@ def lot_payload(db: Session, lot: wv.LotFact, frozen: Optional[str]) -> dict[str
         # held for the concession route). ``retest_checks`` must be read again.
         "can_retest": can_retest(lot),
         "retest_checks": retest_checks(db, lot) if can_retest(lot) else [],
+        # Held through Change decision (N-A): only these roles may re-test it; others see the sentence.
+        "retest_roles": sorted(CHANGE_HOLD_RELEASE_ROLES) if change_hold is not None else None,
+        "retest_locked_note": change_hold_words(db, lot, change_hold) if change_hold is not None else None,
+        "retest_all": bool(change_hold is not None or (can_retest(lot) and not any(
+            (inspection.failures or []) for inspection in _holding_inspections(db, lot)))),
     }
 
 
@@ -486,6 +523,7 @@ def list_bills(db: Session, plants: list[str], *, tab: Optional[str] = None, q: 
                lot: Optional[str] = None, limit: int = 200) -> dict[str, Any]:
     plant_uuids = _plant_uuids(plants)
     receipt_ids: set = set()
+    search_ids: set = set()
     lone: list[tuple[str, Any]] = []
     # 1. Lots still held for QC.
     held_reels = db.query(PaperReel.id).filter(PaperReel.plant_id.in_(plant_uuids), PaperReel.stock_status.in_(["QC_HOLD", "BLOCKED"])).limit(600).all() if plant_uuids else []
@@ -522,6 +560,7 @@ def list_bills(db: Session, plants: list[str], *, tab: Optional[str] = None, q: 
             or_(PurchaseReceipt.grn_no.ilike(like), PurchaseReceipt.supplier_challan_no.ilike(like), PurchaseReceipt.supplier_name_snapshot.ilike(like),
                 PurchaseOrder.po_no.ilike(like), SupplierInvoice.invoice_no.ilike(like))).limit(60).all()
         receipt_ids.update(row[0] for row in receipt_hits)
+        search_ids.update(row[0] for row in receipt_hits)
         norm = _norm(text_q)
         serial = norm[3:] if norm.startswith("AIT") else norm
         reel_filters = [PaperReel.reel_code.ilike(like), PaperReel.source_reel_no.ilike(like)]
@@ -533,6 +572,7 @@ def list_bills(db: Session, plants: list[str], *, tab: Optional[str] = None, q: 
         for entity_id, receipt_id in _lot_receipt_ids(db, hits).items():
             if receipt_id is not None:
                 receipt_ids.add(receipt_id)
+                search_ids.add(receipt_id)
     # 5. A linked lot (?lot=REEL:<id>): its own bill, wherever it is.
     lot_key = None
     if lot:
@@ -542,6 +582,8 @@ def list_bills(db: Session, plants: list[str], *, tab: Optional[str] = None, q: 
         except ValueError:
             lot_key = None
     receipts = db.query(PurchaseReceipt).filter(PurchaseReceipt.id.in_(list(receipt_ids)), PurchaseReceipt.plant_id.in_(plants)).all() if receipt_ids else []
+    # At most ``limit`` bills are built: what was searched for comes first, then the newest (never an arbitrary cut).
+    receipts.sort(key=lambda receipt: (receipt.id not in search_ids, -(receipt.created_at.timestamp() if receipt.created_at else 0)))
     keys: dict[str, str] = {}
     for receipt in receipts:
         keys.setdefault(wv.receipt_bill_key(db, receipt), str(receipt.plant_id))
@@ -713,6 +755,9 @@ def _save_row(db, plant_id, key, receipts, row, entity_type, entity_id, current_
     if retest:
         if decision == "REJECT":
             raise HTTPException(status_code=409, detail=f"{lot.code} is held. To reject it use Change decision with a reason; a re-test only takes fresh readings.")
+        held_by_change = change_hold_of(db, lot)
+        if held_by_change is not None and not qc_change_hold.may_release(current_user):
+            raise HTTPException(status_code=403, detail=f"{lot.code}: {change_hold_words(db, lot, held_by_change)}")
         needed = retest_checks(db, lot)
         missing = [code for code in needed if code not in readings_in]
         if not readings_in or missing:

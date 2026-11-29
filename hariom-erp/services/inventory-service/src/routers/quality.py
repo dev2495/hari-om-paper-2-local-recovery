@@ -1300,6 +1300,18 @@ def record_quality_inspection(
         reasons = {code: text for code, text in reasons.items() if code in failed_codes}
     notes_text = reason_choice.text if reason_choice is not None else payload.notes
 
+    # A lot QC held through Change decision (review 29 Nov 2026, N-A): only QC or the owner re-tests it, from any
+    # desk, and an Accept needs a reading for every measured check; the evaluation then decides.
+    if lot_entity is not None and str(lot_entity.stock_status or "").upper() in {"QC_HOLD", "BLOCKED"} \
+            and str(payload.disposition or "ACCEPT").upper() == "ACCEPT":
+        from ..qc_change_hold import active_change_hold, held_sentence, may_release, missing_measured
+        changed = active_change_hold(db, payload.entity_type, payload.entity_id, plant_id)
+        if changed is not None:
+            if not may_release(current_user):
+                raise HTTPException(403, held_sentence(changed))
+            missing = missing_measured(profile, payload.readings or {})
+            if missing:
+                raise HTTPException(422, f"QC held this lot through Change decision: the re-test needs a reading for every check ({', '.join(missing)}).")
     if close_holds_on_pass and payload.resolve_hold_ids and status != "PASS":
         payload = payload.model_copy(update={"resolve_hold_ids": []})
     if payload.resolve_hold_ids:

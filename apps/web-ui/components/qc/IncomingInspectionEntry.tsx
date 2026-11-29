@@ -26,6 +26,7 @@ import {
   isRetest,
   lotRules,
   planRow,
+  retestLockedFor,
   retestMissing,
   rowDiff,
   typoWarning,
@@ -309,7 +310,7 @@ export function IncomingInspectionEntry({ bill, canInspect, onSaved, onOpenBill,
       <div className={cn("flex flex-col gap-1.5 rounded-lg border border-dashed border-border px-2.5 py-2", big ? "w-full" : "min-w-[210px] max-w-[260px]")} data-testid={`bill-retest-${lot.code}`}>
         <p className="text-[12px] font-semibold text-foreground">Re-test</p>
         <p className="text-[11.5px] leading-4 text-muted-foreground">
-          {missing.length ? `Type ${missing.join(", ")} again. ` : "Type the fresh readings. "}In band releases it; out of band it stays held.
+          {missing.length ? (lot.retest_all ? `A re-test needs every check: ${missing.join(", ")}. ` : `Type ${missing.join(", ")} again. `) : "Type the fresh readings. "}In band releases it; out of band it stays held.
         </p>
         {!big && !showChecks && lotRules(lot).length ? (
           <button type="button" className="inline-flex min-h-7 w-fit items-center rounded-md px-1.5 text-[12px] font-semibold text-primary hover:bg-primary/10" onClick={() => setShowChecks(true)} data-testid={`bill-retest-show-${lot.code}`}>
@@ -415,7 +416,8 @@ export function IncomingInspectionEntry({ bill, canInspect, onSaved, onOpenBill,
               const typed = parseQty(entry.actual)
               const editable = canInspect && lot.can_enter !== false
               const decided = isDecided(lot)
-              const retest = editable && isRetest(lot)
+              const retest = editable && isRetest(lot, roleSet)
+              const locked = editable ? retestLockedFor(lot, roleSet) : null
               return (
                 <tr key={lot.key} data-lot-row={lot.key} data-testid={`bill-row-${index}`} className={cn("border-t border-border align-top", results[lot.key]?.ok === false && "bg-signal-rose-soft/30")}>
                   <td className="sticky left-0 z-10 bg-card px-3 py-2 shadow-[1px_0_0_hsl(var(--border))]">
@@ -452,6 +454,7 @@ export function IncomingInspectionEntry({ bill, canInspect, onSaved, onOpenBill,
                       <div className="flex flex-col gap-2">
                         <DecidedCell lot={lot} targets={targetsOf(lot)} onChange={() => setChanging(lot)} />
                         {retest ? retestControls(lot, entry, plan) : null}
+                        {locked ? <p className="max-w-[240px] text-[11.5px] leading-4 text-muted-foreground" data-testid={`bill-retest-locked-${lot.code}`}>{locked}</p> : null}
                       </div>
                     ) : editable ? (
                       <div className="flex flex-col gap-1.5">
@@ -483,7 +486,8 @@ export function IncomingInspectionEntry({ bill, canInspect, onSaved, onOpenBill,
           const diff = rowDiff(lot, entry)
           const editable = canInspect && lot.can_enter !== false
           const decided = isDecided(lot)
-          const retest = editable && isRetest(lot)
+          const retest = editable && isRetest(lot, roleSet)
+          const locked = editable ? retestLockedFor(lot, roleSet) : null
           const typed = parseQty(entry.actual)
           return (
             <article key={lot.key} data-lot-card={lot.key} className={cn("rounded-xl border bg-card p-3.5", results[lot.key]?.ok === false ? "border-signal-rose-line" : "border-border")}>
@@ -521,6 +525,7 @@ export function IncomingInspectionEntry({ bill, canInspect, onSaved, onOpenBill,
               {decided ? (
                 <div className="mt-3 space-y-3">
                   <DecidedCell big lot={lot} targets={targetsOf(lot)} onChange={() => setChanging(lot)} />
+                  {locked ? <p className="rounded-lg border border-border bg-[hsl(var(--surface-2))] px-3 py-2 text-[12.5px] leading-5 text-muted-foreground" data-testid={`bill-retest-locked-card-${lot.code}`}>{locked}</p> : null}
                   {retest ? (() => {
                     // The checks that failed come first; the rest stay folded (phone, QC walks the bay).
                     const needed = new Set(lot.retest_checks || [])
