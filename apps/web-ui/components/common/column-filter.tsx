@@ -148,7 +148,9 @@ function ColumnHeader({ label, name, numeric, values, sortDir, onSort, filter, o
   const words = numeric ? ["low → high", "high → low"] : ["A → Z", "Z → A"]
   return (
     <span className="inline-flex items-center gap-0.5 whitespace-nowrap">
-      <button type="button" onClick={() => onSort(next)} className="inline-flex min-h-8 items-center gap-1 rounded px-1 uppercase hover:text-foreground"
+      {/* relative: the sr-only text below is absolutely placed; without a positioned parent inside the table's
+          scroller it escaped the overflow and widened the whole page (29 Nov 2026). */}
+      <button type="button" onClick={() => onSort(next)} className="relative inline-flex min-h-8 items-center gap-1 rounded px-1 uppercase hover:text-foreground"
         title={`Sort ${name}: ${next === "asc" ? words[0] : next === "desc" ? words[1] : "off"}`} data-testid={`sort-${name}`}>
         <span>{label}</span>
         {sortDir === "asc" ? <ArrowUp className="h-3.5 w-3.5 text-foreground" aria-hidden /> : sortDir === "desc" ? <ArrowDown className="h-3.5 w-3.5 text-foreground" aria-hidden /> : <ArrowUpDown className="h-3 w-3 opacity-50" aria-hidden />}

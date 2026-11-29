@@ -81,7 +81,7 @@ function OpenOrderDetailView() {
   }
 
   return (
-    <ProcurementShell eyebrow={`Open PO${order.revision_no ? ` · amendment ${order.revision_no}` : ""}`} title={`${order.open_po_no} · ${order.supplier_name}`}
+    <ProcurementShell eyebrow={`Open PO${order.revision_no > 1 ? ` · amendment ${order.revision_no - 1}` : ""}`} title={`${order.open_po_no} · ${order.supplier_name}`}
       description="The agreement with the vendor. Dated POs called off from it show below with what each has received."
       actions={<>
         {mayBook ? <button type="button" className={primaryButton} onClick={() => setDeliveryOpen(true)} data-testid="open-po-schedule"><CalendarPlus className="h-4 w-4" aria-hidden="true" />Schedule delivery</button> : null}
@@ -267,7 +267,7 @@ function Timeline({ events }: { events: OpenOrderEvent[] }) {
           <li key={event.id} className="flex gap-3 rounded-lg border border-border bg-[hsl(var(--surface-2))] px-3 py-2.5">
             <Clock3 className="mt-0.5 h-4 w-4 shrink-0 text-signal-cyan-ink" aria-hidden="true" />
             <div className="min-w-0 text-[13px]">
-              <p className="font-semibold text-foreground">{event.label}{event.revision_no ? <span className="font-normal text-muted-foreground"> · amendment {event.revision_no}</span> : null}</p>
+              <p className="font-semibold text-foreground">{event.label}{event.revision_no > 1 ? <span className="font-normal text-muted-foreground"> · amendment {event.revision_no - 1}</span> : null}</p>
               <p className="text-[12.5px] text-muted-foreground">{event.actor_name || personName(event.actor)} · {istDateTime(event.at)}</p>
               {event.reason_label || event.reason_code ? <p className="mt-0.5 break-words text-[12.5px]">Why: {event.reason_label || event.reason_code}{event.reason_note ? ` — ${event.reason_note}` : ""}</p> : null}
               {changes.length ? <ul className="mt-1 space-y-0.5 text-[12.5px] tabular-nums text-foreground/90">{changes.slice(0, 12).map((change, index) => <li key={index} className="break-words">{change}</li>)}</ul> : null}
@@ -368,13 +368,13 @@ function AmendSheet({ order, open, onOpenChange, onDone }: { order: OpenOrderDet
     if (!reason.validate()) return
     try {
       const saved = await mutation.mutateAsync({ kind: "amend", id: order.id, body: { expected_version: order.version, reason_code: reason.value.code, ...(reason.value.note.trim() ? { reason_note: reason.value.note.trim() } : {}), ...body } })
-      onDone({ tone: "success", text: `${saved.open_po_no} amended (amendment ${saved.revision_no}).${rateChanged ? " Only dated POs made from now on use the new rate; open dated POs keep theirs unless revised." : ""}` })
+      onDone({ tone: "success", text: `${saved.open_po_no} amended (amendment ${saved.revision_no - 1}).${rateChanged ? " Only dated POs made from now on use the new rate; open dated POs keep theirs unless revised." : ""}` })
       onOpenChange(false)
     } catch (failure) { setError(apiErrorText(failure)) }
   }
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} wide title="Amend the open PO" eyebrow={`${order.open_po_no} · amendment ${order.revision_no + 1}`}
+    <Sheet open={open} onOpenChange={onOpenChange} wide title="Amend the open PO" eyebrow={`${order.open_po_no} · amendment ${order.revision_no}`}
       description="Change a rate, a quantity, the total, the valid-till date or the terms. Every amendment keeps its reason and a version; a new rate counts only for dated POs made after it."
       footer={<div className="flex flex-wrap items-center justify-between gap-2"><p className="text-[12.5px] text-muted-foreground">{changed ? "Changes ready" : "Nothing changed yet"}</p><div className="flex gap-2"><button type="button" className={secondaryButton} onClick={() => onOpenChange(false)}>Cancel</button><button type="button" className={primaryButton} disabled={!changed || mutation.isPending} onClick={save}>{mutation.isPending ? "Saving…" : "Save amendment"}</button></div></div>}>
       <div className="space-y-4">

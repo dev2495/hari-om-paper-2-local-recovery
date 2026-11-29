@@ -130,7 +130,7 @@ function OpenOrdersRegister() {
             ))}
           </ul>
           <div className="erp-panel hidden overflow-hidden rounded-xl sm:block">
-            <div className="overflow-x-auto">
+            <div className="relative overflow-x-auto">
               <table className="w-full min-w-[1040px] text-left text-[13px]">
                 <caption className="sr-only">Open POs: one row per open PO</caption>
                 <thead className="border-b border-border bg-muted text-[11.5px] uppercase tracking-[0.05em] text-muted-foreground">
@@ -143,7 +143,7 @@ function OpenOrdersRegister() {
                 <tbody>
                   {table.rows.map((row) => (
                     <tr key={row.id} className="border-b border-border align-top hover:bg-muted/50" data-testid="open-po-row">
-                      <td className="px-3 py-2.5"><Link href={`/purchase/open-orders/${row.id}`} className="whitespace-nowrap font-bold text-signal-teal-ink underline-offset-2 hover:underline">{row.open_po_no}</Link>{row.revision_no > 0 ? <p className="text-[12px] text-muted-foreground">Amendment {row.revision_no}</p> : null}</td>
+                      <td className="px-3 py-2.5"><Link href={`/purchase/open-orders/${row.id}`} className="whitespace-nowrap font-bold text-signal-teal-ink underline-offset-2 hover:underline">{row.open_po_no}</Link>{row.revision_no > 1 ? <p className="text-[12px] text-muted-foreground">Amendment {row.revision_no - 1}</p> : null}</td>
                       <td className="whitespace-nowrap px-3 py-2.5">{longDate(row.po_date)}</td>
                       <td className="min-w-[160px] px-3 py-2.5 font-semibold text-foreground">{row.supplier_name}{row.contact_person ? <p className="text-[12px] font-normal text-muted-foreground">{row.contact_person}</p> : null}</td>
                       <td className="max-w-[200px] px-3 py-2.5"><div className="flex flex-wrap gap-1">{row.grades.slice(0, 6).map((grade) => <span key={grade} className="rounded-md border border-border bg-[hsl(var(--surface-2))] px-1.5 text-[11.5px] font-semibold">{grade}</span>)}{row.grades.length > 6 ? <span className="text-[12px] text-muted-foreground">+{row.grades.length - 6}</span> : null}</div></td>
