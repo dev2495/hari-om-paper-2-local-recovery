@@ -390,7 +390,7 @@ function BillIn({ gate, onNotice }: { gate: Gate; onNotice: (n: { tone: "ok" | "
           </>
         )}
       </div>
-      <div><Label hint="optional">Vehicle no.</Label><input className={cn(input, "uppercase")} value={vehicle} onChange={(event) => setVehicle(event.target.value.toUpperCase())} placeholder="GJ 01 AB 1234" data-testid="gate-bill-vehicle" /></div>
+      <div><Label hint="optional" htmlFor="gate-bill-vehicle">Vehicle no.</Label><input id="gate-bill-vehicle" className={cn(input, "uppercase")} value={vehicle} onChange={(event) => setVehicle(event.target.value.toUpperCase())} placeholder="GJ 01 AB 1234" autoComplete="off" data-testid="gate-bill-vehicle" /></div>
       {touched && problems.length ? <p role="alert" className="rounded-xl border border-signal-rose-line bg-signal-rose-soft px-3.5 py-2.5 text-[13.5px] text-signal-rose-ink">{problems.join(" ")}</p> : null}
       <button className={bigPrimary} disabled={save.isPending} data-testid="gate-bill-save" onClick={() => { setTouched(true); if (!problems.length) save.mutate() }}>
         <PackageCheck className="h-5 w-5" />{save.isPending ? "Saving…" : category ? `Save · send to ${isMaterial ? "Stores" : "Accounts"}` : "Save"}
@@ -439,7 +439,7 @@ function GoodsOut({ gate, onNotice }: { gate: Gate; onNotice: (n: { tone: "ok" |
       </div>
       <PhotoPages title="Tally bill" files={tally} onChange={setTally} required testId="gate-out-tally-photo" />
       <PhotoPages title="Our challan" files={challan} onChange={setChallan} required testId="gate-out-challan-photo" />
-      <div><Label hint="required">Vehicle no.</Label><input className={cn(input, "uppercase")} value={vehicle} onChange={(event) => setVehicle(event.target.value.toUpperCase())} placeholder="GJ 01 AB 1234" autoCapitalize="characters" data-testid="gate-out-vehicle" />
+      <div><Label hint="required" htmlFor="gate-out-vehicle">Vehicle no.</Label><input id="gate-out-vehicle" className={cn(input, "uppercase")} value={vehicle} onChange={(event) => setVehicle(event.target.value.toUpperCase())} placeholder="GJ 01 AB 1234" autoCapitalize="characters" autoComplete="off" data-testid="gate-out-vehicle" />
         {/* Transport (R3): the vehicle's open trip, or an amber note when none matches. Never holds the truck. */}
         <TripMatch vehicleNo={vehicle} className="mt-2" /></div>
       {touched && problems.length ? <p role="alert" className="rounded-xl border border-signal-rose-line bg-signal-rose-soft px-3.5 py-2.5 text-[13.5px] text-signal-rose-ink">{problems.join(" ")}</p> : null}

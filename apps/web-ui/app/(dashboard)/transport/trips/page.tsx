@@ -11,6 +11,7 @@ import { Suspense, useEffect, useMemo, useState } from "react"
 
 import { DataTable, type TableColumn } from "@/components/transport/data-table"
 import { NewTripSheet, OpenTripCard, TripDrawer } from "@/components/transport/trip-parts"
+import { ExpensesToAddPanel, GateSightingsPanel, UnlinkedChallansPanel } from "@/components/transport/unlinked-challans"
 import { CountTile, FlagChips, ModeChip, Notice, TripStatusChip, apiError, inputClass, primaryButton, secondaryButton, useTransportAccess } from "@/components/transport/transport-ui"
 import { PageHeader } from "@/components/workspace/page-header"
 import { EmptyQueryState, ErrorState, LoadingState } from "@/components/workspace/query-state"
@@ -71,17 +72,17 @@ function TripsDesk() {
   const canClose = access.can("trips") && !access.allPlants
 
   const columns: Array<TableColumn<Trip>> = [
-    { key: "no", label: "Trip", value: (row) => row.trip_no, render: (row) => <span className="font-semibold text-foreground">{row.trip_no}</span> },
-    { key: "date", label: "Date", value: (row) => row.trip_date, render: (row) => day(row.trip_date) },
+    { key: "no", label: "Trip", value: (row) => row.trip_no, render: (row) => <span className="whitespace-nowrap font-semibold text-foreground">{row.trip_no}</span> },
+    { key: "date", label: "Date", value: (row) => row.trip_date, render: (row) => <span className="whitespace-nowrap">{day(row.trip_date)}</span> },
     { key: "vehicle", label: "Vehicle", value: (row) => row.vehicle_no || "", render: (row) => <span className="whitespace-nowrap font-medium">{row.vehicle_no || "—"}</span> },
-    { key: "who", label: "Driver / transporter", value: (row) => (row.mode === "TRANSPORTER" ? row.transporter_name : row.driver_name) || "", render: (row) => (row.mode === "TRANSPORTER" ? row.transporter_name : row.driver_name) || "—" },
+    { key: "who", label: "Driver / Transporter", value: (row) => (row.mode === "TRANSPORTER" ? row.transporter_name : row.driver_name) || "", render: (row) => (row.mode === "TRANSPORTER" ? row.transporter_name : row.driver_name) || "—" },
     { key: "mode", label: "Mode", value: (row) => MODE_LABEL[row.mode], render: (row) => <span className="inline-flex flex-col items-start gap-1"><ModeChip mode={row.mode} />{row.purpose !== "DELIVERY" ? <span className="text-[12px] text-muted-foreground">{PURPOSE_LABEL[row.purpose]}</span> : null}</span> },
     { key: "customers", label: "Customers", value: (row) => row.challans.map((c) => c.customer_name).join(", "), render: (row) => row.challans.length ? <span>{row.challans.map((c) => c.customer_name || c.dispatch_ref).join(", ")}<span className="block text-[12px] text-muted-foreground">{row.challans.length} challan{row.challans.length === 1 ? "" : "s"}</span></span> : <span className="text-muted-foreground">No challan</span> },
     { key: "kg", label: "Kg", align: "right", value: (row) => row.total_kg, render: (row) => kg(row.total_kg) },
-    { key: "km", label: "Km", align: "right", value: (row) => row.actual_km, render: (row) => <span>{km(row.actual_km)}{row.route_km != null ? <span className="block text-[12px] text-muted-foreground">route {km(row.route_km)}</span> : null}</span> },
-    { key: "cost", label: "Cost", align: "right", value: (row) => row.cost?.running ?? (row.mode === "TRANSPORTER" ? row.freight_amount : null), render: (row) => money(row.cost?.running) },
-    { key: "perkg", label: "₹/kg", align: "right", value: (row) => row.cost?.per_kg_running, render: (row) => perKg(row.cost?.per_kg_running) },
-    { key: "flags", label: "Flags", value: (row) => [row.status === "VOID" ? "Void" : "", ...row.flags].join(" "), render: (row) => <span className="inline-flex flex-wrap gap-1">{row.status !== "CLOSED" ? <TripStatusChip status={row.status} /> : null}<FlagChips flags={row.flags} /></span> },
+    { key: "km", label: "Km", align: "right", value: (row) => row.actual_km, render: (row) => <span className="whitespace-nowrap">{km(row.actual_km)}{row.route_km != null ? <span className="block text-[12px] text-muted-foreground">route {km(row.route_km)}</span> : null}</span> },
+    { key: "cost", label: "Cost", align: "right", value: (row) => row.cost?.running ?? (row.mode === "TRANSPORTER" ? row.freight_amount : null), render: (row) => <span className="whitespace-nowrap">{money(row.cost?.running)}</span> },
+    { key: "perkg", label: "₹/kg", align: "right", value: (row) => row.cost?.per_kg_running, render: (row) => <span className="whitespace-nowrap">{perKg(row.cost?.per_kg_running)}</span> },
+    { key: "flags", label: "Flags", className: "min-w-[96px] max-w-[150px]", value: (row) => [row.status === "VOID" ? "Void" : "", ...row.flags].join(" "), render: (row) => <span className="inline-flex flex-wrap gap-1">{row.status !== "CLOSED" ? <TripStatusChip status={row.status} /> : null}<FlagChips flags={row.flags} /></span> },
   ]
   const live = doneItems.filter((row) => row.status === "CLOSED")
   const totals = {
@@ -97,7 +98,7 @@ function TripsDesk() {
 
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4" role="group" aria-label="Trip counts">
         <CountTile title="Open" value={openAll.data ? count(openAll.data.total) : "…"} note="vehicles out" active={status === "OPEN" && !quick} onClick={() => { setStatus("OPEN"); setQuick("") }} testId="trips-count-open" />
-        <CountTile title="Awaiting km" value={awaiting.data ? count(awaiting.data.total) : "…"} note="back, closing km to type" active={quick === "awaiting"} onClick={() => { setStatus("OPEN"); setQuick(quick === "awaiting" ? "" : "awaiting") }} testId="trips-count-awaiting" />
+        <CountTile title="Awaiting km" value={awaiting.data ? count(awaiting.data.total) : "…"} note="company trips with no closing km yet" active={quick === "awaiting"} onClick={() => { setStatus("OPEN"); setQuick(quick === "awaiting" ? "" : "awaiting") }} testId="trips-count-awaiting" />
         <CountTile title="Over 24 h" value={openAll.data ? count(over24) : "…"} note="open more than a day" alert active={quick === "over24"} onClick={() => { setStatus("OPEN"); setQuick(quick === "over24" ? "" : "over24") }} testId="trips-count-over24" />
         <CountTile title="Closed this month" value={closedMonth.data ? count(closedMonth.data.total) : "…"} note={`from 1 ${day(monthStart(month)).split(" ").slice(1).join(" ")}`} active={status === "CLOSED" && from === monthStart(month)} onClick={() => { setStatus("CLOSED"); setQuick(""); setFrom(monthStart(month)); setTo("") }} testId="trips-count-closed" />
       </div>
@@ -147,6 +148,10 @@ function TripsDesk() {
         </p>
       </div>
 
+      <UnlinkedChallansPanel canLink={canClose} />
+      <GateSightingsPanel />
+      <ExpensesToAddPanel canEdit={canClose} onOpen={setTrip} />
+
       {closedNotice ? (
         <Notice tone="ok" onClose={() => setClosedNotice(null)} testId="trip-closed">
           <span className="font-semibold">{closedNotice.trip_no} closed</span> · {closedNotice.vehicle_no} · {km(closedNotice.actual_km)}{closedNotice.cost ? ` · ${money(closedNotice.cost.running)} · ${perKg(closedNotice.cost.per_kg_running)}` : ""}.{" "}
@@ -167,7 +172,7 @@ function TripsDesk() {
             <section className="space-y-2" aria-label="Closed trips">
               {status === "ALL" ? <h2 className="text-[14px] font-semibold">Closed and void ({doneItems.length})</h2> : null}
               <DataTable rows={doneItems} columns={columns} rowKey={(row) => row.id} onRowClick={(row) => setTrip(row.id)} rowLabel={(row) => `Open trip ${row.trip_no}`}
-                totals={totals} testId="closed-trips" caption="Closed trips"
+                totals={totals} testId="closed-trips" caption="Closed trips" dense
                 cardTitle={(row) => <span className="flex items-center justify-between gap-2"><span>{row.trip_no} · {row.vehicle_no}</span><span className="text-[13px] tabular-nums">{money(row.cost?.running)}</span></span>} />
             </section>
           ) : null}

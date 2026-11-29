@@ -177,7 +177,8 @@ function ReportView({ report, onBack }: { report: ReportDef; onBack: () => void 
       {query.isLoading ? <LoadingState label="Working out the report…" /> : query.isError ? <ErrorState title="This report did not load" message={apiError(query.error)} onRetry={() => query.refetch()} /> : !rows.length ? (
         <EmptyQueryState title="Nothing in this period" message="Closed trips, fuel and maintenance of the period make this report. Change the dates or the vehicle." />
       ) : (
-        <DataTable rows={rows} columns={columns} rowKey={(row) => JSON.stringify([report.columns[0].value(row), report.columns[1]?.value(row), row.id, row.month, row.date])} totals={totals} testId="report-table" caption={report.title} />
+        <DataTable rows={rows} columns={columns} totals={totals} testId="report-table" caption={report.title} dense={columns.length > 9}
+          rowKey={(row) => JSON.stringify([report.columns[0].value(row), report.columns[1]?.value(row), row.id, row.month, row.date, row.serial_no, row.fitted_on, row.trip_no, row.driver_id])} />
       )}
     </div>
   )

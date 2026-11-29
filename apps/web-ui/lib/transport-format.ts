@@ -18,6 +18,7 @@ export const MODE_LABEL: Record<TransportMode, string> = {
 export const PURPOSE_LABEL: Record<TripPurpose, string> = { DELIVERY: "Delivery", PICKUP: "Pickup", RETURN: "Return", SERVICE: "Service", OTHER: "Other" }
 export const FLAG_LABEL: Record<TripFlag, string> = {
   PREVIOUS_DAY_OPEN: "Joined after its day", KM_OVER_ROUTE: "Km over route", AWAITING_KM_24H: "No km for 24 h", OPENING_GAP: "Km gap before",
+  EXPENSES_PENDING: "Expenses to add",
 }
 export const DOC_LABEL: Record<DocType, string> = { INSURANCE: "Insurance", PUC: "PUC", FITNESS: "Fitness", PERMIT: "Permit", ROAD_TAX: "Road tax", RC: "RC" }
 export const DOC_TYPES: DocType[] = ["INSURANCE", "PUC", "FITNESS", "PERMIT", "ROAD_TAX", "RC"]
@@ -203,12 +204,17 @@ export function docState(validTill: string | null | undefined, today = todayIst(
   return { tone: "emerald", text: `Valid till ${day(validTill)}`, days }
 }
 
-/** "GJ-15AV-7527" from "gj15av7527" / "GJ 15 AV 7527" (the server stores the same shape). */
+/**
+ * "GJ-15AV-7527" from "gj15av7527" / "GJ 15 AV 7527", exactly as the server stores it (production-service
+ * normalise_vehicle_no): district 2 digits, number 4 digits ("gj5ab42" → "GJ-05AB-0042"). Anything else (a forklift
+ * code, a BH number) stays in capitals with single dashes.
+ */
 export function normaliseVehicleNo(raw: string): string {
-  const compact = String(raw || "").toUpperCase().replace(/[^A-Z0-9]/g, "")
+  const text = String(raw || "").toUpperCase().trim()
+  const compact = text.replace(/[^A-Z0-9]/g, "")
   const match = /^([A-Z]{2})(\d{1,2})([A-Z]{0,3})(\d{1,4})$/.exec(compact)
-  if (!match) return String(raw || "").toUpperCase().trim().replace(/\s+/g, " ")
-  return `${match[1]}-${match[2]}${match[3]}-${match[4]}`
+  if (!match) return text.replace(/[^A-Z0-9]+/g, "-").replace(/^-+|-+$/g, "")
+  return `${match[1]}-${match[2].padStart(2, "0")}${match[3]}-${match[4].padStart(4, "0")}`
 }
 export const vehicleKey = (raw: string | null | undefined) => String(raw || "").toUpperCase().replace(/[^A-Z0-9]/g, "")
 

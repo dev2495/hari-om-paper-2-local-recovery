@@ -37,7 +37,10 @@ function axleRows(positions: string[]): { rows: Row[]; spare: string[] } {
   return { rows, spare }
 }
 
-function TyreCell({ code, slot }: { code: string; slot?: TyreSlot }) {
+const daysText = (days: number | null | undefined) => (days == null ? "" : `${days.toLocaleString("en-IN")} day${days === 1 ? "" : "s"} fitted`)
+
+/** A forklift has no trips, so its tyres are judged by days fitted (and the meter reading typed at fills and services). */
+function TyreCell({ code, slot, byDays }: { code: string; slot?: TyreSlot; byDays?: boolean }) {
   const fitted = Boolean(slot?.serial_no)
   return (
     <div className={cn("w-[7.25rem] min-w-0 rounded-lg border p-2 text-[12px] sm:w-[8.5rem]", fitted ? "border-border bg-card" : "border-dashed border-border bg-muted/40")} data-testid={`tyre-${code}`}>
@@ -47,7 +50,12 @@ function TyreCell({ code, slot }: { code: string; slot?: TyreSlot }) {
           <p className="mt-0.5 truncate font-mono text-[13px] font-semibold text-foreground" title={slot!.serial_no || ""}>{slot!.serial_no}</p>
           <p className="truncate text-muted-foreground">{slot!.make || "Make not given"}</p>
           <p className="text-muted-foreground">Fitted {slot!.fitted_on ? day(slot!.fitted_on) : "—"}</p>
-          <p className="font-semibold tabular-nums text-foreground">{km(slot!.km_run, "0 km")} run</p>
+          {byDays ? (
+            <>
+              <p className="font-semibold tabular-nums text-foreground">{daysText(slot!.days_fitted) || "—"}</p>
+              {slot!.km_run ? <p className="tabular-nums text-muted-foreground">{km(slot!.km_run)} on the meter</p> : null}
+            </>
+          ) : <p className="font-semibold tabular-nums text-foreground">{km(slot!.km_run, "0 km")} run</p>}
         </>
       ) : <p className="mt-1 text-muted-foreground">No tyre recorded</p>}
     </div>
@@ -56,6 +64,7 @@ function TyreCell({ code, slot }: { code: string; slot?: TyreSlot }) {
 
 export function TyreRegisterView({ vehicleId, positions, register, canEdit }: { vehicleId: string; positions: string[]; register?: TyreRegister; canEdit: boolean }) {
   const byPosition = new Map((register?.positions || []).map((slot) => [slot.position, slot]))
+  const byDays = register?.trip_capable === false
   const all = Array.from(new Set([...positions, ...(register?.positions || []).map((slot) => slot.position)]))
   const { rows, spare } = axleRows(all)
   const battery = register?.battery
@@ -73,9 +82,9 @@ export function TyreRegisterView({ vehicleId, positions, register, canEdit }: { 
               <div className="space-y-6">
                 {rows.map((row) => (
                   <div key={row.key} className="flex items-center justify-between gap-6">
-                    <div className="flex gap-1.5">{row.left.map((code) => <TyreCell key={code} code={code} slot={byPosition.get(code)} />)}</div>
-                    {row.centre.length ? <div className="flex gap-1.5">{row.centre.map((code) => <TyreCell key={code} code={code} slot={byPosition.get(code)} />)}</div> : <span className="h-px w-6 bg-border" aria-hidden="true" />}
-                    <div className="flex gap-1.5">{row.right.map((code) => <TyreCell key={code} code={code} slot={byPosition.get(code)} />)}</div>
+                    <div className="flex gap-1.5">{row.left.map((code) => <TyreCell key={code} code={code} slot={byPosition.get(code)} byDays={byDays} />)}</div>
+                    {row.centre.length ? <div className="flex gap-1.5">{row.centre.map((code) => <TyreCell key={code} code={code} slot={byPosition.get(code)} byDays={byDays} />)}</div> : <span className="h-px w-6 bg-border" aria-hidden="true" />}
+                    <div className="flex gap-1.5">{row.right.map((code) => <TyreCell key={code} code={code} slot={byPosition.get(code)} byDays={byDays} />)}</div>
                   </div>
                 ))}
               </div>
@@ -83,7 +92,7 @@ export function TyreRegisterView({ vehicleId, positions, register, canEdit }: { 
             </div>
           </figure></div>
           <div className="flex flex-wrap gap-2 lg:flex-col">
-            {spare.map((code) => <TyreCell key={code} code={code} slot={byPosition.get(code)} />)}
+            {spare.map((code) => <TyreCell key={code} code={code} slot={byPosition.get(code)} byDays={byDays} />)}
             <div className="w-[8.5rem] rounded-lg border border-border bg-card p-2 text-[12px]" data-testid="battery">
               <p className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-[.04em] text-muted-foreground"><BatteryFull className="h-3 w-3" aria-hidden="true" />Battery</p>
               {battery?.serial_no ? (
@@ -102,10 +111,10 @@ export function TyreRegisterView({ vehicleId, positions, register, canEdit }: { 
           <summary className="flex min-h-11 cursor-pointer items-center px-3 text-[13px] font-semibold">Tyre history ({register.history.length})</summary>
           <div className="overflow-x-auto border-t border-border">
             <table className="w-full text-[12.5px]">
-              <thead className="bg-[hsl(var(--surface-2))] text-left text-[11px] uppercase tracking-[.04em] text-muted-foreground"><tr><th className="px-3 py-1.5">Position</th><th className="px-3 py-1.5">Serial no.</th><th className="px-3 py-1.5">Fitted</th><th className="px-3 py-1.5">Removed</th><th className="px-3 py-1.5 text-right">Km run</th></tr></thead>
+              <thead className="bg-[hsl(var(--surface-2))] text-left text-[11px] uppercase tracking-[.04em] text-muted-foreground"><tr><th className="px-3 py-1.5">Position</th><th className="px-3 py-1.5">Serial no.</th><th className="px-3 py-1.5">Fitted</th><th className="px-3 py-1.5">Removed</th><th className="px-3 py-1.5 text-right">{byDays ? "Days fitted" : "Km run"}</th></tr></thead>
               <tbody className="divide-y divide-border">
                 {register.history.map((row, index) => (
-                  <tr key={`${row.position}-${row.serial_no}-${index}`}><td className="px-3 py-1.5">{positionLabel(row.position)}</td><td className="px-3 py-1.5 font-mono">{row.serial_no || "—"}</td><td className="px-3 py-1.5">{day(row.fitted_on)}</td><td className="px-3 py-1.5">{row.removed_on ? day(row.removed_on) : "Fitted now"}</td><td className="px-3 py-1.5 text-right tabular-nums">{km(row.km_run)}</td></tr>
+                  <tr key={`${row.position}-${row.serial_no}-${index}`}><td className="px-3 py-1.5">{positionLabel(row.position)}</td><td className="px-3 py-1.5 font-mono">{row.serial_no || "—"}</td><td className="px-3 py-1.5">{day(row.fitted_on)}</td><td className="px-3 py-1.5">{row.removed_on ? day(row.removed_on) : "Fitted now"}</td><td className="px-3 py-1.5 text-right tabular-nums">{byDays ? daysText(row.days_fitted) || "—" : km(row.km_run)}</td></tr>
                 ))}
               </tbody>
             </table>

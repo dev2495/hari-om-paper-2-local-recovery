@@ -14,7 +14,7 @@ export type DocType = "INSURANCE" | "PUC" | "FITNESS" | "PERMIT" | "ROAD_TAX" | 
 export type TransportMode = "COMPANY" | "TRANSPORTER" | "TWO_FOUR_WHEELER" | "CUSTOMER_PICKUP"
 export type TripPurpose = "DELIVERY" | "PICKUP" | "RETURN" | "SERVICE" | "OTHER"
 export type TripStatus = "OPEN" | "CLOSED" | "VOID"
-export type TripFlag = "PREVIOUS_DAY_OPEN" | "KM_OVER_ROUTE" | "AWAITING_KM_24H" | "OPENING_GAP"
+export type TripFlag = "PREVIOUS_DAY_OPEN" | "KM_OVER_ROUTE" | "AWAITING_KM_24H" | "OPENING_GAP" | "EXPENSES_PENDING"
 export type PaidBy = "CASH" | "ACCOUNT" | "OTHER"
 export type MaintenanceType = "REGULAR_SERVICE" | "SPARE_CHANGE" | "BREAKDOWN" | "OTHER" | "EXPENSE"
 export type ExpenseCategory = "FASTAG" | "INSURANCE" | "ROAD_TAX" | "PERMIT" | "PUC" | "FINE" | "WASHING" | "OTHER"
@@ -98,14 +98,32 @@ export type ChallanTransport = {
   transporter_phone?: string | null
   lr_no?: string | null
   freight_amount?: number | null
-  /** Default JOIN the vehicle's open trip. */
+  /** Default JOIN the vehicle's open trip. NEW closes the open trip with previous_closing_km first. */
   trip_action?: "JOIN" | "NEW"
+  /** "Start a new trip": the closing km of the vehicle's open trip, typed on the challan. */
+  previous_closing_km?: number | null
+  previous_confirm_long?: boolean | null
 }
-/** Written by the server at seal when attaching the challan to a trip fails (the seal itself never fails). */
-export type TransportLink = { status: "FAILED" | "OK" | string; error?: string | null; trip_id?: string | null; trip_no?: string | null }
+/**
+ * Written by the server at seal (the seal itself never fails): LINKED with its trip, FAILED with the reason, or
+ * PENDING_VEHICLE when a company vehicle typed by number is not in the vehicle master yet.
+ */
+export type TransportLink = {
+  status: "LINKED" | "FAILED" | "PENDING_VEHICLE" | string
+  error?: string | null; trip_id?: string | null; trip_no?: string | null; vehicle_no?: string | null; closed_trip_no?: string | null
+}
+/** GET /trips/unlinked: a sealed challan whose trip link failed or waits for a vehicle. */
+export type UnlinkedChallan = {
+  dispatch_id: string; dispatch_ref: string | null; job_card_no: string | null; date: string | null; sealed_at: string | null
+  customer_name: string | null; net_kg: number | null; mode: TransportMode | null; vehicle_id: string | null; vehicle_no: string | null
+  driver_name: string | null; driver_phone: string | null; transporter_name: string | null; status: "FAILED" | "PENDING_VEHICLE"; error: string | null
+}
+export type LinkChallanInput = { vehicle_id?: string; trip_action?: "JOIN" | "NEW"; previous_closing_km?: number; previous_confirm_long?: boolean }
+/** GET /gate-sightings: the gate saw this vehicle go out with no open trip. */
+export type GateSighting = { id: string; vehicle_no: string; day: string; seen_at: string; seen_by: string | null; gate_entry_id: string | null }
 
 // ── Trips ──────────────────────────────────────────────────────────────────────────────────────
-export type TripChallan = { dispatch_id: string; dispatch_ref: string | null; customer_id: string | null; customer_name: string | null; net_kg: number }
+export type TripChallan = { dispatch_id: string; dispatch_ref: string | null; customer_id: string | null; customer_name: string | null; net_kg: number; lr_no?: string | null; freight_amount?: number | null }
 export type TripCost = { running: number; full: number; per_kg_running: number | null; per_kg_full: number | null }
 export type TripHistory = { at: string; by: string; by_name?: string | null; action: string; note: string | null }
 
@@ -152,6 +170,8 @@ export type Trip = {
   /** toll + road_tax + unloading + food + misc + incentive + helper_pay */
   expenses_total: number | null
   challans: TripChallan[]
+  /** Every LR on a hired truck (one per challan). */
+  lr_nos?: string[]
   total_kg: number
   flags: TripFlag[]
   cost: TripCost | null
@@ -170,6 +190,7 @@ export type TripFilters = {
   to?: string
   q?: string
   awaiting_km?: boolean
+  expenses_pending?: boolean
 }
 export type ManualTripInput = {
   purpose: TripPurpose
@@ -199,6 +220,8 @@ export type TripCloseInput = {
   notes?: string
   /** Needed when actual km is over 1,500. */
   confirm_long?: boolean
+  /** Hired truck: each challan's LR no. and freight; the trip freight is their sum. */
+  challans?: Array<{ dispatch_id: string; lr_no?: string | null; freight_amount?: number | null }>
 }
 export type TripPatchInput = Partial<TripCloseInput & Pick<ManualTripInput, "driver_id" | "driver_name" | "purpose" | "trip_date">> & {
   driver_phone?: string
@@ -236,11 +259,14 @@ export type MaintenanceEvent = {
 export type MaintenanceInput = Omit<MaintenanceEvent, "id" | "vehicle_no" | "driver_name" | "status" | "document_ids"> & { document_ids?: string[] }
 export type MaintenanceFilters = { vehicle_id?: string; type?: MaintenanceType; from?: string; to?: string }
 
-export type TyreSlot = { position: string; serial_no: string | null; make: string | null; fitted_on: string | null; fitted_km: number | null; km_run: number | null; rate: number | null }
+export type TyreSlot = { position: string; serial_no: string | null; make: string | null; fitted_on: string | null; fitted_km: number | null; km_run: number | null; days_fitted?: number | null; rate: number | null }
 export type TyreRegister = {
+  /** false for a forklift: tyres are shown by days fitted. */
+  trip_capable?: boolean
+  last_odometer_km?: number | null
   positions: TyreSlot[]
   battery: ({ serial_no: string | null; fitted_on: string | null; make?: string | null; fitted_km?: number | null; km_run?: number | null; rate?: number | null }) | null
-  history: Array<{ position: string; serial_no: string | null; fitted_on: string | null; removed_on: string | null; km_run: number | null }>
+  history: Array<{ id?: string; position: string; serial_no: string | null; fitted_on: string | null; removed_on: string | null; km_run: number | null; days_fitted?: number | null }>
 }
 export type TyreOpeningRow = { position: string; serial_no: string; make?: string; fitted_on?: string; rate?: number }
 
@@ -273,7 +299,7 @@ export type MileageRow = { vehicle_id?: string; vehicle_no: string; month: strin
 export type KmRow = { vehicle_id?: string; vehicle_no?: string; vehicle?: string; trips: number; trip_km: number; unlogged_km: number; route_km_total: number | null; over_route_trips: number }
 export type DriverBenefitRow = { vehicle_no?: string; vehicle?: string; driver_name?: string; driver?: string; trips: number; incentive: number; helper_pay: number; food: number; total: number }
 export type MaintenanceHistoryRow = MaintenanceEvent
-export type TyreLifeRow = { vehicle_no?: string; vehicle?: string; position: string; serial?: string; serial_no?: string; fitted_on: string | null; removed_on: string | null; km_run: number | null; rate: number | null; cost_per_1000km: number | null }
+export type TyreLifeRow = { id?: string; days_fitted?: number | null; vehicle_no?: string; vehicle?: string; position: string; serial?: string; serial_no?: string; fitted_on: string | null; removed_on: string | null; km_run: number | null; rate: number | null; cost_per_1000km: number | null }
 export type TransporterPayableRow = { transporter_id?: string; transporter_name?: string; transporter?: string; trips: number; kg: number; freight: number; bills: Array<{ trip_no: string; lr_no: string | null; bill_no: string | null }> }
 
 export type ReportKey = "customer-cost" | "vehicle-monthly" | "mileage" | "km" | "driver-benefit" | "maintenance-history" | "tyre-life" | "transporter-payable"
@@ -324,7 +350,9 @@ export const transportApi = {
     api.get<ListResponse<Trip> | Trip[] | Trip | null>(`${BASE}/trips/match`, { params: { vehicle_no: vehicleNo } })
       .then(({ data: body }) => (Array.isArray(body) ? body : body && "items" in body ? body.items || [] : body ? [body as Trip] : [])),
   /** Retry the transport link of a sealed challan whose attach failed at seal. */
-  attachDispatch: (dispatchId: string) => data<unknown>(api.post(`${BASE}/trips/attach-dispatch/${encodeURIComponent(dispatchId)}`, {})),
+  attachDispatch: (dispatchId: string, body: LinkChallanInput = {}) => data<unknown>(api.post(`${BASE}/trips/attach-dispatch/${encodeURIComponent(dispatchId)}`, body)),
+  unlinked: () => list<UnlinkedChallan>(api.get(`${BASE}/trips/unlinked`)),
+  gateSightings: () => list<GateSighting>(api.get(`${BASE}/gate-sightings`)),
 
   // Fuel
   fuel: (filters: FuelFilters = {}) => list<FuelEntry>(api.get(`${BASE}/fuel`, { params: clean(filters) })),
@@ -360,7 +388,7 @@ export const TRANSPORT_ENDPOINTS = [
   "GET /transporters", "POST /transporters", "PATCH /transporters/{id}",
   "GET /fuel-stations", "POST /fuel-stations", "PATCH /fuel-stations/{id}", "GET /fuel-stations/{id}/ledger", "POST /fuel-stations/{id}/payments",
   "GET /trips", "POST /trips", "GET /trips/{id}", "PATCH /trips/{id}", "POST /trips/{id}/close", "POST /trips/{id}/void",
-  "GET /trips/match", "POST /trips/attach-dispatch/{dispatch_id}",
+  "GET /trips/match", "POST /trips/attach-dispatch/{dispatch_id}", "GET /trips/unlinked", "GET /gate-sightings",
   "GET /fuel", "POST /fuel", "PATCH /fuel/{id}", "POST /fuel/{id}/void",
   "GET /maintenance", "POST /maintenance", "PATCH /maintenance/{id}", "POST /maintenance/{id}/void",
   "GET /driver-pay", "GET /driver-payments", "POST /driver-payments", "POST /driver-payments/{id}/void",

@@ -58,15 +58,17 @@ function vehicleState(vehicle?: Vehicle | null): VehicleFormState {
   }
 }
 
-export function VehicleFormSheet({ open, onOpenChange, vehicle, existing, onSaved }: {
+export function VehicleFormSheet({ open, onOpenChange, vehicle, existing, onSaved, initialNumber }: {
   open: boolean; onOpenChange: (open: boolean) => void; vehicle?: Vehicle | null; existing: Vehicle[]; onSaved?: (vehicle: Vehicle) => void
+  /** A new vehicle with this number filled in (Trips › Unlinked challans: the number typed on the challan). */
+  initialNumber?: string
 }) {
-  const [form, setForm] = useState<VehicleFormState>(() => vehicleState(vehicle))
+  const [form, setForm] = useState<VehicleFormState>(() => ({ ...vehicleState(vehicle), ...(!vehicle && initialNumber ? { vehicle_no: initialNumber } : {}) }))
   const [touched, setTouched] = useState(false)
   const [newPosition, setNewPosition] = useState("")
   const { saveVehicle } = useMasterMutations()
   const drivers = useDrivers(open)
-  useEffect(() => { if (open) { setForm(vehicleState(vehicle)); setTouched(false); saveVehicle.reset() } }, [open, vehicle]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (open) { setForm({ ...vehicleState(vehicle), ...(!vehicle && initialNumber ? { vehicle_no: initialNumber } : {}) }); setTouched(false); saveVehicle.reset() } }, [open, vehicle]) // eslint-disable-line react-hooks/exhaustive-deps
   const set = <K extends keyof VehicleFormState>(key: K, value: VehicleFormState[K]) => setForm((current) => ({ ...current, [key]: value }))
   const unit = fuelUnitFor(form.fuel_type)
 

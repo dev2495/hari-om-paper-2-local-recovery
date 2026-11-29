@@ -78,9 +78,12 @@ export type PickOption = { value: string; label: string; sub?: string; disabled?
  * Searchable picker (vehicle, driver, transporter): type to filter, arrows and Enter to pick.
  * `onAdd` shows "Add “…”" for a name not in the list.
  */
-export function SearchSelect({ id, value, options, onChange, placeholder = "Search…", disabled, ariaLabel, onAdd, addLabel = "Add", emptyText = "Nothing matches.", invalid, testId }: {
+export function SearchSelect({ id, value, options, onChange, placeholder = "Search…", disabled, ariaLabel, onAdd, addLabel = "Add", emptyText = "Nothing matches.", invalid, testId, freeText, onClearFree }: {
   id?: string; value: string | null | undefined; options: PickOption[]; onChange: (value: string | null) => void; placeholder?: string
   disabled?: boolean; ariaLabel?: string; onAdd?: (typed: string) => void; addLabel?: string; emptyText?: string; invalid?: boolean; testId?: string
+  /** A typed value kept when nothing from the list is picked (vehicle no. or driver not in the master), shown in the box. */
+  freeText?: string | null
+  onClearFree?: () => void
 }) {
   const autoId = useId()
   const inputId = id || `pick-${autoId}`
@@ -112,7 +115,7 @@ export function SearchSelect({ id, value, options, onChange, placeholder = "Sear
           disabled={disabled} autoComplete="off"
           className={cn(inputClass, "pl-9 pr-16", invalid ? "border-signal-rose-line" : "")}
           placeholder={chosen ? undefined : placeholder}
-          value={open ? text : chosen ? `${chosen.label}${chosen.sub ? ` · ${chosen.sub}` : ""}` : text}
+          value={open ? text : chosen ? `${chosen.label}${chosen.sub ? ` · ${chosen.sub}` : ""}` : freeText || text}
           onFocus={() => setOpen(true)}
           onChange={(event) => { setText(event.target.value); setOpen(true) }}
           onKeyDown={(event) => {
@@ -126,8 +129,9 @@ export function SearchSelect({ id, value, options, onChange, placeholder = "Sear
           }}
         />
         <div className="absolute right-1 top-1/2 flex -translate-y-1/2 items-center">
-          {chosen && !disabled ? (
-            <button type="button" className="grid h-9 w-9 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Clear" onClick={() => { onChange(null); setText("") }}>
+          {(chosen || (freeText && onClearFree)) && !disabled ? (
+            <button type="button" className="grid h-9 w-9 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground" aria-label="Clear"
+              onClick={() => { if (chosen) onChange(null); else onClearFree?.(); setText("") }}>
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
           ) : null}

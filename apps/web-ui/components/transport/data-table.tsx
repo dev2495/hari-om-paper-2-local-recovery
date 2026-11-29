@@ -25,8 +25,8 @@ export type TableColumn<T> = {
 
 /** "Net payable" as two short lines, so a dense header is no wider than its money. */
 function stacked(label: string): ReactNode {
-  // "Trips · km" → "Trips ·" / "km": a lone dot never takes a line.
-  const words = label.split(" ").reduce<string[]>((out, word) => (word === "·" && out.length ? [...out.slice(0, -1), `${out[out.length - 1]} ·`] : [...out, word]), [])
+  // "Trips · km" → "Trips ·" / "km": a lone dot or slash never takes a line.
+  const words = label.split(" ").reduce<string[]>((out, word) => ((word === "·" || word === "/") && out.length ? [...out.slice(0, -1), `${out[out.length - 1]} ${word}`] : [...out, word]), [])
   return words.length < 2 ? label : <span className="inline-block leading-[1.15]">{words.map((word, index) => <span key={index}>{index ? <br /> : null}{word}</span>)}</span>
 }
 

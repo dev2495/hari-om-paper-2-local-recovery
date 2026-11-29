@@ -9,7 +9,7 @@
  */
 import type { ChallanTransport } from "./api-transport"
 import { fromGstin, stateCodeFor, stateName } from "./party-formats"
-import { legacyTransporterName } from "./transport-format"
+import { legacyTransporterName, normaliseVehicleNo } from "./transport-format"
 
 const finite = (value: unknown) => {
   if (value === null || value === undefined || value === "") return null
@@ -256,14 +256,19 @@ export function challanTransport(data: any): ChallanTransport | null {
   return transport && typeof transport === "object" && transport.mode ? (transport as ChallanTransport) : null
 }
 
-/** A pre-R3 challan's three typed fields as a transport block (shown in the editor until it is changed). */
+/**
+ * A pre-R3 challan's three typed fields as a transport block (shown in the editor until it is changed).
+ * "Own vehicle" opens as Company vehicle with its typed number filled in: the editor picks the master vehicle with
+ * that number, and a number not in the master still seals (Transport links it later).
+ */
 export function transportFromLegacy(transporter: any): ChallanTransport {
   const name = clean(transporter?.name)
   const own = /^own vehicle$/i.test(name)
   const pickup = /^customer pickup$/i.test(name)
+  const typed = clean(transporter?.vehicle_no)
   return {
-    mode: own ? "COMPANY" : pickup ? "CUSTOMER_PICKUP" : name || clean(transporter?.vehicle_no) ? "TRANSPORTER" : "COMPANY",
-    vehicle_no: clean(transporter?.vehicle_no),
+    mode: own ? "COMPANY" : pickup ? "CUSTOMER_PICKUP" : name || typed ? "TRANSPORTER" : "COMPANY",
+    vehicle_no: typed ? normaliseVehicleNo(typed) : "",
     transporter_name: own || pickup ? null : name || null,
     lr_no: clean(transporter?.lr_no) || null,
     trip_action: "JOIN",
@@ -272,9 +277,10 @@ export function transportFromLegacy(transporter: any): ChallanTransport {
 
 /** snapshot.transporter for a transport block, exactly as the contract says. */
 export function legacyTransporter(transport: ChallanTransport, previous: any = {}) {
+  const typed = clean(transport.vehicle_no)
   return {
     ...(previous && typeof previous === "object" ? previous : {}),
-    vehicle_no: clean(transport.vehicle_no),
+    vehicle_no: typed ? normaliseVehicleNo(typed) : "",
     lr_no: clean(transport.lr_no),
     name: legacyTransporterName(transport),
   }
@@ -292,13 +298,16 @@ export function transportGaps(transport: Partial<ChallanTransport>): ChallanGap[
   const driver = clean(transport.driver_id) || clean(transport.driver_name)
   switch (transport.mode) {
     case "COMPANY":
-      if (!clean(transport.vehicle_id)) add("vehicle_no", "Pick the company vehicle.", "#challan-vehicle")
-      if (!driver) add("driver", "Pick the driver of the company vehicle.", "#challan-driver")
+      // A vehicle or driver not in the master is typed in: the challan seals and Transport links it later.
+      if (!clean(transport.vehicle_id) && !clean(transport.vehicle_no)) add("vehicle_no", "Pick the company vehicle, or type its number.", "#challan-vehicle")
+      if (!driver) add("driver", "Pick the driver, or type the driver's name.", "#challan-driver")
+      if (transport.trip_action === "NEW" && clean(transport.vehicle_id) && !(Number(transport.previous_closing_km) > 0))
+        add("closing_km", "Type the closing km of the open trip to start a new trip, or untick Start a new trip.", "#challan-previous-km")
       break
     case "TRANSPORTER":
       if (!clean(transport.transporter_name)) add("transporter", "Pick or add the transporter.", "#challan-transporter")
       if (!clean(transport.vehicle_no)) add("vehicle_no", "Type the transporter's vehicle number.", "#challan-vehicle")
-      if (!clean(transport.driver_name)) add("driver", "Type the transporter driver's name.", "#challan-driver")
+      if (!clean(transport.driver_name)) add("driver", "Type the name of the transporter's driver.", "#challan-driver")
       break
     case "TWO_FOUR_WHEELER":
       if (!clean(transport.vehicle_id) && !clean(transport.vehicle_no)) add("vehicle_no", "Pick the 2/4-wheeler or type its number.", "#challan-vehicle")

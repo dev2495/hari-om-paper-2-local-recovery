@@ -46,7 +46,7 @@ export function OpenTripCard({ trip, drivers, canClose, onOpen, onClosed }: { tr
       <header className="flex flex-wrap items-start justify-between gap-2 border-b border-border px-4 py-3">
         <div className="min-w-0">
           <h3 id={`trip-${trip.id}-title`} className="flex flex-wrap items-center gap-2 text-[15px] font-semibold text-foreground">
-            <button type="button" className="underline-offset-2 hover:underline" onClick={onOpen}>{trip.trip_no}</button>
+            <button type="button" className="inline-flex min-h-11 items-center underline-offset-2 hover:underline sm:min-h-0" onClick={onOpen}>{trip.trip_no}</button>
             <span className="text-muted-foreground">·</span>
             <span className="inline-flex items-center gap-1"><Truck className="h-4 w-4 text-muted-foreground" aria-hidden="true" />{trip.vehicle_no || "No vehicle no."}</span>
             <ModeChip mode={trip.mode} />
@@ -254,6 +254,8 @@ export function NewTripSheet({ open, onOpenChange, onCreated }: { open: boolean;
   if (transporter ? !driverName.trim() : mode === "COMPANY" && !driverId) errors.push(transporter ? "Type the driver's name." : "Pick the driver.")
   if (!date) errors.push("Pick the trip date.")
   if (opening && vehicle?.last_odometer_km != null && Number(opening) < vehicle.last_odometer_km) errors.push(`Opening km is below the last reading (${km(vehicle.last_odometer_km)}).`)
+  // One open trip per vehicle: the server refuses a second one (409), so say it here first.
+  if (!transporter && vehicle?.open_trip) errors.push(`${vehicle.vehicle_no} already has open trip ${vehicle.open_trip.trip_no}. Close it with its closing km first.`)
   const pickVehicle = (id: string | null) => {
     setVehicleId(id)
     const row = (vehicles.data?.items || []).find((candidate) => candidate.id === id)
@@ -284,7 +286,7 @@ export function NewTripSheet({ open, onOpenChange, onCreated }: { open: boolean;
             </>
           ) : (
             <>
-              <Field label="Vehicle" htmlFor="new-trip-vehicle" required hint={vehicle?.open_trip ? `Has open trip ${vehicle.open_trip.trip_no}; close it first if it is back.` : undefined}>
+              <Field label="Vehicle" htmlFor="new-trip-vehicle" required error={vehicle?.open_trip ? `Has open trip ${vehicle.open_trip.trip_no}. A vehicle has one open trip at a time.` : null}>
                 <SearchSelect id="new-trip-vehicle" ariaLabel="Vehicle" value={vehicleId} onChange={pickVehicle} options={fleet.map(vehicleOption)} placeholder="Search vehicle no." emptyText="No vehicle of this kind in the master." />
               </Field>
               <Field label="Driver" htmlFor="new-trip-driver" required={mode === "COMPANY"}>

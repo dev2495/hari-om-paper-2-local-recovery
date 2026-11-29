@@ -6,7 +6,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { useAuth } from "@/context/AuthContext"
 import {
   transportApi,
-  type DriverInput, type DriverPaymentInput, type FuelFilters, type FuelInput, type FuelStationInput, type MaintenanceFilters,
+  type DriverInput, type DriverPaymentInput, type FuelFilters, type FuelInput, type FuelStationInput, type LinkChallanInput, type MaintenanceFilters,
   type MaintenanceInput, type ManualTripInput, type ReportKey, type ReportParams, type StationPaymentInput, type TransporterInput,
   type TripCloseInput, type TripFilters, type TripPatchInput, type TyreOpeningRow, type VehicleInput,
 } from "@/lib/api-transport"
@@ -113,6 +113,17 @@ export function useTripMatch(vehicleNo: string) {
   return useQuery({ queryKey: [...TRANSPORT_KEY, "trips", plant, "match", key], queryFn: () => transportApi.matchTrips(key), enabled: Boolean(plant && plant !== "ALL" && key.length >= 6), staleTime: 15_000, retry: false })
 }
 
+/** Sealed challans whose trip link failed or waits for a vehicle not in the master (Trips desk). */
+export function useUnlinkedChallans(enabled = true) {
+  const plant = usePlant()
+  return useQuery({ queryKey: [...TRANSPORT_KEY, "trips", plant, "unlinked"], queryFn: () => transportApi.unlinked(), enabled: enabled && Boolean(plant), staleTime: STALE, refetchInterval: 120_000 })
+}
+/** Vehicles the gate saw go out today or yesterday with no open trip (Trips desk). */
+export function useGateSightings(enabled = true) {
+  const plant = usePlant()
+  return useQuery({ queryKey: [...TRANSPORT_KEY, "trips", plant, "sightings"], queryFn: () => transportApi.gateSightings(), enabled: enabled && Boolean(plant), staleTime: STALE, refetchInterval: 120_000 })
+}
+
 export function useTripMutations() {
   const refresh = useRefresh()
   const client = useQueryClient()
@@ -121,8 +132,10 @@ export function useTripMutations() {
   const close = useMutation({ mutationFn: ({ id, body }: { id: string; body: TripCloseInput }) => transportApi.closeTrip(id, body), onSuccess: after })
   const update = useMutation({ mutationFn: ({ id, body }: { id: string; body: TripPatchInput }) => transportApi.updateTrip(id, body), onSuccess: after })
   const voidTrip = useMutation({ mutationFn: ({ id, reason }: { id: string; reason: string }) => transportApi.voidTrip(id, reason), onSuccess: after })
+  // Retry as it is (a string), or link with a picked vehicle / trip action / closing km (Unlinked challans).
   const attachDispatch = useMutation({
-    mutationFn: (dispatchId: string) => transportApi.attachDispatch(dispatchId),
+    mutationFn: (arg: string | { dispatchId: string; body: LinkChallanInput }) =>
+      typeof arg === "string" ? transportApi.attachDispatch(arg) : transportApi.attachDispatch(arg.dispatchId, arg.body),
     onSuccess: () => Promise.all([after(), client.invalidateQueries({ queryKey: ["dispatch-by-job"] })]),
   })
   return { create, close, update, voidTrip, attachDispatch }

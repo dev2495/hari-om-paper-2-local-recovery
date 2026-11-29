@@ -47,7 +47,7 @@ export default function VehicleDetailPage() {
   const tripRows = (trips.data?.items || []).slice(0, 15)
 
   const tripColumns: Array<TableColumn<Trip>> = [
-    { key: "no", label: "Trip", value: (row) => row.trip_no, render: (row) => <Link className="font-semibold text-signal-teal-ink underline underline-offset-2" href={`/transport/trips?trip=${row.id}`}>{row.trip_no}</Link> },
+    { key: "no", label: "Trip", value: (row) => row.trip_no, render: (row) => <Link className="inline-flex min-h-11 items-center whitespace-nowrap font-semibold text-signal-teal-ink underline underline-offset-2 sm:min-h-0" href={`/transport/trips?trip=${row.id}`}>{row.trip_no}</Link> },
     { key: "date", label: "Date", value: (row) => row.trip_date, render: (row) => day(row.trip_date) },
     { key: "status", label: "Status", value: (row) => row.status, render: (row) => <TripStatusChip status={row.status} /> },
     { key: "mode", label: "Mode", value: (row) => row.mode, render: (row) => <ModeChip mode={row.mode} /> },

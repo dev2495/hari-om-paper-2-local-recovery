@@ -3,8 +3,9 @@
 /**
  * Gate goods-out: the open trip that matches the vehicle no. the watchman typed (R3, 29 Nov 2026).
  * "Trip TR/26/0412 · 2 challans" when it matches; an amber "No open trip for this vehicle" when it does not.
- * Never holds the truck: it is information only. An inline hint as the watchman types, so it is not
- * repeated in the corner banner (data-no-mirror).
+ * Never holds the truck. Saving goods-out for a number with no open trip is recorded (BFF → transport
+ * gate-sightings): Transport and the plant head are told once a day and see it on the Trips desk. An inline hint as
+ * the watchman types, so it is not repeated in the corner banner (data-no-mirror).
  */
 import { AlertTriangle, LoaderCircle, Route } from "lucide-react"
 import { useEffect, useState } from "react"
@@ -27,7 +28,7 @@ export function TripMatch({ vehicleNo, className, testId = "gate-trip-match" }: 
   if (!trips.length) {
     return (
       <p className={cn("flex items-start gap-1.5 rounded-lg border border-signal-amber-line bg-signal-amber-soft px-3 py-2 text-[13px] font-semibold text-signal-amber-ink", className)} role="status" data-testid={testId} data-no-mirror>
-        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />No open trip for this vehicle. Let it go; Transport checks it.
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />No open trip for this vehicle. Let it go: on Gone out, Transport is told so they can check it.
       </p>
     )
   }

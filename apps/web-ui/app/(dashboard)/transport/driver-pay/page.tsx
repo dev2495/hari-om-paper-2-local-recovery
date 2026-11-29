@@ -55,7 +55,7 @@ function DriverPayPage() {
       render: (row: DriverPayRow) => <span title={usedKinds.filter((kind) => pay(row, kind)).map((kind) => `${PAYMENT_KIND_LABEL[kind]} ${money(pay(row, kind))}`).join(" · ") || undefined}>{money(extra(row))}</span>,
     }] : []),
     { key: "total", label: "Total", align: "right", value: (row) => row.total, render: (row) => <span className="font-semibold">{money(row.total)}</span> },
-    { key: "ADVANCE", label: "Advances", align: "right", value: (row) => pay(row, "ADVANCE"), render: (row) => (pay(row, "ADVANCE") ? `− ${money(pay(row, "ADVANCE"))}` : money(0)) },
+    { key: "ADVANCE", label: "Advances", align: "right", value: (row) => pay(row, "ADVANCE"), render: (row) => (pay(row, "ADVANCE") ? money(-pay(row, "ADVANCE")) : money(0)) },
     // Kept in view at the right edge if a narrower screen scrolls the table.
     { key: "net", label: "Net payable", align: "right", className: "sticky right-0 z-[1] bg-[hsl(var(--surface-2))] shadow-[-1px_0_0_hsl(var(--border))]", value: net, render: (row) => <span className="font-semibold">{money(net(row))}</span> },
   ]
@@ -63,7 +63,7 @@ function DriverPayPage() {
     trips: `${count(sum((row) => row.trips))} · ${km(sum((row) => row.km))}`, inc: money(sum((row) => row.incentive)), helper: money(sum((row) => row.helper_pay)),
     food: money(sum((row) => row.food)), total: money(sum((row) => row.total)), net: money(sum(net)),
     extra: money(sum(extra)),
-    ADVANCE: sum((row) => pay(row, "ADVANCE")) ? `− ${money(sum((row) => pay(row, "ADVANCE")))}` : money(0),
+    ADVANCE: sum((row) => pay(row, "ADVANCE")) ? money(-sum((row) => pay(row, "ADVANCE"))) : money(0),
   }
 
   return (
@@ -126,7 +126,7 @@ function DriverMonthSheet({ row, month, canWrite, onClose, onPay }: { row: Drive
   const [voiding, setVoiding] = useState<DriverPayment | null>(null)
   const mine = useMemo(() => (trips.data?.items || []).filter((trip) => trip.driver_id === row?.driver_id), [trips.data, row?.driver_id])
   const tripColumns: Array<TableColumn<Trip>> = [
-    { key: "no", label: "Trip", value: (trip) => trip.trip_no, render: (trip) => <Link className="font-semibold text-signal-teal-ink underline underline-offset-2" href={`/transport/trips?trip=${trip.id}`}>{trip.trip_no}</Link> },
+    { key: "no", label: "Trip", value: (trip) => trip.trip_no, render: (trip) => <Link className="inline-flex min-h-11 items-center whitespace-nowrap font-semibold text-signal-teal-ink underline underline-offset-2 sm:min-h-0" href={`/transport/trips?trip=${trip.id}`}>{trip.trip_no}</Link> },
     { key: "date", label: "Date", value: (trip) => trip.trip_date, render: (trip) => day(trip.trip_date) },
     { key: "vehicle", label: "Vehicle", value: (trip) => trip.vehicle_no || "", render: (trip) => trip.vehicle_no || "—" },
     { key: "km", label: "Km", align: "right", value: (trip) => trip.actual_km, render: (trip) => km(trip.actual_km) },

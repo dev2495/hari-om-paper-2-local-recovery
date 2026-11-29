@@ -85,7 +85,7 @@ function TransportMastersPage() {
   const driversById = useMemo(() => new Map((drivers.data?.items || []).map((row) => [row.id, row])), [drivers.data])
 
   const vehicleColumns: Array<TableColumn<Vehicle>> = [
-    { key: "no", label: "Vehicle no.", value: (row) => row.vehicle_no, render: (row) => <Link href={`/masters/transport/vehicles/${row.id}`} onClick={(event) => event.stopPropagation()} className="font-semibold text-signal-teal-ink underline underline-offset-2">{row.vehicle_no}</Link> },
+    { key: "no", label: "Vehicle no.", value: (row) => row.vehicle_no, render: (row) => <Link href={`/masters/transport/vehicles/${row.id}`} onClick={(event) => event.stopPropagation()} className="inline-flex min-h-11 items-center whitespace-nowrap font-semibold text-signal-teal-ink underline underline-offset-2 sm:min-h-0">{row.vehicle_no}</Link> },
     { key: "type", label: "Type", value: (row) => VEHICLE_TYPE_LABEL[row.vehicle_type], render: (row) => VEHICLE_TYPE_LABEL[row.vehicle_type] || row.vehicle_type },
     { key: "what", label: "Make · size", value: (row) => [row.make, row.model, row.body_size].filter(Boolean).join(" "), render: (row) => [[row.make, row.model].filter(Boolean).join(" "), row.body_size].filter(Boolean).join(" · ") || "—" },
     { key: "cap", label: "Capacity", align: "right", value: (row) => row.capacity_kg, render: (row) => kg(row.capacity_kg) },
@@ -147,7 +147,7 @@ function TransportMastersPage() {
       {query.isLoading ? <LoadingState label={`Loading ${what}…`} /> : query.isError ? <ErrorState title={`The ${what} did not load`} message={apiError(query.error)} onRetry={() => query.refetch()} /> : (
         <>
           <p className="text-[12.5px] text-muted-foreground" role="status">{count(rows.length)} of {count(all.length)} {what}</p>
-          {tab === "vehicles" ? <DataTable rows={rows as Vehicle[]} columns={vehicleColumns} rowKey={(row) => row.id} onRowClick={(row) => router.push(`/masters/transport/vehicles/${row.id}`)} rowLabel={(row) => `Open ${row.vehicle_no}`} empty={all.length ? "No vehicle matches." : "No vehicle yet. Add the plant's tempos, trucks, 2/4-wheelers and the forklift."} testId="vehicles-table" caption="Vehicles" /> : null}
+          {tab === "vehicles" ? <DataTable rows={rows as Vehicle[]} columns={vehicleColumns} rowKey={(row) => row.id} onRowClick={(row) => router.push(`/masters/transport/vehicles/${row.id}`)} rowLabel={(row) => `Open ${row.vehicle_no}`} empty={all.length ? "No vehicle matches." : "No vehicle yet. Add the plant's tempos, trucks, 2/4-wheelers and the forklift."} testId="vehicles-table" caption="Vehicles" dense /> : null}
           {tab === "drivers" ? <DataTable rows={rows as Driver[]} columns={driverColumns} rowKey={(row) => row.id} empty={all.length ? "No driver matches." : "No driver yet."} testId="drivers-table" caption="Drivers" /> : null}
           {tab === "transporters" ? <DataTable rows={rows as Transporter[]} columns={transporterColumns} rowKey={(row) => row.id} empty={all.length ? "No transporter matches." : "No transporter yet. They can also be added from the challan."} testId="transporters-table" caption="Transporters" /> : null}
           {tab === "stations" ? <DataTable rows={rows as FuelStation[]} columns={stationColumns} rowKey={(row) => row.id} empty={all.length ? "No station matches." : "No fuel station yet."} testId="stations-table" caption="Fuel stations" /> : null}

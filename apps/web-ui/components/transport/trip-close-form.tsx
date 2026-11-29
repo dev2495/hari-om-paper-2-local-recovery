@@ -5,7 +5,9 @@
  * worked out live against the route km, then toll, road tax, unloading, lunch / dinner, misc, driver incentive
  * (pre-filled from the driver), helper pay and helpers. A transporter trip closes with freight ₹ and the bill no.
  * Live checks: closing below opening refuses; over 1,500 km needs a tick; over the route by more than 25 % warns.
- * The same form edits a closed trip (plant head, with a reason).
+ * The same form edits a closed trip (plant head, with a reason), and adds the expenses of a trip that a challan
+ * closed with "Start a new trip" (expensesOnly: Transport / Dispatch, once, no reason; km stay as they are).
+ * A hired truck with several challans shows each challan's LR no. and freight; the trip freight is their sum.
  */
 import { AlertTriangle, CheckCircle2 } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
@@ -13,7 +15,7 @@ import { useEffect, useMemo, useState } from "react"
 import { Field, Notice, NumberInput, apiError, inputClass, primaryButton, secondaryButton, toNumber, toText } from "@/components/transport/transport-ui"
 import { useTripMutations } from "@/hooks/use-transport"
 import type { Trip, TripCloseInput } from "@/lib/api-transport"
-import { checkTripClose, expensesTotal, km, money } from "@/lib/transport-format"
+import { checkTripClose, expensesTotal, kg, km, money } from "@/lib/transport-format"
 import { cn } from "@/lib/utils"
 
 type Values = Record<"opening_km" | "closing_km" | "toll" | "road_tax" | "unloading" | "food" | "misc" | "incentive" | "helper_pay" | "helpers" | "freight_amount" | "transporter_bill_no" | "notes", string>
@@ -39,11 +41,13 @@ function startValues(trip: Trip, defaultIncentive: number | null | undefined): V
   }
 }
 
-export function TripCloseForm({ trip, defaultIncentive, editReason = false, onDone, onCancel, idPrefix }: {
+export function TripCloseForm({ trip, defaultIncentive, editReason = false, expensesOnly = false, onDone, onCancel, idPrefix }: {
   trip: Trip
   defaultIncentive?: number | null
   /** Edit a CLOSED trip (PATCH with a reason) instead of closing it. */
   editReason?: boolean
+  /** Add the expenses of a trip closed from a challan (PATCH, no reason, no km). */
+  expensesOnly?: boolean
   onDone?: (trip: Trip) => void
   onCancel?: () => void
   idPrefix?: string
@@ -55,8 +59,15 @@ export function TripCloseForm({ trip, defaultIncentive, editReason = false, onDo
   const [touched, setTouched] = useState(false)
   const [showMore, setShowMore] = useState(Boolean(trip.opening_km != null || trip.toll || trip.unloading))
   const { close, update } = useTripMutations()
-  const mutation = editReason ? update : close
+  const mutation = editReason || expensesOnly ? update : close
   const transporter = trip.mode === "TRANSPORTER"
+  // Hired truck: one LR no. and freight per challan (M6); the trip freight is their sum.
+  const lines = transporter ? trip.challans || [] : []
+  const [freightLines, setFreightLines] = useState<Record<string, { lr_no: string; freight: string }>>(() =>
+    Object.fromEntries(lines.map((row) => [row.dispatch_id, { lr_no: row.lr_no || "", freight: toText(row.freight_amount) }])))
+  const setLine = (id: string, key: "lr_no" | "freight", value: string) => setFreightLines((current) => ({ ...current, [id]: { ...(current[id] || { lr_no: "", freight: "" }), [key]: value } }))
+  const lineTotal = lines.reduce((sum, row) => sum + (Number(freightLines[row.dispatch_id]?.freight) || 0), 0)
+  const freightTyped = lines.length ? lines.some((row) => (freightLines[row.dispatch_id]?.freight ?? "") !== "") : values.freight_amount !== ""
   const set = (key: keyof Values) => (value: string) => setValues((current) => ({ ...current, [key]: value }))
   // The drivers list may arrive after the form opens: pre-fill the incentive then, unless one was typed.
   useEffect(() => {
@@ -64,10 +75,11 @@ export function TripCloseForm({ trip, defaultIncentive, editReason = false, onDo
     setValues((current) => (current.incentive === "" || Number(current.incentive) === 0 ? { ...current, incentive: toText(defaultIncentive) } : current))
   }, [defaultIncentive, editReason, trip.status, trip.incentive])
 
-  const check = useMemo(() => checkTripClose({ opening: values.opening_km, closing: values.closing_km, routeKm: trip.route_km, kmRequired: !transporter, confirmLong }), [values.opening_km, values.closing_km, trip.route_km, transporter, confirmLong])
+  const check = useMemo(() => checkTripClose({ opening: values.opening_km, closing: values.closing_km, routeKm: trip.route_km, kmRequired: !transporter && !expensesOnly, confirmLong }), [values.opening_km, values.closing_km, trip.route_km, transporter, confirmLong, expensesOnly])
   const expenses = expensesTotal(values)
   const errors: string[] = [...check.errors]
-  if (transporter && (values.freight_amount === "" || !(Number(values.freight_amount) >= 0))) errors.push("Type the freight ₹ (0 or more).")
+  if (transporter && !lines.length && (values.freight_amount === "" || !(Number(values.freight_amount) >= 0))) errors.push("Type the freight ₹ (0 or more).")
+  if (transporter && lines.length && (!freightTyped || lines.some((row) => (freightLines[row.dispatch_id]?.freight ?? "") !== "" && !(Number(freightLines[row.dispatch_id]?.freight) >= 0)))) errors.push("Type the freight ₹ of each LR (0 or more).")
   if (MONEY_FIELDS.some(({ key }) => values[key] !== "" && !(Number(values[key]) >= 0))) errors.push("Amounts are ₹0 or more.")
   if (values.helpers !== "" && !(Number.isInteger(Number(values.helpers)) && Number(values.helpers) >= 0)) errors.push("Helpers is a whole number.")
   if (editReason && reason.trim().length < 4) errors.push("Write why the closed trip is changed.")
@@ -75,12 +87,20 @@ export function TripCloseForm({ trip, defaultIncentive, editReason = false, onDo
   const submit = () => {
     setTouched(true)
     if (errors.length) return
-    const body: TripCloseInput & { reason?: string } = {
-      opening_km: toNumber(values.opening_km) ?? null, closing_km: toNumber(values.closing_km) ?? null,
+    const amounts = {
       toll: toNumber(values.toll) ?? 0, road_tax: toNumber(values.road_tax) ?? 0, unloading: toNumber(values.unloading) ?? 0, food: toNumber(values.food) ?? 0,
       misc: toNumber(values.misc) ?? 0, incentive: toNumber(values.incentive) ?? 0, helper_pay: toNumber(values.helper_pay) ?? 0, helpers: toNumber(values.helpers) ?? 0,
       notes: values.notes.trim() || undefined,
-      ...(transporter ? { freight_amount: toNumber(values.freight_amount) ?? 0, transporter_bill_no: values.transporter_bill_no.trim() || undefined } : {}),
+      ...(transporter ? {
+        transporter_bill_no: values.transporter_bill_no.trim() || undefined,
+        ...(lines.length
+          ? { challans: lines.map((row) => ({ dispatch_id: row.dispatch_id, lr_no: freightLines[row.dispatch_id]?.lr_no.trim() || null, freight_amount: toNumber(freightLines[row.dispatch_id]?.freight ?? "") ?? null })) }
+          : { freight_amount: toNumber(values.freight_amount) ?? 0 }),
+      } : {}),
+    }
+    if (expensesOnly) { update.mutate({ id: trip.id, body: amounts }, { onSuccess: (saved) => onDone?.(saved) }); return }
+    const body: TripCloseInput & { reason?: string } = {
+      opening_km: toNumber(values.opening_km) ?? null, closing_km: toNumber(values.closing_km) ?? null, ...amounts,
       ...(check.needsLongConfirm ? { confirm_long: true } : {}),
     }
     if (editReason) update.mutate({ id: trip.id, body: { ...body, reason: reason.trim() } }, { onSuccess: (saved) => onDone?.(saved) })
@@ -118,10 +138,31 @@ export function TripCloseForm({ trip, defaultIncentive, editReason = false, onDo
 
   return (
     <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); submit() }} noValidate data-testid="trip-close-form">
-      {transporter ? (
+      {expensesOnly ? (
         <>
+          <p className="text-[12.5px] text-muted-foreground" data-testid="trip-expenses-only">Closed from a challan at {km(trip.closing_km)} ({km(trip.actual_km)}). Add what was spent on the trip; the km stay as they are.</p>
+          {expenseFields}
+        </>
+      ) : transporter ? (
+        <>
+          {lines.length ? (
+            <fieldset className="space-y-2" data-testid="trip-freight-lines">
+              <legend className="text-[12.5px] font-semibold text-muted-foreground">Freight per LR <span className="font-normal">· total {money(lineTotal)}</span></legend>
+              {lines.map((row) => (
+                <div key={row.dispatch_id} className="grid grid-cols-2 items-end gap-2 rounded-lg border border-border bg-card p-2 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)]">
+                  <p className="col-span-2 min-w-0 text-[13px] sm:col-span-1 sm:self-center"><span className="font-semibold">{row.dispatch_ref || "Challan"}</span> · {row.customer_name || "—"} · <span className="tabular-nums">{kg(row.net_kg)}</span></p>
+                  <Field label="LR no." htmlFor={`${prefix}-lr-${row.dispatch_id}`}>
+                    <input id={`${prefix}-lr-${row.dispatch_id}`} className={inputClass} value={freightLines[row.dispatch_id]?.lr_no || ""} onChange={(event) => setLine(row.dispatch_id, "lr_no", event.target.value)} autoComplete="off" />
+                  </Field>
+                  <Field label="Freight" htmlFor={`${prefix}-fr-${row.dispatch_id}`} required>
+                    <NumberInput id={`${prefix}-fr-${row.dispatch_id}`} prefix="₹" value={freightLines[row.dispatch_id]?.freight || ""} onChange={(value) => setLine(row.dispatch_id, "freight", value)} step="0.01" testId="trip-freight-line" />
+                  </Field>
+                </div>
+              ))}
+            </fieldset>
+          ) : null}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            <Field label="Freight" htmlFor={`${prefix}-freight`} required><NumberInput id={`${prefix}-freight`} prefix="₹" value={values.freight_amount} onChange={set("freight_amount")} step="0.01" testId="trip-freight" /></Field>
+            {!lines.length ? <Field label="Freight" htmlFor={`${prefix}-freight`} required><NumberInput id={`${prefix}-freight`} prefix="₹" value={values.freight_amount} onChange={set("freight_amount")} step="0.01" testId="trip-freight" /></Field> : null}
             <Field label="Transporter's bill no." htmlFor={`${prefix}-bill`}><input id={`${prefix}-bill`} className={inputClass} value={values.transporter_bill_no} onChange={(event) => set("transporter_bill_no")(event.target.value)} autoComplete="off" data-testid="trip-bill-no" /></Field>
           </div>
           <button type="button" className="inline-flex min-h-11 items-center text-[12.5px] font-semibold text-signal-teal-ink underline underline-offset-2 sm:min-h-8" aria-expanded={showMore} onClick={() => setShowMore((open) => !open)}>
@@ -153,11 +194,11 @@ export function TripCloseForm({ trip, defaultIncentive, editReason = false, onDo
       {mutation.isError ? <Notice tone="error">{apiError(mutation.error)}</Notice> : null}
 
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-[12.5px] text-muted-foreground">Expenses {money(expenses)}{transporter && values.freight_amount ? ` · freight ${money(values.freight_amount)}` : ""}</p>
+        <p className="text-[12.5px] text-muted-foreground">Expenses {money(expenses)}{transporter && (lines.length ? freightTyped : values.freight_amount) ? ` · freight ${money(lines.length ? lineTotal : values.freight_amount)}` : ""}</p>
         <div className="flex gap-2">
           {onCancel ? <button type="button" className={secondaryButton} onClick={onCancel}>Cancel</button> : null}
           <button type="submit" className={cn(primaryButton, "flex-1 sm:flex-none")} disabled={mutation.isPending} data-testid="trip-close-submit">
-            <CheckCircle2 className="h-4 w-4" aria-hidden="true" />{mutation.isPending ? "Saving…" : editReason ? "Save changes" : "Close trip"}
+            <CheckCircle2 className="h-4 w-4" aria-hidden="true" />{mutation.isPending ? "Saving…" : expensesOnly ? "Save expenses" : editReason ? "Save changes" : "Close trip"}
           </button>
         </div>
       </div>

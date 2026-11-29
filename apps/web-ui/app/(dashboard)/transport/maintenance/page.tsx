@@ -106,7 +106,9 @@ function MaintenancePage() {
             photo = " The bill photo is uploading to the Doc Vault."
           } catch (error) { photo = ` The bill photo was not added: ${apiError(error)}` }
         }
-        setNotice({ tone: photo.includes("not added") ? "warn" : "ok", text: `${MAINT_TYPE_LABEL[saved.type]} saved for ${saved.vehicle_no || vehicle?.vehicle_no}: ${money(saved.total_cost)}.${photo}` })
+        // A low odometer is saved and flagged, never refused: the warning says so.
+        const warned = ((saved as { warnings?: string[] }).warnings || []).join(" ")
+        setNotice({ tone: photo.includes("not added") || warned ? "warn" : "ok", text: `${MAINT_TYPE_LABEL[saved.type]} saved for ${saved.vehicle_no || vehicle?.vehicle_no}: ${money(saved.total_cost)}.${warned ? ` ${warned}` : ""}${photo}` })
         setForm(blankForm(null)); setParts([]); setFiles([]); setTouched(false)
       },
     })
@@ -120,7 +122,7 @@ function MaintenancePage() {
     { key: "work", label: "Work", value: (row) => [row.description, ...row.parts.map((p) => p.serial_no)].join(" "), render: (row) => <span>{row.description || "—"}{row.parts.length ? <span className="block text-[12px] text-muted-foreground">{row.parts.map((p) => `${SPARE_LABEL[p.spare_type]}${p.position ? ` ${positionLabel(p.position)}` : ""} ${p.serial_no}`).join(" · ")}</span> : null}</span> },
     { key: "garage", label: "Garage", value: (row) => row.garage || "", render: (row) => row.garage || "—" },
     { key: "bill", label: "Bill no.", value: (row) => row.bill_no || "", render: (row) => row.bill_no || "—" },
-    { key: "odo", label: "Odometer", align: "right", value: (row) => row.odometer_km, render: (row) => km(row.odometer_km) },
+    { key: "odo", label: "Odometer", align: "right", value: (row) => row.odometer_km, render: (row) => <span>{km(row.odometer_km)}{(row as { flags?: string[] }).flags?.includes("ODOMETER_BELOW_PREVIOUS") ? <Chip tone="amber" className="mt-1">Below last reading</Chip> : null}</span> },
     { key: "down", label: "Off-road", align: "right", value: (row) => row.downtime_days, render: (row) => (row.downtime_days ? `${row.downtime_days} day${row.downtime_days === 1 ? "" : "s"}` : "—") },
     { key: "cost", label: "Total", align: "right", value: (row) => row.total_cost, render: (row) => money(row.total_cost) },
   ]

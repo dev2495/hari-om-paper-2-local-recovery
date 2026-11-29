@@ -185,6 +185,7 @@ export const REPORTS: ReportDef[] = [
       { key: "fitted_on", label: "Fitted", kind: "date", value: (row: TyreLifeRow) => row.fitted_on },
       { key: "removed_on", label: "Removed", kind: "text", value: (row: TyreLifeRow) => (row.removed_on ? day(row.removed_on) : "Fitted now") },
       { key: "km_run", label: "Km run", kind: "km", value: (row: TyreLifeRow) => row.km_run },
+      { key: "days_fitted", label: "Days fitted", kind: "count", value: (row: TyreLifeRow) => row.days_fitted ?? null },
       { key: "rate", label: "Rate", kind: "money", value: (row: TyreLifeRow) => row.rate, sum: true },
       { key: "cost_per_1000km", label: "Per 1,000 km", kind: "money", value: (row: TyreLifeRow) => row.cost_per_1000km },
     ],
