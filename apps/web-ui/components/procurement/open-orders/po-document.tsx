@@ -33,6 +33,7 @@ export function PoDocumentView({ doc, className }: { doc: PoDocument; className?
           <p className="text-[16px] font-bold tracking-wide">{doc.title || "PURCHASE ORDER"}</p>
           <p className="mt-1 text-[13.5px]"><span className="font-semibold">P.O. No.:</span> <span className="font-bold">{doc.po_no}</span></p>
           {doc.against_open_po ? <p className="mt-0.5 text-[12.5px]">Against open P.O. {doc.against_open_po}{doc.delivery_text ? <> · Delivery: <span className="font-semibold">{doc.delivery_text}</span></> : null}</p> : doc.delivery_text ? <p className="mt-0.5 text-[12.5px]">Delivery: <span className="font-semibold">{doc.delivery_text}</span></p> : null}
+          {doc.expected_text ? <p className="mt-0.5 text-[12.5px]">Expected: <span className="font-semibold">{doc.expected_text}</span></p> : null}
           {contact ? <p className="mt-0.5 text-[12.5px]">Contact: {contact}</p> : null}
           {doc.revision_no ? <p className="mt-0.5 text-[12px] text-muted-foreground">Revision {doc.revision_no}{doc.approval_text ? ` · ${doc.approval_text}` : ""}</p> : doc.approval_text ? <p className="mt-0.5 text-[12px] text-muted-foreground">{doc.approval_text}</p> : null}
         </div>

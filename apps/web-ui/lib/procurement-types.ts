@@ -43,6 +43,8 @@ export type PurchaseOrder = {
   open_order_no?: string | null
   delivery_date?: string | null
   unscheduled?: boolean
+  /** Pull next delivery (one truck): the dated POs this one's open kg went into. */
+  moved_into?: string[]
 }
 
 export type ReceivableLine = {

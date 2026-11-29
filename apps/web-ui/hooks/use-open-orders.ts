@@ -30,10 +30,11 @@ export function useRefreshOpenOrders() {
 }
 
 export function useOpenOrders(params: OpenOrderListParams, enabled = true) {
-  const { activePlant, ready } = usePlantReady()
+  // The register also reads "All plants" (read-only, Owner / Admin), as the other registers do.
+  const { activePlant } = useAuth()
   return useQuery({
     queryKey: [ROOT, "list", activePlant, params],
-    enabled: ready && enabled,
+    enabled: Boolean(activePlant) && enabled,
     placeholderData: keepPreviousData,
     queryFn: () => openOrdersApi.list(params),
   })

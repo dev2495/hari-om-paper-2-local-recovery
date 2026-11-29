@@ -42,6 +42,8 @@ const SPEC_FIELDS: Array<{ key: SpecKey; label: string; unit?: string; step: str
 
 const text = (value: unknown) => (value === null || value === undefined ? "" : String(value))
 const numberOrNull = (value: string) => (value.trim() === "" || !Number.isFinite(Number(value)) ? null : Number(value))
+/** Places typed after the point ("35.355" → 3). */
+const places = (value: string) => (value.includes(".") ? value.split(".")[1].replace(/0+$/, "").length : 0)
 
 function draftFor(line: OpenOrderLine, include: boolean, qty: number | null): LineDraft {
   const spec = line.spec || {}
@@ -86,6 +88,7 @@ export function NewDeliveryDrawer({ open, onOpenChange, candidates, fixedOpenOrd
 }) {
   const roles = useOpenOrderRoles()
   const today = businessDate()
+  const lastDay = useMemo(() => { const day = new Date(`${today}T00:00:00`); day.setDate(day.getDate() + 366); return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}` }, [today])
   const [pickedId, setPickedId] = useState("")
   const openOrderId = fixedOpenOrderId || pickedId || candidates?.[0]?.id || ""
   const detail = useOpenOrder(open ? openOrderId : null)
@@ -138,6 +141,11 @@ export function NewDeliveryDrawer({ open, onOpenChange, candidates, fixedOpenOrd
   const totalValue = included.reduce((sum, line) => sum + Number(line.qty || 0) * Number(line.rate || 0), 0)
   const missingRate = included.some((line) => !(Number(line.rate) > 0))
   const needsReason = Boolean(release?.needs_owner_reason && !release.blocked)
+  // The Owner may book another rate than the open PO's, with an OPEN_PO_AMEND reason (recorded on both POs).
+  const rateDiffers = roles.isOwner && included.some((line) => numberOrNull(line.rate) !== null && Number(line.rate) !== Number(byId[line.lineId]?.rate ?? NaN))
+  const askReason = roles.isOwner && (needsReason || rateDiffers)
+  const reasonLabel = needsReason && rateDiffers ? "Why call off more than the open PO, at another rate"
+    : rateDiffers ? "Why a rate other than the open PO's" : "Why call off more than the open PO"
   const blocked = Boolean(release?.blocked)
   const notActive = order && !order.can_call_off
   const mayBook = unscheduled ? roles.canCallOffAtGate : roles.canCallOff
@@ -145,14 +153,17 @@ export function NewDeliveryDrawer({ open, onOpenChange, candidates, fixedOpenOrd
   const problem = !order ? "" : notActive ? `${order.open_po_no} is ${order.status_label.toLowerCase()}: no new deliveries can be booked on it.`
     : !included.length ? "Tick at least one grade for this delivery."
     : included.some((line) => !(Number(line.qty) > 0)) ? "Enter the kg for every ticked grade."
+    : included.some((line) => places(line.qty) > 3) ? "Kg take at most 3 decimals (grams)."
+    : included.some((line) => places(line.rate) > 2) ? "A rate is in rupees and paise: at most 2 decimals."
     : !date ? "Pick the delivery date."
+    : date > lastDay ? `Pick a delivery date within a year, by ${longDate(lastDay)}.`
     : ""
 
   async function save() {
     setError("")
     if (!order || problem) { setError(problem || "Pick an open PO first."); return }
     if (blocked) return
-    if (needsReason && !reason.validate()) return
+    if (askReason && !reason.validate()) return
     const body: DatedLineInput[] = included.map((line) => {
       const source = byId[line.lineId]
       const out: DatedLineInput = { open_order_line_id: line.lineId, qty_kg: Number(line.qty) }
@@ -173,6 +184,7 @@ export function NewDeliveryDrawer({ open, onOpenChange, candidates, fixedOpenOrd
         ...(unscheduled ? { unscheduled: true } : {}),
         ...(notes.trim() ? { notes: notes.trim() } : {}),
         ...(needsReason ? { over_release_reason_code: reason.value.code, ...(reason.value.note.trim() ? { over_release_reason_note: reason.value.note.trim() } : {}) } : {}),
+        ...(rateDiffers ? { rate_reason_code: reason.value.code, ...(reason.value.note.trim() ? { rate_reason_note: reason.value.note.trim() } : {}) } : {}),
         lines: body,
       })
       const po = result.purchase_order
@@ -240,7 +252,7 @@ export function NewDeliveryDrawer({ open, onOpenChange, candidates, fixedOpenOrd
           <>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Delivery date" hint={unscheduled ? "today · unscheduled" : undefined}>
-                <input type="date" className={cn(fieldClass, "max-sm:h-11")} value={date} min={today} disabled={unscheduled} onChange={(event) => setDate(event.target.value)} />
+                <input type="date" className={cn(fieldClass, "max-sm:h-11")} value={date} min={today} max={lastDay} disabled={unscheduled} onChange={(event) => setDate(event.target.value)} />
               </Field>
               <div className="rounded-lg border border-border bg-[hsl(var(--surface-2))] px-3 py-2 text-[12.5px]">
                 <p className="font-semibold text-foreground">{order.open_po_no} · {order.supplier_name}</p>
@@ -313,8 +325,9 @@ export function NewDeliveryDrawer({ open, onOpenChange, candidates, fixedOpenOrd
                 {blocked ? <p className="font-semibold">{roles.isOwner ? "This is more than +10% over the open PO. Amend the open PO first." : "Only the Owner can call off more than the open PO. Ask him, or amend the open PO first."}</p> : null}
               </div>
             ) : release?.ok ? <p className="flex items-center gap-1.5 text-[12.5px] font-medium text-signal-emerald-ink"><CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />Within the open PO.</p> : null}
-            {needsReason && roles.isOwner ? (
-              <ReasonPicker category="OPEN_PO_AMEND" label="Why call off more than the open PO" value={reason.value} onChange={reason.setValue} showErrors={reason.touched} compact testIdPrefix="delivery:over" />
+            {rateDiffers ? <p className="text-[12.5px] font-medium text-signal-amber-ink">You changed a rate: this delivery is booked at your rate and the open PO keeps its own. Say why below.</p> : null}
+            {askReason ? (
+              <ReasonPicker category="OPEN_PO_AMEND" label={reasonLabel} value={reason.value} onChange={reason.setValue} showErrors={reason.touched} compact testIdPrefix="delivery:over" />
             ) : null}
 
             <p className="flex items-start gap-2 rounded-lg border border-border bg-[hsl(var(--surface-2))] px-3 py-2 text-[12.5px] leading-5 text-muted-foreground">

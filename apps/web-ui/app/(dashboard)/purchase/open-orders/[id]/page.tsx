@@ -167,12 +167,17 @@ function OpenOrderDetailView() {
             {order.dated_pos.map((po) => (
               <li key={po.id} className="grid gap-2 px-3 py-2.5 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.4fr)_auto] sm:items-center">
                 <div className="min-w-0">
-                  <Link href={`/purchase/${po.id}`} className="font-bold text-signal-teal-ink underline-offset-2 hover:underline">{po.po_no}</Link>
-                  <p className="text-[12px] text-muted-foreground">{po.delivery_date ? `Delivery ${longDate(po.delivery_date)}` : "No delivery date"}{po.unscheduled ? " · unscheduled (made at the gate)" : ""}</p>
+                  {/* 44 px tap target on a phone (the PO number is the link). */}
+                  <Link href={`/purchase/${po.id}`} className="inline-flex min-h-11 items-center font-bold text-signal-teal-ink underline-offset-2 hover:underline sm:min-h-0">{po.po_no}</Link>
+                  <p className="text-[12px] text-muted-foreground">{po.delivery_date ? `Delivery ${longDate(po.delivery_date)}` : "No delivery date"}{po.unscheduled ? " · unscheduled (made at the gate)" : ""}{po.after_valid_till ? " · after the valid-till date" : ""}</p>
                 </div>
                 <p className="text-[13px] tabular-nums">{kg(po.qty_kg)} · {money(po.amount)}</p>
-                <p className="text-[12.5px] tabular-nums text-muted-foreground">Received {kg(po.received_kg)}{po.short_closed_kg > 0 ? ` · short-closed ${kg(po.short_closed_kg)} (back on the open PO)` : ""}</p>
-                <Pill tone={["RECEIVED"].includes(po.status) ? "emerald" : ["SUBMITTED", "DRAFT", "REJECTED"].includes(po.status) ? "amber" : ["CANCELLED", "SHORT_CLOSED"].includes(po.status) ? "slate" : "cyan"}>{po.status_word}</Pill>
+                <p className="text-[12.5px] tabular-nums text-muted-foreground">
+                  Received {kg(po.received_kg)}
+                  {po.short_closed_kg > 0 ? ` · short-closed ${kg(po.short_closed_kg)} (back on the open PO)` : ""}
+                  {po.moved_kg && po.moved_kg > 0 ? ` · ${kg(po.moved_kg)} moved into ${(po.moved_into || []).join(", ") || "an earlier delivery"} (one truck)` : ""}
+                </p>
+                <Pill tone={po.status_key === "moved" ? "slate" : ["RECEIVED"].includes(po.status) ? "emerald" : ["SUBMITTED", "DRAFT", "REJECTED"].includes(po.status) ? "amber" : ["CANCELLED", "SHORT_CLOSED"].includes(po.status) ? "slate" : "cyan"}>{po.status_word}</Pill>
               </li>
             ))}
           </ul>
@@ -262,7 +267,8 @@ function Timeline({ events }: { events: OpenOrderEvent[] }) {
   return (
     <ol className="space-y-2">
       {events.map((event) => {
-        const changes = changeLines(event.before, event.after)
+        // The server writes readable sentences with names; the field diff is only a fallback for old events.
+        const changes = event.changes ? event.changes : changeLines(event.before, event.after)
         return (
           <li key={event.id} className="flex gap-3 rounded-lg border border-border bg-[hsl(var(--surface-2))] px-3 py-2.5">
             <Clock3 className="mt-0.5 h-4 w-4 shrink-0 text-signal-cyan-ink" aria-hidden="true" />

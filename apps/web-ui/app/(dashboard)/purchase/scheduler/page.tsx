@@ -93,7 +93,7 @@ function PlannerBody() {
   const bookable = useMemo(() => (data?.open_orders || []).filter((row) => row.can_call_off), [data])
   const gradeById = useMemo(() => Object.fromEntries((data?.grades || []).map((row) => [row.item_id, row])), [data])
 
-  const carriersOf = (itemId: string): Candidate[] => (gradeById[itemId]?.carriers || []).map((row) => ({ id: row.open_order_id, open_po_no: row.open_order_no, supplier_name: row.supplier_name, rate: row.rate, balance_kg: row.line_balance_kg ?? row.balance_kg }))
+  const carriersOf = (itemId: string): Candidate[] => (gradeById[itemId]?.carriers || []).map((row) => ({ id: row.open_order_id, open_po_no: row.open_order_no, supplier_name: row.supplier_name, rate: row.rate, balance_kg: row.available_kg ?? row.line_balance_kg ?? row.balance_kg }))
   const allCandidates: Candidate[] = bookable.map((row) => ({ id: row.id, open_po_no: row.open_po_no, supplier_name: row.supplier_name, balance_kg: row.balance_kg }))
   const oneOff = (grade?: PlannerGrade | null) => setNotice({ tone: "info", text: `No active open PO carries ${grade ? `${grade.item_code} · ${grade.item_name}` : "this grade"}. Make a one-off PO, or propose an arrival on the RM inward calendar for the Owner to approve.`, href: "/purchase/new", linkText: "Create a one-off PO" })
   const bookGrade = (itemId: string, qtyKg: number | null, date: string | null) => {
@@ -245,16 +245,23 @@ function NeedPane({ data, grades, canBook, onSchedule }: { data: PlannerData; gr
                 ) : <p className="mt-1 inline-flex items-center gap-1 text-[12px] font-medium text-signal-emerald-ink"><PackageCheck className="h-3 w-3" aria-hidden="true" />Covered for 30 days</p>}
                 {grade.cheapest ? (
                   <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
-                    <p className="min-w-0 text-[12px] text-muted-foreground">Cheapest open PO: <span className="font-semibold text-foreground">{grade.cheapest.open_order_no}</span> @ {rateKg(grade.cheapest.rate)}{grade.carriers.length > 1 ? ` · ${grade.carriers.length} carry it` : ""}</p>
+                    <p className="min-w-0 text-[12px] text-muted-foreground">
+                      {/* Only open POs with kg left for the grade are offered; a missing rate reads as words, not "@ Rate not agreed". */}
+                      {grade.cheapest.rate !== null && grade.cheapest.rate !== undefined
+                        ? <>Cheapest open PO: <span className="font-semibold text-foreground">{grade.cheapest.open_order_no}</span> at {rateKg(grade.cheapest.rate)}</>
+                        : <>Open PO <span className="font-semibold text-foreground">{grade.cheapest.open_order_no}</span> carries it (rate not agreed yet)</>}
+                      {" · "}{kg(grade.cheapest.available_kg ?? grade.cheapest.line_balance_kg ?? grade.cheapest.balance_kg)} left
+                      {grade.carriers.length > 1 ? ` · ${grade.carriers.length} carry it` : ""}
+                    </p>
                     {canBook ? <button type="button" className={cn(short ? primaryButton : secondaryButton, "!h-8 max-sm:!h-11")} onClick={() => onSchedule(grade)}>Schedule</button> : null}
                   </div>
                 ) : short ? (
                   <p className="mt-1.5 text-[12px] text-muted-foreground">
-                    No open PO carries this grade → one-off PO.{" "}
+                    No open PO has kg left for this grade → one-off PO.{" "}
                     <Link href="/purchase/new" className="font-semibold text-signal-teal-ink underline underline-offset-2">New PO</Link>{" · "}
                     <Link href="/purchase/scheduler/calendar" className="font-semibold text-signal-teal-ink underline underline-offset-2">RM inward calendar</Link>
                   </p>
-                ) : <p className="mt-1.5 text-[12px] text-muted-foreground">No open PO carries this grade.</p>}
+                ) : <p className="mt-1.5 text-[12px] text-muted-foreground">No open PO has kg left for this grade.</p>}
               </li>
             )
           })}

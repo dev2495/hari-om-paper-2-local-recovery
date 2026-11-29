@@ -147,7 +147,8 @@ export default function PurchaseOrderDetailPage() {
       <ScheduledBanner order={order} />
       {order.open_order_id ? (
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-signal-cyan-line bg-signal-cyan-soft px-4 py-2.5 text-[13px] text-signal-cyan-ink" data-testid="po-against-open-po">
-          <span>Against open P.O. <Link href={`/purchase/open-orders/${order.open_order_id}`} className="font-semibold underline underline-offset-2">{order.open_order_no || "open PO"}</Link>{order.delivery_date ? <> · Delivery <span className="font-semibold">{dayLabel(order.delivery_date)} {order.delivery_date.slice(0, 4)}</span></> : null}{order.unscheduled ? " · unscheduled (made at the gate)" : ""}</span>
+          <span>Against open P.O. <Link href={`/purchase/open-orders/${order.open_order_id}`} className="inline-flex min-h-11 items-center font-semibold underline underline-offset-2 sm:min-h-0">{order.open_order_no || "open PO"}</Link>{order.delivery_date ? <> · Delivery <span className="font-semibold">{dayLabel(order.delivery_date)} {order.delivery_date.slice(0, 4)}</span></> : null}{order.unscheduled ? " · unscheduled (made at the gate)" : ""}</span>
+          {order.moved_into?.length ? <span className="font-semibold" data-testid="po-moved-into">Moved into {order.moved_into.join(", ")} (one truck): not a short close.</span> : null}
         </p>
       ) : null}
       {order.metadata_json?.resend_reason && !order.sent_at ? <MessageBar tone="info">{order.metadata_json.resend_reason}. Revision {order.current_revision_no} has to go to the vendor again.</MessageBar> : null}

@@ -13,6 +13,7 @@ import { ProcurementShell, Field, MessageBar, WorkPanel, areaClass, fieldClass, 
 import { ReasonPicker, useReasonChoice } from "@/components/reasons"
 import { useInventoryItems } from "@/hooks/use-inventory"
 import { useVendors } from "@/hooks/use-master-data"
+import { useOpenOrder } from "@/hooks/use-open-orders"
 import { api, purchaseApi } from "@/lib/api"
 import { vendorAddress } from "@/lib/party-formats"
 import { cn } from "@/lib/utils"
@@ -64,8 +65,15 @@ export default function PurchaseOrderEditor({ orderId }: { orderId?: string }) {
   const changeReason = useReasonChoice("PO_REVISION")
   const existingQuery = useQuery({ queryKey: ["purchase-v2", "edit", orderId, activePlant], refetchOnWindowFocus: false, queryFn: () => purchaseApi.getOrder(orderId!), enabled: Boolean(activePlant && activePlant !== "ALL") && Boolean(orderId) })
   const existing = existingQuery.data?.data
-  // A dated PO (called off from an open PO) keeps the open PO rate; only the Owner changes it here.
-  const datedRateLocked = Boolean(existing?.open_order_id) && !isOwner
+  // A dated PO (called off from an open PO) stays on its open PO: same vendor, only its grades, its terms and
+  // contact (as the print shows them); the rate comes from the open PO and only the Owner changes it here.
+  const dated = Boolean(existing?.open_order_id)
+  const datedRateLocked = dated && !isOwner
+  const openOrderQuery = useOpenOrder(dated ? existing.open_order_id : null)
+  const openOrder = openOrderQuery.data
+  const openLineByItem = useMemo(() => Object.fromEntries((openOrder?.lines || []).map((line) => [line.item_id, line])), [openOrder])
+  const datedTerms: string[] = dated ? ((existing?.metadata_json?.terms as string[] | undefined) || openOrder?.terms || []) : []
+  const datedContact: string = dated ? String(existing?.metadata_json?.contact_person || openOrder?.contact_person || "") : ""
   // A draft that was never approved or sent is not a revision: there is no approved document to
   // keep and nothing to re-approve (checker 2026-10-30, RP-PM/34 from the RM calendar).
   const historyQuery = useQuery({ queryKey: ["purchase-v2", "history", orderId, activePlant], refetchOnWindowFocus: false, queryFn: () => purchaseApi.getOrderHistory(orderId!), enabled: Boolean(activePlant && activePlant !== "ALL") && Boolean(orderId) })
@@ -79,7 +87,9 @@ export default function PurchaseOrderEditor({ orderId }: { orderId?: string }) {
   // material standard; a revised older PO keeps whatever it had saved, unseen.
   const itemsQuery = useInventoryItems()
   const vendors = useMemo(() => (Array.isArray(vendorsQuery.data) ? vendorsQuery.data : []), [vendorsQuery.data])
-  const items = useMemo(() => (Array.isArray(itemsQuery.data) ? itemsQuery.data.filter((item: any) => String(item.type) !== "FINISHED_GOOD") : []), [itemsQuery.data])
+  const allItems = useMemo(() => (Array.isArray(itemsQuery.data) ? itemsQuery.data.filter((item: any) => String(item.type) !== "FINISHED_GOOD") : []), [itemsQuery.data])
+  // A dated PO offers only the grades of its open PO.
+  const items = useMemo(() => (dated ? allItems.filter((item: any) => Boolean(openLineByItem[String(item.id)])) : allItems), [allItems, dated, openLineByItem])
   const [header, setHeader] = useState({ category: "RM_PM", supplier_id: "", po_date: today(), expected_date: today(), supplier_contact: "", supplier_address: "", supplier_gst_no: "", ...supplierDetails(null), payment_terms: "60 days from invoice date.", freight_terms: "Freight included in landed rate.", tax_terms: "GST extra as applicable.", delivery_terms: "Delivery as per agreed schedule.", test_report_terms: "Attach PB/GSM/RCT/COBB test report with each delivery.", special_instruction: "FOR AMIGO INDUSTRIES UNIT-2", notes: "" })
   const [lines, setLines] = useState<LineDraft[]>([emptyLine()])
   const [error, setError] = useState("")
@@ -87,7 +97,8 @@ export default function PurchaseOrderEditor({ orderId }: { orderId?: string }) {
   const quantities = Object.entries(lines.reduce((totals, line) => ({ ...totals, [line.uom]: (totals[line.uom] || 0) + Number(line.qty_ordered || 0) }), {} as Record<string, number>)).map(([uom, qty]) => `${qty.toLocaleString("en-IN")} ${unitWord(uom)}`).join(" + ")
   const totalValue = lines.reduce((sum, line) => sum + Number(line.qty_ordered || 0) * Number(line.unit_cost || 0), 0)
 
-  const create = useMutation({ mutationFn: (data: any) => orderId ? purchaseApi.reviseOrder(orderId, { ...data, expected_version: existing.version, ...(draftOnly ? {} : changeReason.payload("change_reason")) }) : purchaseApi.createOrder(data), onSuccess: ({ data }) => router.push(`/purchase/${data.id}`), onError: (caught) => setError(message(caught)) })
+  // A dated draft may carry a reason too: the Owner needs one to go over the open PO (up to +10%).
+  const create = useMutation({ mutationFn: (data: any) => orderId ? purchaseApi.reviseOrder(orderId, { ...data, expected_version: existing.version, ...(draftOnly && !dated ? {} : changeReason.payload("change_reason")) }) : purchaseApi.createOrder(data), onSuccess: ({ data }) => router.push(`/purchase/${data.id}`), onError: (caught) => setError(message(caught)) })
   const setLine = (key: string, patch: Partial<LineDraft>) => setLines((current) => current.map((line) => line.key === key ? { ...line, ...patch } : line))
 
   useEffect(() => {
@@ -123,15 +134,18 @@ export default function PurchaseOrderEditor({ orderId }: { orderId?: string }) {
       setError("Select a vendor and complete every material, quantity and rate before saving."); return
     }
     if (orderId && !draftOnly && !changeReason.validate()) { setError("Choose the reason for this revision before saving it."); return }
+    if (dated && header.expected_date !== existing?.expected_date && header.expected_date < today()) { setError("The delivery date has passed. Pick today or a later day."); return }
+    if (lines.some((line) => (line.unit_cost.split(".")[1] || "").replace(/0+$/, "").length > 4)) { setError("Keep a rate to at most 4 decimals."); return }
     create.mutate({
       requisition_id: requisitionId || undefined,
       request_id: requestKey.current, category: header.category, po_date: header.po_date,
       supplier_id: selectedVendor.id, supplier_name: selectedVendor.name, expected_date: header.expected_date,
       supplier_contact: header.supplier_contact || undefined, supplier_address: header.supplier_address || undefined,
-      supplier_gst_no: header.supplier_gst_no || undefined, payment_terms: header.payment_terms,
+      supplier_gst_no: header.supplier_gst_no || undefined, payment_terms: dated ? undefined : header.payment_terms,
       metadata_json: Object.fromEntries(SUPPLIER_DETAIL_KEYS.filter((key) => header[key]).map((key) => [key, header[key]])),
-      freight_terms: header.freight_terms, tax_terms: header.tax_terms, delivery_terms: header.delivery_terms,
-      test_report_terms: header.test_report_terms, special_instruction: header.special_instruction, notes: header.notes || undefined,
+      // A dated PO prints its open PO's numbered terms: the old free-text term fields are not sent for it.
+      ...(dated ? {} : { freight_terms: header.freight_terms, tax_terms: header.tax_terms, delivery_terms: header.delivery_terms, test_report_terms: header.test_report_terms }),
+      special_instruction: header.special_instruction, notes: header.notes || undefined,
       // A line's own arrival date becomes its dated delivery row (spec 3); without one the PO date is used.
       lines: lines.map((line) => ({ item_id: line.item_id, logical_line_id: line.logical_line_id,
         metadata_json: line.delivery_date ? { ...(line.metadata_json || {}), delivery_date: line.delivery_date } : line.metadata_json, description: line.description || undefined,
@@ -155,23 +169,26 @@ export default function PurchaseOrderEditor({ orderId }: { orderId?: string }) {
   if (orderId && !existing) return <MessageBar tone="error">Purchase order could not load. Refresh before editing.</MessageBar>
   return (
     <ProcurementShell eyebrow={orderId ? `${existing.po_no} / ${draftOnly ? "draft" : "new revision"}` : "Purchasing / create"} title={draftOnly ? "Edit draft purchase order" : orderId ? "Revise purchase order" : "Create purchase order"}
-      description="The server assigns the next RP-PM or OT number. Enter the ordered quantity and rate for each material; paper is ordered in kg. Quality is checked at inward against the material standard.">
+      description={dated ? "A dated PO of an open PO: it keeps its number, its vendor and the open PO's grades, rates and terms. Change the delivery date, the kg or the spec here." : "The server assigns the next RP-PM or OT number. Enter the ordered quantity and rate for each material; paper is ordered in kg. Quality is checked at inward against the material standard."}>
       {error ? <MessageBar tone="error">{error}</MessageBar> : null}
       <form onSubmit={submit} className="space-y-5">
         {!orderId ? <WorkPanel title="Approved requisition" description="Required for tools, spares and other purchases. Select the approved request to fill its material and quantity."><Field label="PR reference"><select className={inputClass} value={requisitionId} onChange={(event) => setRequisitionId(event.target.value)}><option value="">No requisition · RM / PM purchase</option>{requisitions.map((pr: any) => <option key={pr.id} value={pr.id}>{pr.pr_no} · {pr.item_name} · {Number(pr.quantity).toLocaleString("en-IN")} {unitWord(pr.uom)}</option>)}</select></Field>{requisitionsQuery.isError ? <MessageBar tone="error">Approved requisitions could not load. Retry before creating an OT purchase.</MessageBar> : null}</WorkPanel> : null}
         {existing?.open_order_id ? <MessageBar tone="info">Against open P.O. <Link href={`/purchase/open-orders/${existing.open_order_id}`} className="font-semibold underline underline-offset-2">{existing.open_order_no || "open PO"}</Link>{existing.delivery_date ? ` · Delivery ${longDate(existing.delivery_date)}` : ""}. {datedRateLocked ? "The rate comes from the open PO; only the Owner changes it." : "You may change the rate as the Owner; the open PO keeps its own rate."}</MessageBar> : null}
         {draftOnly && existing.source === "SCHEDULE" ? <MessageBar tone="info">Scheduled by the Owner. A change to a quantity, date, vendor or rate needs the Owner&rsquo;s approval before it is sent; a change the Owner makes counts as that approval.</MessageBar> : null}
         {orderId && !draftOnly ? <WorkPanel title="Reason for revision" description="Any vendor, item, quantity, rate, specification or term change creates a fresh draft requiring independent approval. The old approved document remains in history."><ReasonPicker category="PO_REVISION" label="Change reason" value={changeReason.value} onChange={changeReason.setValue} showErrors={changeReason.touched} testIdPrefix="po:revision" /></WorkPanel> : null}
+        {orderId && draftOnly && dated && isOwner ? <WorkPanel title="Reason" description="Needed only to take this delivery over the open PO (you may go up to 10% over)."><ReasonPicker category="PO_REVISION" label="Reason (optional)" value={changeReason.value} onChange={changeReason.setValue} showErrors={false} testIdPrefix="po:revision" /></WorkPanel> : null}
         <WorkPanel title="Document and vendor" description={`PO identity is automatic. Vendor and legal terms are snapshotted into this ${draftOnly ? "draft" : "revision"}.`}>
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             <Field label="Series"><select className={inputClass} disabled={Boolean(orderId)} value={header.category} onChange={(e) => setHeader({ ...header, category: e.target.value })}><option value="RM_PM">RP-PM · Raw / packing</option><option value="OT">OT · Other</option></select></Field>
             <Field label="PO number" hint="server owned"><div className="flex h-11 items-center rounded-lg border border-dashed border-signal-cyan-line bg-signal-cyan-soft px-3 text-sm font-semibold text-signal-cyan-ink">{existing?.po_no || "Assigned after save"}</div></Field>
             <Field label="PO date"><input className={inputClass} type="date" required value={header.po_date} onChange={(e) => setHeader({ ...header, po_date: e.target.value })} /></Field>
-            <Field label="Expected date"><input className={inputClass} type="date" required value={header.expected_date} onChange={(e) => setHeader({ ...header, expected_date: e.target.value })} /></Field>
-            <Field label="Vendor"><select className={inputClass} required value={header.supplier_id} onChange={(e) => { const vendor: any = vendors.find((row: any) => String(row.id) === e.target.value); setHeader({ ...header, supplier_id: e.target.value, ...fromVendor(vendor), ...(vendor?.payment_terms_days != null ? { payment_terms: `${vendor.payment_terms_days} days from invoice date.` } : {}) }) }}><option value="">Select actual vendor</option>{vendors.map((vendor: any) => <option key={vendor.id} value={vendor.id}>{vendor.supplier_code} · {vendor.name}</option>)}</select></Field>
-            <Field label="Contact"><input className={inputClass} value={header.supplier_contact} onChange={(e) => setHeader({ ...header, supplier_contact: e.target.value })} /></Field>
-            <Field label="GSTIN"><input className={cn(inputClass, "font-mono")} data-testid="po-supplier-gstin" value={header.supplier_gst_no} onChange={(e) => setHeader({ ...header, supplier_gst_no: e.target.value.toUpperCase() })} placeholder="Not in vendor master" /></Field>
-            <Field label="Vendor address"><input className={inputClass} value={header.supplier_address} onChange={(e) => setHeader({ ...header, supplier_address: e.target.value })} /></Field>
+            <Field label={dated ? "Delivery date" : "Expected date"} hint={dated ? "prints on the PO" : undefined}><input className={inputClass} type="date" required value={header.expected_date} onChange={(e) => setHeader({ ...header, expected_date: e.target.value })} /></Field>
+            <Field label="Vendor" hint={dated ? "from the open PO" : undefined}><select className={inputClass} required disabled={dated} aria-label="Vendor" value={header.supplier_id} onChange={(e) => { const vendor: any = vendors.find((row: any) => String(row.id) === e.target.value); setHeader({ ...header, supplier_id: e.target.value, ...fromVendor(vendor), ...(vendor?.payment_terms_days != null ? { payment_terms: `${vendor.payment_terms_days} days from invoice date.` } : {}) }) }}><option value="">Select actual vendor</option>{vendors.map((vendor: any) => <option key={vendor.id} value={vendor.id}>{vendor.supplier_code} · {vendor.name}</option>)}</select></Field>
+            {dated
+              ? <Field label="Contact" hint="from the open PO"><div className="flex min-h-11 items-center rounded-lg border border-border bg-muted/60 px-3 text-sm text-foreground sm:min-h-9" data-testid="po-dated-contact">{datedContact || "No contact person on the open PO"}</div></Field>
+              : <Field label="Contact"><input className={inputClass} value={header.supplier_contact} onChange={(e) => setHeader({ ...header, supplier_contact: e.target.value })} /></Field>}
+            <Field label="GSTIN"><input className={cn(inputClass, "font-mono")} data-testid="po-supplier-gstin" readOnly={dated} disabled={dated} value={header.supplier_gst_no} onChange={(e) => setHeader({ ...header, supplier_gst_no: e.target.value.toUpperCase() })} placeholder="Not in vendor master" /></Field>
+            <Field label="Vendor address"><input className={inputClass} readOnly={dated} disabled={dated} value={header.supplier_address} onChange={(e) => setHeader({ ...header, supplier_address: e.target.value })} /></Field>
           </div>
           {header.supplier_id ? <p className="mt-3 text-xs text-muted-foreground" data-testid="po-supplier-details">From the vendor master: {[header.supplier_legal_name && `legal name ${header.supplier_legal_name}`, header.supplier_pan_no && `PAN ${header.supplier_pan_no}`, header.supplier_state && `${header.supplier_state}${header.supplier_state_code ? ` (${header.supplier_state_code})` : ""}`, header.supplier_msme_no && `MSME ${header.supplier_msme_no}`, header.supplier_email].filter(Boolean).join(" · ") || "no GSTIN, PAN or state saved yet. Add them in Masters › Vendors."}</p> : null}
         </WorkPanel>
@@ -183,7 +200,7 @@ export default function PurchaseOrderEditor({ orderId }: { orderId?: string }) {
             <article key={line.key} className="rounded-xl border border-border bg-muted/60 p-4">
               <div className="mb-3 flex items-center justify-between"><h3 className="text-sm font-semibold text-foreground">Line {index + 1}</h3><button type="button" aria-label={`Remove line ${index + 1}`} disabled={lines.length === 1 || Boolean(existing?.lines.find((row: any) => row.logical_line_id === line.logical_line_id)?.qty_received)} onClick={() => setLines((current) => current.filter((row) => row.key !== line.key))} className="flex h-11 w-11 items-center justify-center rounded-lg sm:h-10 sm:w-10 text-muted-foreground hover:bg-signal-rose-soft hover:text-signal-rose-ink disabled:opacity-30"><Trash2 className="h-4 w-4" /></button></div>
               <div className={`grid gap-3 md:grid-cols-2 ${orderId ? "xl:grid-cols-5" : "xl:grid-cols-6"}`}>
-                <Field label="Material"><select className={inputClass} required value={line.item_id} onChange={(e) => { const item = items.find((row: any) => String(row.id) === e.target.value); setLine(line.key, { item_id: e.target.value, description: item?.name || line.description, uom: item?.uom || "KG" }) }}><option value="">{itemsQuery.isLoading ? "Loading materials…" : items.length ? "Select material" : "No materials yet — add them in Masters"}</option>{items.map((item: any) => <option key={item.id} value={item.id}>{item.item_code} · {item.name}</option>)}</select></Field>
+                <Field label="Material" hint={dated ? "grades of the open PO" : undefined}><select className={inputClass} required aria-label={`Line ${index + 1} material`} disabled={dated && Boolean(line.logical_line_id)} value={line.item_id} onChange={(e) => { const item = items.find((row: any) => String(row.id) === e.target.value); const agreed = dated ? openLineByItem[e.target.value]?.rate : undefined; setLine(line.key, { item_id: e.target.value, description: item?.name || line.description, uom: item?.uom || "KG", ...(dated ? { unit_cost: agreed === null || agreed === undefined ? "0" : String(agreed) } : {}) }) }}><option value="">{itemsQuery.isLoading || (dated && openOrderQuery.isLoading) ? "Loading materials…" : items.length ? "Select material" : dated ? "No grade of the open PO" : "No materials yet — add them in Masters"}</option>{items.map((item: any) => <option key={item.id} value={item.id}>{item.item_code} · {item.name}</option>)}</select></Field>
                 <Field label="Description"><input className={inputClass} value={line.description} onChange={(e) => setLine(line.key, { description: e.target.value })} /></Field>
                 <Field label={`Ordered quantity · ${unitWord(line.uom)}`}><input aria-label={`Line ${index + 1} ordered quantity`} className={inputClass} required min={line.uom === "PCS" ? "1" : "0.001"} step={line.uom === "PCS" ? "1" : "0.001"} type="number" value={line.qty_ordered} onChange={(e) => setLine(line.key, { qty_ordered: e.target.value })} /></Field>
                 <Field label={`Rate / ${rateUnit(line.uom)}`} hint={datedRateLocked ? "from the open PO" : undefined}><input className={inputClass} required min="0" step="0.0001" type="number" value={line.unit_cost} readOnly={datedRateLocked} disabled={datedRateLocked} onChange={(e) => setLine(line.key, { unit_cost: e.target.value })} /></Field>
@@ -200,9 +217,15 @@ export default function PurchaseOrderEditor({ orderId }: { orderId?: string }) {
           ))}</div>
         </WorkPanel>
 
-        <WorkPanel title="Terms and authorization" description="These fields print on the saved PO and stay with every revision.">
+        <WorkPanel title="Terms and authorization" description={dated ? `The terms of open PO ${existing?.open_order_no || ""}, as they print on this PO. Amend the open PO to change them.` : "These fields print on the saved PO and stay with every revision."}>
+          {dated ? (
+            <div className="mb-4 rounded-lg border border-border bg-muted/60 px-3 py-2" data-testid="po-dated-terms">
+              <p className="text-[12px] font-semibold text-muted-foreground">Terms and conditions (from the open PO)</p>
+              {datedTerms.length ? <ol className="mt-1 list-decimal space-y-0.5 pl-5 text-[13px] leading-6 text-foreground">{datedTerms.map((term, at) => <li key={at}>{term}</li>)}</ol> : <p className="mt-1 text-[13px] text-muted-foreground">No terms on the open PO.</p>}
+            </div>
+          ) : null}
           <div className="grid gap-4 md:grid-cols-2">
-            {([['Payment terms','payment_terms'],['Freight terms','freight_terms'],['Tax terms','tax_terms'],['Delivery terms','delivery_terms'],['Test report terms','test_report_terms'],['Special instruction','special_instruction']] as const).map(([label, key]) => <Field key={key} label={label}><input className={inputClass} value={header[key]} onChange={(e) => setHeader({ ...header, [key]: e.target.value })} /></Field>)}
+            {(dated ? ([['Special instruction','special_instruction']] as const) : ([['Payment terms','payment_terms'],['Freight terms','freight_terms'],['Tax terms','tax_terms'],['Delivery terms','delivery_terms'],['Test report terms','test_report_terms'],['Special instruction','special_instruction']] as const)).map(([label, key]) => <Field key={key} label={label}><input className={inputClass} value={header[key]} onChange={(e) => setHeader({ ...header, [key]: e.target.value })} /></Field>)}
             <div className="md:col-span-2"><Field label="Internal notes"><textarea className={areaClass} rows={3} value={header.notes} onChange={(e) => setHeader({ ...header, notes: e.target.value })} /></Field></div>
           </div>
         </WorkPanel>

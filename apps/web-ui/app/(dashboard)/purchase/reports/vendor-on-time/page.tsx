@@ -55,6 +55,7 @@ const COLUMNS: FilterColumn<VendorOnTimeRow>[] = [
   { key: "otif", label: "On time in full", value: (row) => row.on_time_in_full },
   { key: "late", label: "Late", value: (row) => row.late },
   { key: "short", label: "Short", value: (row) => row.short },
+  { key: "not_delivered", label: "Not delivered", value: (row) => row.not_delivered ?? 0 },
   { key: "open", label: "Still open", value: (row) => row.open },
   { key: "unscheduled", label: "Unscheduled", value: (row) => row.unscheduled },
   { key: "pct", label: "OTIF", value: (row) => (row.otif_pct === null ? "" : Math.round(row.otif_pct)) },
@@ -76,7 +77,7 @@ export default function VendorOnTimePage() {
 
   return (
     <ProcurementShell eyebrow="Purchase reports" title="Vendor on-time deliveries"
-      description="For each vendor and month: dated POs due, how many came on time and in full, late, short or still open. Dated POs made at the gate are counted apart.">
+      description="For each vendor and month: dated POs due, how many came on time and in full, late, short, not delivered or still open. Only kg QC accepted count. Dated POs made at the gate, moved into another delivery or closed early are counted apart.">
       <section className="erp-panel grid gap-3 rounded-xl p-3 sm:grid-cols-3 sm:p-4" aria-label="Report filters">
         <Field label="From month"><input type="month" className={cn(fieldClass, "max-sm:h-11")} value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} /></Field>
         <Field label="To month" hint={to === thisMonth ? "this month, so far" : undefined}><input type="month" className={cn(fieldClass, "max-sm:h-11")} value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} /></Field>
@@ -90,11 +91,11 @@ export default function VendorOnTimePage() {
       </section>
 
       {totals ? (
-        <section className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6" aria-label="Totals">
-          {[["Due", n(totals.due)], ["On time in full", n(totals.on_time_in_full)], ["Late", n(totals.late)], ["Short", n(totals.short)], ["Still open", n(totals.open)], ["Unscheduled", n(totals.unscheduled)]].map(([label, value]) => (
+        <section className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7" aria-label="Totals">
+          {[["Due", n(totals.due)], ["On time in full", n(totals.on_time_in_full)], ["Late", n(totals.late)], ["Short", n(totals.short)], ["Not delivered", n(totals.not_delivered ?? 0)], ["Still open", n(totals.open)], ["Unscheduled", n(totals.unscheduled)]].map(([label, value]) => (
             <div key={label} className="rounded-xl border border-border bg-card px-3 py-2.5"><p className="text-[12.5px] font-semibold text-muted-foreground">{label}</p><p className="text-xl font-bold tabular-nums text-foreground">{value}</p></div>
           ))}
-          <div className="col-span-2 rounded-xl border border-border bg-card px-3 py-2.5 sm:col-span-3 lg:col-span-6"><p className="text-[12.5px] font-semibold text-muted-foreground">OTIF over the range{to >= thisMonth && from <= thisMonth ? ` · ${monthWords({ month: thisMonth, month_label: monthLabelOf(thisMonth) })}` : ""}</p><OtifCell row={totals} /></div>
+          <div className="col-span-2 rounded-xl border border-border bg-card px-3 py-2.5 sm:col-span-4 lg:col-span-7"><p className="text-[12.5px] font-semibold text-muted-foreground">OTIF over the range{to >= thisMonth && from <= thisMonth ? ` · ${monthWords({ month: thisMonth, month_label: monthLabelOf(thisMonth) })}` : ""}</p><OtifCell row={totals} /></div>
         </section>
       ) : null}
 
@@ -109,13 +110,13 @@ export default function VendorOnTimePage() {
               <li key={`${row.supplier_id}:${row.month}`} className="rounded-xl border border-border bg-card p-3">
                 <div className="flex items-start justify-between gap-2"><p className="min-w-0 break-words font-semibold text-foreground">{row.supplier_name}</p><span className="shrink-0 text-[12.5px] text-muted-foreground">{monthWords(row)}</span></div>
                 <div className="mt-1.5"><OtifCell row={row} /></div>
-                <p className="mt-1.5 text-[12.5px] tabular-nums text-muted-foreground">Due {n(row.due)} · late {n(row.late)} · short {n(row.short)} · open {n(row.open)}{row.unscheduled ? ` · ${n(row.unscheduled)} unscheduled` : ""}</p>
+                <p className="mt-1.5 text-[12.5px] tabular-nums text-muted-foreground">Due {n(row.due)} · late {n(row.late)} · short {n(row.short)} · not delivered {n(row.not_delivered ?? 0)} · open {n(row.open)}{row.unscheduled ? ` · ${n(row.unscheduled)} unscheduled` : ""}</p>
               </li>
             ))}
           </ul>
           <div className="erp-panel hidden overflow-hidden rounded-xl sm:block">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[860px] text-left text-[13px]">
+              <table className="w-full min-w-[940px] text-left text-[13px]">
                 <caption className="sr-only">Vendor on-time deliveries by month</caption>
                 <thead className="border-b border-border bg-muted text-[11.5px] uppercase tracking-[0.05em] text-muted-foreground">
                   <tr>{COLUMNS.map((column) => <th key={column.key} scope="col" aria-sort={table.ariaSort(column.key)} className="px-2 py-1.5 font-semibold">{table.header(column.key)}</th>)}</tr>
@@ -129,6 +130,7 @@ export default function VendorOnTimePage() {
                       <td className="px-3 py-2.5 tabular-nums">{n(row.on_time_in_full)}</td>
                       <td className="px-3 py-2.5 tabular-nums">{n(row.late)}</td>
                       <td className="px-3 py-2.5 tabular-nums">{n(row.short)}</td>
+                      <td className="px-3 py-2.5 tabular-nums">{n(row.not_delivered ?? 0)}</td>
                       <td className="px-3 py-2.5 tabular-nums">{n(row.open)}</td>
                       <td className="px-3 py-2.5 tabular-nums">{n(row.unscheduled)}</td>
                       <td className="px-3 py-2.5"><OtifCell row={row} /></td>
@@ -140,6 +142,11 @@ export default function VendorOnTimePage() {
             <ColumnFilterSummary shown={table.rows.length} total={rows.length} activeCount={table.activeCount} sorted={Boolean(table.sorted)} onClear={table.clearAll} />
           </div>
         </>
+      ) : null}
+      {report.data?.notes?.length ? (
+        <ul className="space-y-1 rounded-lg border border-border bg-[hsl(var(--surface-2))] px-3 py-2 text-[12.5px] leading-5 text-foreground/90" aria-label="Not counted">
+          {report.data.notes.map((note) => <li key={note}>{note}</li>)}
+        </ul>
       ) : null}
       {report.data?.rule ? <p className="flex items-start gap-2 text-[12.5px] leading-5 text-muted-foreground"><Timer className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{report.data.rule}</p> : null}
     </ProcurementShell>

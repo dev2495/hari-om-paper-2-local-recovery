@@ -35,6 +35,10 @@ export type OpenOrderLine = {
   called_off_kg: number
   received_kg: number
   pending_kg: number
+  /** Short-closed on dated POs (the commercial close; it goes back to the balance). */
+  short_closed_kg?: number
+  /** Kg moved into an earlier dated PO (one truck): not a short close. */
+  moved_kg?: number
   balance_kg: number | null
   over_kg: number
   description_rows: [string, string]
@@ -66,6 +70,7 @@ export type OpenOrderSummary = {
   created_by: string
   created_at: string
   can_call_off: boolean
+  plant_id?: string
   /** Included by the planner payload. */
   lines?: OpenOrderLine[]
 }
@@ -79,6 +84,11 @@ export type DatedPoRow = {
   qty_kg: number
   received_kg: number
   short_closed_kg: number
+  /** "moved" when its kg went into an earlier dated PO (one truck). */
+  status_key?: string
+  moved_kg?: number
+  moved_into?: string[]
+  after_valid_till?: boolean
   amount: number
   unscheduled: boolean
 }
@@ -95,6 +105,8 @@ export type OpenOrderEvent = {
   reason_note: string | null
   before: any
   after: any
+  /** Readable "before → after" sentences with names (server-made). */
+  changes?: string[]
   revision_no: number
 }
 
@@ -191,12 +203,15 @@ export type DatedOrderInput = {
   notes?: string | null
   over_release_reason_code?: string
   over_release_reason_note?: string
+  /** OPEN_PO_AMEND reason when the Owner books a rate other than the open PO's. */
+  rate_reason_code?: string
+  rate_reason_note?: string
   lines: DatedLineInput[]
 }
 
-export type DatedPurchaseOrder = PurchaseOrder & { open_order_id?: string | null; open_order_no?: string | null; delivery_date?: string | null; unscheduled?: boolean }
+export type DatedPurchaseOrder = PurchaseOrder & { open_order_id?: string | null; open_order_no?: string | null; delivery_date?: string | null; unscheduled?: boolean; moved_into?: string[] }
 
-export type DatedOrderResult = { purchase_order: DatedPurchaseOrder; release: ReleaseCheck; approved: boolean; message: string }
+export type DatedOrderResult = { purchase_order: DatedPurchaseOrder; release: ReleaseCheck; approved: boolean; message: string; warnings?: string[] }
 
 export type PlannerDelivery = {
   key: string
@@ -229,6 +244,8 @@ export type GradeCarrier = {
   rate: number | null
   line_balance_kg: number | null
   balance_kg: number
+  /** Kg still available for this grade: the line balance (when the grade has a qty) within the open PO balance. */
+  available_kg?: number
 }
 
 export type PlannerGrade = {
@@ -290,6 +307,8 @@ export type PoDocument = {
   against_open_po: string | null
   delivery_date: string | null
   delivery_text: string | null
+  /** A normal PO's "Expected" line: the date, or "As agreed". */
+  expected_text?: string | null
   vendor: { name: string; address: string; gstin: string; contact: string }
   contact_person: string | null
   lines: Array<{ sr: number; item: string; rows: [string, string]; rate_text: string; qty_text: string; amount_text: string; rate_needed: boolean }>
@@ -302,6 +321,7 @@ export type PoDocument = {
   deliveries: Array<{ date_text: string; item: string; qty_text: string; received_text: string; open_text: string; confirmation: string }>
   revision_no: number | null
   approval_text: string | null
+  automatic_revision?: boolean
 }
 
 export type VendorOnTimeRow = {
@@ -313,12 +333,18 @@ export type VendorOnTimeRow = {
   on_time_in_full: number
   late: number
   short: number
+  /** Nothing accepted by the grace day. */
+  not_delivered?: number
   open: number
   unscheduled: number
+  closed_early?: number
+  moved?: number
+  /** Past due but still a draft / waiting for the Owner: not counted. */
+  not_approved?: number
   otif_pct: number | null
 }
 
-export type VendorOnTimeReport = { rows: VendorOnTimeRow[]; totals: Omit<VendorOnTimeRow, "supplier_id" | "supplier_name" | "month" | "month_label"> & Partial<Pick<VendorOnTimeRow, "month_label">>; rule: string }
+export type VendorOnTimeReport = { rows: VendorOnTimeRow[]; totals: Omit<VendorOnTimeRow, "supplier_id" | "supplier_name" | "month" | "month_label"> & Partial<Pick<VendorOnTimeRow, "month_label">>; rule: string; notes?: string[] }
 
 export type OpenOrderListParams = { status?: string; q?: string; supplier_id?: string; item_id?: string; limit?: number; offset?: number }
 

@@ -10,10 +10,12 @@ import { CalendarRange, FileSignature, Plus, Search } from "lucide-react"
 
 import { ColumnFilterSummary, useColumnFilters, type FilterColumn } from "@/components/common/column-filter"
 import { CallOffMeter, MeterLegend, OpenOrderStatusPill, kg, longDate, useOpenOrderRoles } from "@/components/procurement/open-orders/parts"
-import { ProcurementShell, fieldClass, primaryButton, secondaryButton } from "@/components/procurement/procurement-shell"
+import { MessageBar, ProcurementShell, fieldClass, primaryButton, secondaryButton } from "@/components/procurement/procurement-shell"
 import { EmptyQueryState, ErrorState, LoadingState } from "@/components/workspace/query-state"
 import { RoleGate } from "@/components/workspace/role-gate"
+import { useAuth } from "@/context/AuthContext"
 import { useOpenOrders } from "@/hooks/use-open-orders"
+import { usePlants } from "@/hooks/use-system"
 import { openOrderStatusWord, type OpenOrderCounts, type OpenOrderSummary } from "@/lib/api-open-orders"
 import { apiErrorText } from "@/lib/api-rm-calendar"
 import { cn } from "@/lib/utils"
@@ -54,6 +56,11 @@ export default function OpenOrdersPage() {
 function OpenOrdersRegister() {
   const params = useSearchParams(), router = useRouter(), pathname = usePathname()
   const roles = useOpenOrderRoles()
+  // "All plants": read-only list across plants; open one after picking its plant.
+  const { activePlant } = useAuth()
+  const allPlants = activePlant === "ALL"
+  const plants = usePlants()
+  const plantName = (id?: string) => (plants.data as any[] | undefined)?.find((row: any) => String(row.id) === String(id))?.name || "its plant"
   const status = (STATUS_BUTTONS.some((row) => row.key === params.get("status")) ? params.get("status") : "ALL") as StatusKey
   const [search, setSearch] = useState(params.get("q") || "")
   const [query, setQuery] = useState(search)
@@ -72,12 +79,13 @@ function OpenOrdersRegister() {
   }
 
   return (
-    <ProcurementShell eyebrow="Purchasing" title="Open POs"
+    <ProcurementShell eyebrow="Purchasing" title="Open POs" allPlants
       description="The agreement with a vendor: grades, rates and the total kg. Dated POs are called off from it on the purchase planner; this page shows what is called off, received and left."
       actions={<>
         <Link href="/purchase/scheduler" className={secondaryButton}><CalendarRange className="h-4 w-4" aria-hidden="true" />Purchase planner</Link>
-        {roles.canCreate ? <Link href="/purchase/open-orders/new" className={primaryButton} data-testid="open-po-new"><Plus className="h-4 w-4" aria-hidden="true" />New open PO</Link> : null}
+        {roles.canCreate && !allPlants ? <Link href="/purchase/open-orders/new" className={primaryButton} data-testid="open-po-new"><Plus className="h-4 w-4" aria-hidden="true" />New open PO</Link> : null}
       </>}>
+      {allPlants ? <MessageBar tone="info">All plants, read only. Pick a plant in the plant selector to open an open PO or raise a new one.</MessageBar> : null}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6" role="group" aria-label="Status">
         {STATUS_BUTTONS.map((button) => (
           <button key={button.key} type="button" aria-pressed={status === button.key} onClick={() => setStatus(button.key)} data-testid={`open-po-status-${button.key}`}
@@ -114,12 +122,12 @@ function OpenOrdersRegister() {
           <ul className="space-y-2 sm:hidden" data-testid="open-po-cards">
             {table.rows.map((row) => (
               <li key={row.id}>
-                <Link href={`/purchase/open-orders/${row.id}`} className="block rounded-xl border border-border bg-card p-3 active:bg-muted">
+                <Link href={allPlants ? "#" : `/purchase/open-orders/${row.id}`} aria-disabled={allPlants || undefined} onClick={allPlants ? (event) => event.preventDefault() : undefined} className="block rounded-xl border border-border bg-card p-3 active:bg-muted">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="font-bold text-foreground">{row.open_po_no}</p>
                       <p className="break-words text-[13px] font-semibold text-foreground">{row.supplier_name}</p>
-                      <p className="text-[12px] text-muted-foreground">{longDate(row.po_date)} · {row.line_count} grade{row.line_count === 1 ? "" : "s"}{row.valid_till ? ` · valid till ${longDate(row.valid_till)}` : " · no end date"}</p>
+                      <p className="text-[12px] text-muted-foreground">{longDate(row.po_date)} · {row.line_count} grade{row.line_count === 1 ? "" : "s"}{row.valid_till ? ` · valid till ${longDate(row.valid_till)}` : " · no end date"}{allPlants ? ` · ${plantName(row.plant_id)}` : ""}</p>
                     </div>
                     <OpenOrderStatusPill order={row} />
                   </div>
@@ -143,7 +151,7 @@ function OpenOrdersRegister() {
                 <tbody>
                   {table.rows.map((row) => (
                     <tr key={row.id} className="border-b border-border align-top hover:bg-muted/50" data-testid="open-po-row">
-                      <td className="px-3 py-2.5"><Link href={`/purchase/open-orders/${row.id}`} className="whitespace-nowrap font-bold text-signal-teal-ink underline-offset-2 hover:underline">{row.open_po_no}</Link>{row.revision_no > 1 ? <p className="text-[12px] text-muted-foreground">Amendment {row.revision_no - 1}</p> : null}</td>
+                      <td className="px-3 py-2.5">{allPlants ? <span className="whitespace-nowrap font-bold text-foreground">{row.open_po_no}</span> : <Link href={`/purchase/open-orders/${row.id}`} className="whitespace-nowrap font-bold text-signal-teal-ink underline-offset-2 hover:underline">{row.open_po_no}</Link>}{allPlants ? <p className="text-[12px] text-muted-foreground">{plantName(row.plant_id)}</p> : null}{row.revision_no > 1 ? <p className="text-[12px] text-muted-foreground">Amendment {row.revision_no - 1}</p> : null}</td>
                       <td className="whitespace-nowrap px-3 py-2.5">{longDate(row.po_date)}</td>
                       <td className="min-w-[160px] px-3 py-2.5 font-semibold text-foreground">{row.supplier_name}{row.contact_person ? <p className="text-[12px] font-normal text-muted-foreground">{row.contact_person}</p> : null}</td>
                       <td className="max-w-[200px] px-3 py-2.5"><div className="flex flex-wrap gap-1">{row.grades.slice(0, 6).map((grade) => <span key={grade} className="rounded-md border border-border bg-[hsl(var(--surface-2))] px-1.5 text-[11.5px] font-semibold">{grade}</span>)}{row.grades.length > 6 ? <span className="text-[12px] text-muted-foreground">+{row.grades.length - 6}</span> : null}</div></td>
