@@ -1685,7 +1685,7 @@ def main():
         step("3 Incoming QC lock", "fixture bill")(lambda: r1_qc_lock(U))
     if "r3" in parts or "smoke" in parts:
         def fixture():
-            CTX["jc"] = build_ready_job_card(U, pcs=400)
+            CTX["jc"] = build_ready_job_card(U, pcs=600)  # 50 bamboos of 12, 12 boxes of 50
         step("8 Dispatch → trips", "fixture job card with 8 boxes")(fixture)
     if "r3" in parts:
         r3_masters(U)
