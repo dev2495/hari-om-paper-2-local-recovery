@@ -53,6 +53,8 @@ def _ensure_schema_compatibility() -> None:
         connection.execute(text("ALTER TABLE customer ADD COLUMN IF NOT EXISTS category VARCHAR(80)"))
         connection.execute(text("ALTER TABLE customer ADD COLUMN IF NOT EXISTS credit_limit DOUBLE PRECISION"))
         connection.execute(text("ALTER TABLE customer ADD COLUMN IF NOT EXISTS payment_terms VARCHAR(120)"))
+        # Transport (R3, 29 Nov 2026): one-way route km plant -> customer, for planned vs actual trip km.
+        connection.execute(text("ALTER TABLE customer ADD COLUMN IF NOT EXISTS route_km NUMERIC(10,1)"))
         # Billing and dispatch (ship-to) place for the delivery challan (client 2026-10-28), all optional.
         for column_sql in (
             "billing_city VARCHAR(120)",

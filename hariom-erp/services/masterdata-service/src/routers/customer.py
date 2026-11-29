@@ -49,6 +49,8 @@ class CustomerCreate(BaseModel):
     category: Optional[str] = None
     credit_limit: Optional[float] = None
     payment_terms: Optional[str] = None
+    # Transport (R3): one-way route km, plant to customer (blank = not known).
+    route_km: Optional[float] = None
 
 
 class CustomerUpdate(BaseModel):
@@ -83,6 +85,7 @@ class CustomerUpdate(BaseModel):
     category: Optional[str] = None
     credit_limit: Optional[float] = None
     payment_terms: Optional[str] = None
+    route_km: Optional[float] = None
 
 
 class CustomerResponse(BaseModel):
@@ -121,6 +124,7 @@ class CustomerResponse(BaseModel):
     category: Optional[str] = None
     credit_limit: Optional[float] = None
     payment_terms: Optional[str] = None
+    route_km: Optional[float] = None
     created_at: Optional[datetime] = None
 
     model_config = ConfigDict(from_attributes=True)
@@ -357,6 +361,19 @@ def _for_response(model: models.Customer) -> models.Customer:
     return model
 
 
+def _route_km(value) -> Optional[float]:
+    """One-way route km (transport R3): blank clears it; otherwise a number from 0 to 5,000 km, one decimal."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="Route km must be a number of km, for example 135.")
+    if number != number or number < 0 or number > 5000:
+        raise HTTPException(status_code=422, detail="Route km must be between 0 and 5,000 km (one way, plant to customer).")
+    return round(number, 1)
+
+
 def _customer_payload(data: dict) -> dict:
     data = _clean_details(data)
     address = data.get("address")
@@ -390,6 +407,7 @@ def _customer_payload(data: dict) -> dict:
         "category": (data.get("category") or None),
         "credit_limit": data.get("credit_limit"),
         "payment_terms": (data.get("payment_terms") or None),
+        "route_km": _route_km(data.get("route_km")),
         **{key: data.get(key) for key in _PLACE_FIELDS},
     }
 
@@ -450,6 +468,8 @@ def _apply_customer_update(model: models.Customer, update_data: dict) -> None:
             model.credit_limit = None
     if "payment_terms" in update_data:
         model.payment_terms = update_data.get("payment_terms") or None
+    if "route_km" in update_data:
+        model.route_km = _route_km(update_data.get("route_km"))
     for key in _PLACE_FIELDS:
         if key in update_data:
             setattr(model, key, update_data.get(key))

@@ -11,6 +11,8 @@ LANDING_PRIORITY = [
     "Store",
     "Dispatch",
     "Sales",
+    # Transport desk (R3, 29 Nov 2026): trips, fuel, maintenance, driver pay, transport reports. Lands on /transport/trips.
+    "Transport",
     # Narrow desk roles (client request 2026-10-11): each owns one store/quality desk.
     "InwardQC",
     # In-process (stage) QC desk role (client request 2026-10-18).
@@ -49,6 +51,7 @@ ROLE_TO_LANDING = {
     "GRN": "GRN",
     "RMIssue": "RMIssue",
     "Watchman": "Watchman",
+    "Transport": "Transport",
 }
 
 LEGACY_ROLE_NAMES = sorted({role for role in ROLE_TO_LANDING if role not in BUSINESS_ROLE_SET})
@@ -68,6 +71,7 @@ LANDING_LABELS = {
     "RMIssue": "Raw Material Issue",
     "Operator": "Operator",
     "Watchman": "Watchman (gate)",
+    "Transport": "Transport",
 }
 
 ROLE_CAPABILITIES = {
@@ -168,6 +172,10 @@ ROLE_CAPABILITIES = {
         "summary": "QR scan, assigned job card, and simple floor input only.",
         "permissions": ["operator:scan", "production:entry"],
     },
+    "Transport": {
+        "summary": "Company vehicles and trips: close trips with km and expenses, fuel log, maintenance, tyres and batteries, driver pay, and the transport cost reports.",
+        "permissions": ["transport:manage", "reports:view"],
+    },
     "Watchman": {
         "summary": "Gate desk only: let visitors in and out, photograph bills coming in and goods going out with the Tally bill number. Sees only their own gate entries of the day.",
         "permissions": ["gate:desk"],
@@ -188,6 +196,7 @@ OVERRIDE_RIGHTS = [
     {"key": "rm_issue", "label": "Raw material issue rights", "roles": ["RMIssue"]},
     {"key": "operator", "label": "QR operator rights", "roles": ["Operator"]},
     {"key": "watchman", "label": "Gate desk (watchman) rights", "roles": ["Watchman"]},
+    {"key": "transport", "label": "Transport (trips, fuel, maintenance) rights", "roles": ["Transport"]},
     {"key": "reports", "label": "Reports and analytics visibility", "roles": ["Owner"]},
     {"key": "system", "label": "System setup rights", "roles": ["Admin"]},
 ]

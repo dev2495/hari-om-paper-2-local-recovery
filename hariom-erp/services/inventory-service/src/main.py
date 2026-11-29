@@ -898,6 +898,18 @@ def ensure_gate_goods_out_schema() -> None:
 ensure_gate_goods_out_schema()
 
 
+def ensure_vault_vehicle_links_schema() -> None:
+  """Doc Vault link types VEHICLE / MAINTENANCE (transport R3, alembic 019_vault_vehicle_links); see src/schema_vault_links.py."""
+  from .schema_vault_links import VAULT_LINK_SCHEMA_STATEMENTS
+
+  with engine.begin() as connection:
+    for statement in VAULT_LINK_SCHEMA_STATEMENTS:
+      connection.execute(text(statement))
+
+
+ensure_vault_vehicle_links_schema()
+
+
 def backfill_fail_accept_concession_eligibility() -> dict[str, int]:
     """Classify pre-existing FAIL+ACCEPT inspections that never got a concession.
 

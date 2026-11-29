@@ -71,6 +71,8 @@ ROLE_KINDS: dict[str, frozenset[str]] = {
     "InwardQC": MATERIAL_KINDS,
     "QC": MATERIAL_KINDS,
     "Dispatch": OUTWARD_KINDS,
+    # Transport (R3, 29 Nov 2026): garage / fuel bills and vehicle papers, kept against the vehicle or the entry.
+    "Transport": frozenset({"EXPENSE_BILL", "OTHER"}),
 }
 WATCHMAN_ROLE = "Watchman"
 VAULT_ROLES = sorted(FULL_ACCESS_ROLES | set(ROLE_KINDS) | {WATCHMAN_ROLE})

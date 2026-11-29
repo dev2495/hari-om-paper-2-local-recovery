@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, JSON, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, JSON, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 
@@ -196,6 +196,8 @@ class Customer(Base):
     category = Column(String(80), nullable=True)
     credit_limit = Column(Float, nullable=True)
     payment_terms = Column(String(120), nullable=True)
+    # Transport (R3, 29 Nov 2026): one-way route km, plant to this customer; startup ALTER TABLE adds it.
+    route_km = Column(Numeric(10, 1), nullable=True)
     plant_id = Column(String(50), nullable=False, index=True, default="PLANT-1")
     active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=datetime.utcnow)
