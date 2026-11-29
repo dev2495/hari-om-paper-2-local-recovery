@@ -157,7 +157,23 @@ function IssueHistory() {
         >
           {query.data?.truncated ? <MessageBar tone="info">Only the newest {rows.length} issues are shown. Narrow the dates to see the rest.</MessageBar> : null}
           {query.isLoading ? <p className="py-6 text-center text-sm text-muted-foreground">Loading issues…</p> : rows.length ? (
-            <div className="overflow-x-auto" data-testid="issue-history-table">
+            <>
+            {/* Phone: one card per issue (the 8-column table only scrolled sideways at 375 px). */}
+            <ul className="space-y-2 sm:hidden" data-testid="issue-history-cards">
+              {rows.map((row) => (
+                <li key={row.id} className="rounded-xl border border-border bg-card p-3 text-[13px]">
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="min-w-0"><span className="block font-semibold">{row.item_name}</span><span className="block font-mono text-[12px] text-muted-foreground">{row.lot || row.item_code}</span></span>
+                    <span className="shrink-0 font-semibold tabular-nums">{qtyText(row.qty, row.uom as any)}</span>
+                  </div>
+                  <p className="mt-1 text-[12.5px] text-muted-foreground">{shiftName(row)} · {dayText(row.backdated ? row.day : (istDate(row.issued_at) || row.day))}{row.backdated ? "" : ` · ${istTime(row.issued_at) || "—"}`} · {row.to}</p>
+                  {row.backdated ? (
+                    <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[12px] text-muted-foreground"><Chip tone="amber" size="xs" icon={History}>Back-dated</Chip>typed {dayText(istDate(row.entered_at))} {istTime(row.entered_at)}{row.backdated_by || row.issued_by ? ` by ${who(row.backdated_by || row.issued_by || "")}` : ""}</p>
+                  ) : row.issued_by ? <p className="mt-1 text-[12px] text-muted-foreground">by {who(row.issued_by)}</p> : null}
+                </li>
+              ))}
+            </ul>
+            <div className="hidden overflow-x-auto sm:block" data-testid="issue-history-table">
               <table className="tube-grid w-full min-w-[980px] !text-[13px]">
                 <thead><tr><th>Date · time</th><th>Shift</th><th>Material</th><th>Reel / lot</th><th className="num">Quantity</th><th>Went to</th><th>Issued by</th><th>Picked from</th></tr></thead>
                 <tbody>
@@ -184,6 +200,7 @@ function IssueHistory() {
                 </tbody>
               </table>
             </div>
+            </>
           ) : (
             <div className="rounded-xl border border-dashed border-border p-6 text-center text-[13px] text-muted-foreground" data-testid="issue-history-empty">
               <History className="mx-auto mb-2 h-6 w-6" aria-hidden="true" />
