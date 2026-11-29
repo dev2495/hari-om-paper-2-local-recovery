@@ -15,14 +15,17 @@ import {
 } from "@/components/transport/transport-ui"
 import { Segmented } from "@/components/workspace/segmented"
 import { LoadingState, ErrorState } from "@/components/workspace/query-state"
+import { usePeopleVersion } from "@/hooks/use-people"
 import { useDrivers, useTrip, useTripMutations, useVehicles } from "@/hooks/use-transport"
 import type { Driver, TransportMode, Trip, TripPurpose } from "@/lib/api-transport"
 import {
   FLAG_LABEL, PURPOSE_LABEL, age, canTrip, day, dayTime, kg, km, money, normaliseVehicleNo, perKg, shareByKg, todayIst, vehicleFitsMode,
 } from "@/lib/transport-format"
+import { personLabel } from "@/lib/people"
 import { cn } from "@/lib/utils"
 
-const who = (value: string | null | undefined) => String(value || "").split("@")[0] || "—"
+// The person's name from the directory (not the login), as the rest of the app shows people.
+const who = (value: string | null | undefined) => personLabel(value)
 
 /** An open trip as a card with its inline close form. */
 export function OpenTripCard({ trip, drivers, canClose, onOpen, onClosed }: { trip: Trip; drivers: Map<string, Driver>; canClose: boolean; onOpen: () => void; onClosed?: (trip: Trip) => void }) {
@@ -86,6 +89,7 @@ export function OpenTripCard({ trip, drivers, canClose, onOpen, onClosed }: { tr
 /** Everything about one trip, its cost per challan and its history. */
 export function TripDrawer({ tripId, onClose, drivers }: { tripId: string | null; onClose: () => void; drivers: Map<string, Driver> }) {
   const query = useTrip(tripId)
+  usePeopleVersion() // names appear once the people directory loads
   const access = useTransportAccess()
   const { voidTrip } = useTripMutations()
   const [mode, setMode] = useState<"view" | "edit-closed" | "edit-open" | "void">("view")
