@@ -487,3 +487,14 @@ module.exports.inward = async function inward(browser, vendorName, poNo) {
   await shot(page, "purchase-goods-inward-open-po-actions-desktop-light", { full: false })
   await page.context().close()
 }
+
+/** One screen in four views: one <email> <url> <name>. */
+module.exports.one = async function one(browser, email, url, name) {
+  for (const [size, theme] of [["desktop", "light"], ["desktop", "dark"], ["phone", "light"], ["phone", "dark"]]) {
+    const page = await newPage(browser, email, { size, theme })
+    await go(page, url, 6000)
+    await shot(page, `${name}-${size}-${theme}`)
+    console.log(name, size, theme, "overflow", await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
+    await page.context().close()
+  }
+}

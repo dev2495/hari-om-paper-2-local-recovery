@@ -47,9 +47,10 @@ export function DeliveryChip({ delivery, dense = false, onOpen, onDragStart }: {
       <span className="flex min-w-0 items-center gap-1 font-semibold">
         <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
         <span className="truncate">{delivery.po_no}</span>
-        <span className="ml-auto shrink-0 tabular-nums">{kg(amount).replace(" kg", dense ? "" : " kg")}</span>
+        {dense ? <span className="ml-auto shrink-0 tabular-nums">{kg(amount).replace(" kg", "")}</span> : null}
       </span>
-      {dense ? null : <span className="block truncate font-medium opacity-90">{delivery.supplier_name} · {delivery.status_label}</span>}
+      {/* The kg goes on the second line so a day cell (about 95 px at 1366) still shows the whole PO no. */}
+      {dense ? null : <span className="block truncate font-medium opacity-90"><span className="tabular-nums">{kg(amount)}</span> · {delivery.supplier_name} · {delivery.status_label}</span>}
     </button>
   )
 }
