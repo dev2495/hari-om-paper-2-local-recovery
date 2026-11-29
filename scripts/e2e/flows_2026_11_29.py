@@ -375,7 +375,7 @@ def r3_dispatch(U, jc):
     F, t, d = "8 Dispatch → trips", U["transport"], U["dispatch"]
     boxes = [b for b in (d.get(f"/api/production/job-cards/{jc['job_card_id']}/boxes").get("boxes") or []) if str(b.get("status", "")).upper() == "PACKED" and not b.get("dispatch_id")]
     boxes = sorted(boxes, key=lambda b: b.get("seq_no") or 0)
-    check(F, "fixture job card has 6 ready boxes", len(boxes) >= 6, [(b.get("box_code"), b.get("status")) for b in boxes])
+    check(F, "fixture job card has 8 ready boxes", len(boxes) >= 8, [(b.get("box_code"), b.get("status")) for b in boxes])
     vc, drv = CTX["vc"], CTX["drivers"]["Anil"]
     company = {"mode": "COMPANY", "vehicle_id": vc["id"], "vehicle_no": vc["vehicle_no"], "driver_id": drv["id"], "driver_name": drv["name"],
                "driver_phone": drv.get("phone"), "helpers": 1, "trip_action": "JOIN"}
@@ -418,15 +418,38 @@ def r3_dispatch(U, jc):
               {"challans": len(full["challans"]), "flags": full["flags"], "kg": full["total_kg"]})
         CTX["T1"] = full
 
-    @step(F, "'Start a new trip instead' opens a second trip")
+    @step(F, "'Start a new trip' without the closing km: the challan still seals, the link waits (FAILED)")
     def _():
+        # Review 29 Nov 2026 (M5): a vehicle has one open trip. 'Start a new trip' needs the open trip's closing km;
+        # without it the seal never fails, the trip link waits and Transport links it on the Trips desk.
         r = seal(U, jc, boxes[2], {**company, "trip_action": "NEW"})
         assert r.status_code == 200, r.text[:300]
+        link = (r.json().get("dispatch_snapshot") or {}).get("transport_link") or {}
+        CTX["d_new"] = r.json()
+        unlinked = [x["dispatch_id"] for x in rows(t.get(f"{T}/trips/unlinked"))]
+        check(F, "'Start a new trip' without the closing km: the challan still seals, the link waits (FAILED)",
+              link.get("status") == "FAILED" and "closing km" in (link.get("error") or "") and CTX["d_new"]["id"] in unlinked, link)
+
+    @step(F, "'Start a new trip' with the closing km: the open trip closes there, the new one starts from it")
+    def _():
+        # Transport links that challan with the closing km (as the challan would have sent it): T1 closes at 1,060 km
+        # (flagged 'Expenses to add'), and T2 opens at 1,060 km with this challan.
+        res = t.post(f"{T}/trips/attach-dispatch/{CTX['d_new']['id']}", {"vehicle_id": vc["id"], "trip_action": "NEW", "previous_closing_km": 1060})
+        t1 = t.get(f"{T}/trips/{CTX['T1']['id']}")
+        CTX["T2"] = res["trip"]
         open_now = t.get(f"{T}/vehicles/{vc['id']}/open-trip")
-        trips = rows(t.get(f"{T}/trips", params={"status": "ALL", "vehicle_id": vc["id"]}))
-        CTX["T2"] = next(x for x in trips if x["id"] != CTX["T1"]["id"] and x["status"] != "VOID")
-        check(F, "'Start a new trip instead' opens a second trip", CTX["T2"]["id"] != CTX["T1"]["id"] and len(CTX["T2"]["challans"]) == 1,
-              {"trips": [(x["trip_no"], x["status"], len(x["challans"])) for x in trips], "open_trip": open_now and open_now.get("trip_no")})
+        check(F, "'Start a new trip' with the closing km: the open trip closes there, the new one starts from it",
+              t1["status"] == "CLOSED" and near(t1["closing_km"], 1060) and "EXPENSES_PENDING" in t1["flags"] and near(CTX["T2"]["opening_km"], 1060)
+              and len(CTX["T2"]["challans"]) == 1 and open_now and open_now["id"] == CTX["T2"]["id"] and res["transport_link"].get("closed_trip_no") == t1["trip_no"],
+              {"T1": (t1["status"], t1["closing_km"], t1["flags"]), "T2": (CTX["T2"]["trip_no"], CTX["T2"]["opening_km"]), "open": open_now and open_now.get("trip_no")})
+        CTX["T1"] = t1
+
+    @step(F, "one open trip per vehicle: a manual trip on it is refused naming the open trip")
+    def _():
+        r = t.req("POST", f"{T}/trips", {"purpose": "PICKUP", "mode": "COMPANY", "vehicle_id": vc["id"], "driver_id": drv["id"], "trip_date": TODAY.isoformat()})
+        detail = r.json().get("detail") if r.status_code != 500 else r.text
+        check(F, "one open trip per vehicle: a manual trip on it is refused naming the open trip",
+              r.status_code == 409 and CTX["T2"]["trip_no"] in str(detail) and "one open trip" in str(detail), (r.status_code, detail))
 
     @step(F, "transporter challan with freight")
     def _():
@@ -440,6 +463,21 @@ def r3_dispatch(U, jc):
         check(F, "transporter challan with freight", trip["mode"] == "TRANSPORTER" and near(trip.get("freight_amount"), 2500) and trip["status"] == "OPEN",
               {k: trip.get(k) for k in ("trip_no", "mode", "freight_amount", "transporter_name", "status")})
 
+    @step(F, "second challan on the hired truck keeps its LR no. and freight (trip freight = sum)")
+    def _():
+        tp = CTX["tp"]
+        r = seal(U, jc, boxes[6], {"mode": "TRANSPORTER", "transporter_id": tp["id"], "transporter_name": tp["name"], "transporter_phone": tp["phone"],
+                                   "vehicle_no": f"gj 05 tr {RUN}", "driver_name": "Ramesh", "lr_no": f"LR2-{RUN}", "freight_amount": 1500})
+        assert r.status_code == 200, r.text[:300]
+        snap = r.json().get("dispatch_snapshot") or {}
+        trip = t.get(f"{T}/trips/{CTX['T3']['id']}")
+        CTX["T3"] = trip
+        lines = sorted((c.get("lr_no"), c.get("freight_amount")) for c in trip["challans"])
+        check(F, "second challan on the hired truck keeps its LR no. and freight (trip freight = sum)",
+              (snap.get("transport_link") or {}).get("trip_id") == trip["id"] and near(trip["freight_amount"], 4000)
+              and lines == sorted([(f"LR-{RUN}", 2500.0), (f"LR2-{RUN}", 1500.0)]) and snap["transport"]["vehicle_no"] == f"GJ-05TR-{RUN}",
+              {"freight": trip["freight_amount"], "lines": lines, "typed": snap.get("transport", {}).get("vehicle_no")})
+
     @step(F, "customer pickup challan → closed ₹0 trip")
     def _():
         r = seal(U, jc, boxes[4], {"mode": "CUSTOMER_PICKUP", "vehicle_no": f"MH04PK{RUN}", "driver_name": "Customer driver"})
@@ -448,6 +486,25 @@ def r3_dispatch(U, jc):
         CTX["T4"] = trip
         check(F, "customer pickup challan → closed ₹0 trip", trip["status"] == "CLOSED" and trip.get("cost") and near(trip["cost"]["running"], 0),
               {k: trip.get(k) for k in ("trip_no", "status", "cost")})
+
+    @step(F, "company vehicle not in the master: seals PENDING_VEHICLE; Transport adds it and links")
+    def _():
+        r = seal(U, jc, boxes[7], {"mode": "COMPANY", "vehicle_no": f"gj05pv{RUN}", "driver_name": "Typed Driver", "driver_phone": "9000000002"})
+        assert r.status_code == 200, r.text[:300]
+        dispatch = r.json()
+        link = (dispatch.get("dispatch_snapshot") or {}).get("transport_link") or {}
+        listed = next((x for x in rows(t.get(f"{T}/trips/unlinked")) if x["dispatch_id"] == dispatch["id"]), {})
+        early = t.req("POST", f"{T}/trips/attach-dispatch/{dispatch['id']}", {})
+        added = t.post(f"{T}/vehicles", {"vehicle_no": f"GJ05PV{RUN}", "vehicle_type": "TEMPO", "fuel_type": "DIESEL", "opening_odometer_km": 3000,
+                                         "opening_odometer_date": TODAY.isoformat()})
+        done = t.post(f"{T}/trips/attach-dispatch/{dispatch['id']}", {})
+        CTX["v_pending"], CTX["T_pending"] = added, done["trip"]
+        check(F, "company vehicle not in the master: seals PENDING_VEHICLE; Transport adds it and links",
+              link.get("status") == "PENDING_VEHICLE" and link.get("vehicle_no") == f"GJ-05PV-{RUN}" and listed.get("status") == "PENDING_VEHICLE"
+              and early.status_code == 409 and done["transport_link"]["status"] == "LINKED" and done["trip"]["vehicle_id"] == added["id"]
+              and near(done["trip"]["opening_km"], 3000) and done["trip"]["driver_name"] == "Typed Driver"
+              and not any(x["dispatch_id"] == dispatch["id"] for x in rows(t.get(f"{T}/trips/unlinked"))),
+              {"link": link, "listed": listed.get("status"), "early": early.status_code, "done": done.get("transport_link")})
 
     F18 = "18 Smoke old paths"
 
@@ -523,20 +580,28 @@ def r3_trips(U):
 
     @step(F, "closing < opening refused")
     def _():
-        r = t.req("POST", f"{T}/trips/{T1['id']}/close", {"opening_km": 1000, "closing_km": 990, **exp1})
+        r = t.req("POST", f"{T}/trips/{T2['id']}/close", {"opening_km": 1060, "closing_km": 1050, **exp2})
         check(F, "closing < opening refused", r.status_code == 422, r.text[:160])
 
     @step(F, "> 1,500 km needs the tick")
     def _():
-        r = t.req("POST", f"{T}/trips/{T1['id']}/close", {"opening_km": 1000, "closing_km": 2600, **exp1})
-        check(F, "> 1,500 km needs the tick", r.status_code == 422 and "1,500" in r.text or "1500" in r.text, r.text[:160])
+        r = t.req("POST", f"{T}/trips/{T2['id']}/close", {"opening_km": 1060, "closing_km": 2700, **exp2})
+        check(F, "> 1,500 km needs the tick", r.status_code == 422 and ("1,500" in r.text or "1500" in r.text), r.text[:160])
 
-    @step(F, "close T1 (60 km, expenses)")
+    @step(F, "opening km below the last reading refused (out-of-order km)")
     def _():
-        c = d.post(f"{T}/trips/{T1['id']}/close", {"opening_km": 1000, "closing_km": 1060, **exp1})
+        r = t.req("POST", f"{T}/trips/{T2['id']}/close", {"opening_km": 1030, "closing_km": 1100, **exp2})
+        check(F, "opening km below the last reading refused (out-of-order km)", r.status_code == 422 and "below the last reading" in r.text, r.text[:200])
+
+    @step(F, "T1 (closed from the challan at 60 km): Dispatch adds its expenses once, no reason")
+    def _():
+        c = d.patch(f"{T}/trips/{T1['id']}", exp1)
+        again = d.req("PATCH", f"{T}/trips/{T1['id']}", {"toll": 60})
         CTX["T1"] = c
-        check(F, "close T1 (60 km, expenses)", c["status"] == "CLOSED" and near(c["actual_km"], 60) and near(c["expenses_total"], 600) and "KM_OVER_ROUTE" not in c["flags"],
-              {k: c.get(k) for k in ("trip_no", "actual_km", "expenses_total", "flags")})
+        check(F, "T1 (closed from the challan at 60 km): Dispatch adds its expenses once, no reason",
+              c["status"] == "CLOSED" and near(c["actual_km"], 60) and near(c["expenses_total"], 600) and "KM_OVER_ROUTE" not in c["flags"]
+              and "EXPENSES_PENDING" not in c["flags"] and again.status_code == 403,
+              {**{k: c.get(k) for k in ("trip_no", "actual_km", "expenses_total", "flags")}, "again": again.status_code})
 
     @step(F, "over-route flagged (T2 400 km vs route 270)")
     def _():
@@ -546,11 +611,22 @@ def r3_trips(U):
         check(F, "T2 ('start a new trip' while T1 was out) opens at T1's closing km once T1 closes", near(t2["opening_km"], 1060), t2["opening_km"])
         check(F, "over-route flagged (T2 400 km vs route 270)", "KM_OVER_ROUTE" in c["flags"] and near(c["actual_km"], 400), c["flags"])
 
+    @step(F, "a closed trip edited into the next trip's km is refused (overlap)")
+    def _():
+        r = pm.req("PATCH", f"{T}/trips/{T1['id']}", {"closing_km": 1100, "reason": "odometer re-read"})
+        km_rep = t.get(f"{T}/reports/km")
+        row = next((x for x in rows(km_rep) if x.get("vehicle_id") == CTX["vc"]["id"]), {})
+        check(F, "a closed trip edited into the next trip's km is refused (overlap)",
+              r.status_code == 422 and "overlaps trip" in r.text and near(row.get("trip_km"), 460),
+              (r.status_code, r.text[:200], row.get("trip_km")))
+
     @step(F, "transporter trip closes with freight + bill no., km optional")
     def _():
-        c = t.post(f"{T}/trips/{CTX['T3']['id']}/close", {"freight_amount": 2500, "transporter_bill_no": f"SG-{RUN}"})
+        lines = [{"dispatch_id": x["dispatch_id"], "lr_no": x.get("lr_no"), "freight_amount": x.get("freight_amount")} for x in CTX["T3"]["challans"]]
+        c = t.post(f"{T}/trips/{CTX['T3']['id']}/close", {"challans": lines, "transporter_bill_no": f"SG-{RUN}"})
         CTX["T3"] = c
-        check(F, "transporter trip closes with freight + bill no., km optional", c["status"] == "CLOSED" and near(c["cost"]["running"], 2500), c.get("cost"))
+        check(F, "transporter trip closes with freight + bill no., km optional", c["status"] == "CLOSED" and near(c["cost"]["running"], 4000)
+              and near(c["cost"]["per_kg_running"], 4000 / float(c["total_kg"]), 0.006), c.get("cost"))
 
     @step(F, "closed trip cost = hand calculation (fuel ₹/km of the month)")
     def _():
@@ -587,6 +663,23 @@ def r3_trips(U):
         check(F, "manual service trip; void a trip with no challans; a trip with challans can't be voided",
               m["purpose"] == "SERVICE" and v["status"] == "VOID" and r.status_code == 409 and c2["status"] == "CLOSED" and not c2["challans"],
               (m["trip_no"], v["status"], r.status_code, c2.get("cost")))
+
+    @step(F, "oversized numbers and impossible dates are plain 422s")
+    def _():
+        vd = CTX["vd"]
+        probe = t.post(f"{T}/trips", {"purpose": "OTHER", "mode": "COMPANY", "vehicle_id": vd["id"], "driver_name": "Bounds", "trip_date": TODAY.isoformat()})
+        tries = {
+            "closing km 1e12": t.req("POST", f"{T}/trips/{probe['id']}/close", {"opening_km": probe["opening_km"], "closing_km": 1e12}),
+            "toll 1e15": t.req("POST", f"{T}/trips/{probe['id']}/close", {"opening_km": probe["opening_km"], "closing_km": float(probe["opening_km"]) + 5, "toll": 1e15}),
+            "helpers 1e12": t.req("POST", f"{T}/trips/{probe['id']}/close", {"opening_km": probe["opening_km"], "closing_km": float(probe["opening_km"]) + 5, "helpers": 1e12}),
+            "fuel qty 1e9": t.req("POST", f"{T}/fuel", {"date": TODAY.isoformat(), "vehicle_id": vd["id"], "qty": 1e9, "rate": 90, "paid_by": "CASH"}),
+            "fuel dated 2999": t.req("POST", f"{T}/fuel", {"date": "2999-11-29", "vehicle_id": vd["id"], "qty": 5, "rate": 90, "paid_by": "CASH"}),
+            "capacity 1e12": t.req("POST", f"{T}/vehicles", {"vehicle_no": f"GJ05BD{RUN}", "vehicle_type": "TEMPO", "fuel_type": "DIESEL", "capacity_kg": 1e12}),
+            "trip dated 2999": t.req("POST", f"{T}/trips", {"purpose": "PICKUP", "mode": "TRANSPORTER", "vehicle_no": f"GJ05BT{RUN}", "driver_name": "X", "transporter_name": "Y", "trip_date": "2999-01-01"}),
+        }
+        t.post(f"{T}/trips/{probe['id']}/void", {"reason": "e2e bounds probe"})
+        out = {k: (r.status_code, (r.json().get("detail") if r.headers.get("content-type", "").startswith("application/json") else r.text)[:90]) for k, r in tries.items()}
+        check(F, "oversized numbers and impossible dates are plain 422s", all(code == 422 and isinstance(detail, str) and detail for code, detail in out.values()), out)
 
     @step(F, "trip list counts + awaiting km filter")
     def _():
@@ -704,10 +797,11 @@ def r3_reports(U):
             company = Decimal("821.60") + 600 + 250  # all of vc's month fuel goes to its two trips, plus their expenses
             if basis == "full":
                 company += Decimal(13000)  # the spare change on vc this month, spread over the same 460 km
-            want = company + 2500  # + transporter freight; the pickup is ₹0
+            want = company + 4000  # + transporter freight (2 LRs: ₹2,500 + ₹1,500); the pickup is ₹0
             d_cost = Decimal(str(after["cost"])) - Decimal(str(before["cost"]))
             d_kg = float(after["kg"]) - float(before["kg"])
-            check(F, f"customer ₹/kg = hand calculation ({basis})", near(d_cost, want, 0.03) and near(d_kg, 4.6 * 5, 0.05) and near(after["cost_per_kg"], float(after["cost"]) / float(after["kg"]), 0.006),
+            # 6 costed challans of 4.6 kg: T1 ×2, T2, T3 ×2 (hired truck), the pickup; the not-yet-closed trip is not costed.
+            check(F, f"customer ₹/kg = hand calculation ({basis})", near(d_cost, want, 0.03) and near(d_kg, 4.6 * 6, 0.05) and near(after["cost_per_kg"], float(after["cost"]) / float(after["kg"]), 0.006),
                   {"delta_cost": str(d_cost), "want": str(want), "delta_kg": d_kg, "row": {k: after.get(k) for k in ("trips", "kg", "cost", "cost_per_kg")}})
 
     @step(F, "all 8 reports load with rows, totals and notes")
@@ -737,6 +831,9 @@ def r3_reports(U):
     @step(F, "notes explain gaps (vehicle with no fuel)")
     def _():
         v = CTX["v7527"]  # never fuelled: a short manual trip gives it km with no fuel
+        left = t.get(f"{T}/vehicles/{v['id']}/open-trip")
+        if left:
+            t.post(f"{T}/trips/{left['id']}/close", {"opening_km": left["opening_km"], "closing_km": float(left["opening_km"] or 0) + 1})
         m = t.post(f"{T}/trips", {"purpose": "OTHER", "mode": "COMPANY", "vehicle_id": v["id"], "driver_name": "Yard driver", "trip_date": TODAY.isoformat()})
         t.post(f"{T}/trips/{m['id']}/close", {"opening_km": m["opening_km"], "closing_km": float(m["opening_km"] or 0) + 2})
         body = t.get(f"{T}/reports/vehicle-monthly", params={"month": month})
@@ -747,8 +844,9 @@ def r3_reports(U):
         tl = t.get(f"{T}/reports/tyre-life")
         tpay = t.get(f"{T}/reports/transporter-payable", params={"month": month})
         trow = next((r for r in rows(tpay) if r.get("transporter_name") == CTX["tp"]["name"]), {})
-        check(F, "tyre life + transporter payable rows", any(r.get("serial_no") == f"OPNFL{RUN}" and near(r.get("km_run"), 60) for r in rows(tl)) and near(trow.get("freight"), 2500)
-              and any(b.get("bill_no") == f"SG-{RUN}" for b in trow.get("bills", [])), {"payable": trow})
+        lrs = sorted(b.get("lr_no") for b in trow.get("bills", []) if b.get("bill_no") == f"SG-{RUN}")
+        check(F, "tyre life + transporter payable rows (every LR listed)", any(r.get("serial_no") == f"OPNFL{RUN}" and near(r.get("km_run"), 60) for r in rows(tl))
+              and near(trow.get("freight"), 4000) and lrs == sorted([f"LR-{RUN}", f"LR2-{RUN}"]), {"payable": trow})
 
 
 # ───────────────────────────────────────────────────────────── R3 · 15 roles, 16 reminders
@@ -1449,6 +1547,130 @@ def r2_dated(U):
               json.dumps(rws[:2])[:300])
 
 
+def r2_review(U):
+    """Checks for the 29 Nov expert review of R2: M1 (no path pass-through, inventory checks the vendor), M7 (a dated
+    PO stays on its open PO), M8 (one delivery date), M9 (pull next = moved, not short) and the over-receipt balance."""
+    F, o, st = "R2 Review fixes", U["owner"], U["store"]
+    oo = o.get(f"{P}/open-orders/{CTX['oo']['id']}")
+    grade = next(l for l in oo["lines"] if l.get("qty_kg") is None and l.get("rate"))  # rate agreed, no qty per grade
+    items = CTX.get("r2_items") or {}
+    day = lambda n: (TODAY + dt.timedelta(days=n)).isoformat()  # noqa: E731
+    INV = os.getenv("INVENTORY", "http://127.0.0.1:28005")
+
+    def book(n_days, qty, line=None, who="owner"):
+        r = U[who].req("POST", f"{P}/open-orders/{oo['id']}/dated-orders", {"request_id": str(uuid.uuid4()), "delivery_date": day(n_days),
+                                                                         "lines": [{"open_order_line_id": (line or grade)["id"], "qty_kg": qty}]})
+        assert r.status_code == 200, r.text[:300]
+        return r.json()["purchase_order"]
+
+    def revise(po, *, lines=None, supplier=None, expected=None, reason="PV-QTY"):
+        cur = o.get(f"{P}/orders/{po['id']}")
+        body = {"request_id": str(uuid.uuid4()), "expected_version": cur["version"], "category": cur["category"],
+                "supplier_id": supplier or cur["supplier_id"], "supplier_name": cur["supplier_name"], "expected_date": expected or cur["expected_date"],
+                "reason_code": reason, "reason_note": "e2e review",
+                "lines": lines or [{"item_id": l["item_id"], "logical_line_id": l["logical_line_id"], "qty_ordered": l["qty_ordered"],
+                                    "unit_cost": l["unit_cost"], "uom": l["uom"]} for l in cur["lines"]]}
+        return o.req("POST", f"{P}/orders/{po['id']}/revisions", body), cur
+
+    @step(F, "M1: path tricks past /open-orders/ are never proxied")
+    def _():
+        before = o.get(f"{P}/open-orders", params={"limit": 1})["total"]
+        probes = [("GET", f"{P}/open-orders/..%2F..%2F..%2Fhealth"), ("GET", f"{P}/open-orders/..%2F..%2F..%2Freel-issues"),
+                  ("GET", f"{P}/open-orders/%2E%2E/%2E%2E/%2E%2E/health"), ("POST", f"{P}/open-orders/x%2F.."),
+                  ("POST", f"{P}/open-orders/{oo['id']}/..%2F..%2Forders"), ("GET", f"{P}/open-orders/not-a-uuid")]
+        got = []
+        for method, path in probes:
+            r = st.s.request(method, BFF + path, headers={"X-Plant-ID": PA}, timeout=30,
+                             json={"request_id": str(uuid.uuid4()), "supplier_id": str(uuid.uuid4()), "supplier_name": "Made Up Mills", "total_qty_kg": 1,
+                                   "vendor_snapshot": {"supplier_gst_no": "99FAKE0000F1Z9"}, "lines": [{"item_id": grade["item_id"]}]} if method == "POST" else None)
+            got.append((path.rsplit("/open-orders/", 1)[-1], r.status_code, "healthy" in r.text))
+        after = o.get(f"{P}/open-orders", params={"limit": 1})["total"]
+        check(F, "M1: path tricks past /open-orders/ are never proxied", all(code in (404, 405) and not healthy for _, code, healthy in got) and after == before, got)
+
+    @step(F, "M1: inventory itself refuses an unknown vendor and ignores a typed name / GSTIN")
+    def _():
+        token = o.s.cookies.get("token")
+        headers = {"Authorization": f"Bearer {token}", "X-Plant-ID": PA}
+        body = {"request_id": str(uuid.uuid4()), "supplier_id": str(uuid.uuid4()), "supplier_name": "Made Up Mills", "total_qty_kg": 1000,
+                "vendor_snapshot": {"supplier_gst_no": "99FAKE0000F1Z9"}, "lines": [{"item_id": grade["item_id"], "rate": 30}]}
+        fake = requests.post(f"{INV}/inventory/purchase/open-orders", json=body, headers=headers, timeout=30)
+        real = requests.post(f"{INV}/inventory/purchase/open-orders", json={**body, "request_id": str(uuid.uuid4()), "supplier_id": oo["supplier_id"]}, headers=headers, timeout=30)
+        made = real.json() if real.status_code == 200 else {}
+        if made.get("id"):  # tidy: nothing is called off, so it can be cancelled
+            o.req("POST", f"{P}/open-orders/{made['id']}/cancel", {"expected_version": made["version"], "reason_code": "PC-DUPLICATE", "reason_note": "e2e"})
+        check(F, "M1: inventory itself refuses an unknown vendor and ignores a typed name / GSTIN",
+              fake.status_code == 422 and real.status_code == 200 and made.get("supplier_name") == oo["supplier_name"]
+              and (made.get("vendor_snapshot") or {}).get("supplier_gst_no") != "99FAKE0000F1Z9",
+              {"fake": (fake.status_code, fake.text[:120]), "real": (real.status_code, made.get("supplier_name"), (made.get("vendor_snapshot") or {}).get("supplier_gst_no"))})
+
+    @step(F, "M7: a dated PO keeps its open PO (no other material, no other vendor, no line past +10%)")
+    def _():
+        po = book(8, 1000)
+        CTX["review_po"] = po
+        cur = o.get(f"{P}/orders/{po['id']}")
+        keep = [{"item_id": l["item_id"], "logical_line_id": l["logical_line_id"], "qty_ordered": l["qty_ordered"], "unit_cost": l["unit_cost"], "uom": l["uom"]} for l in cur["lines"]]
+        stranger = items.get("ADH-TL4") or next(i for code, i in items.items() if code not in oo["grades"] and i.get("uom") == "KG")
+        unlinked, _ = revise(po, lines=[*keep, {"item_id": stranger["id"], "qty_ordered": 50000, "unit_cost": 1, "uom": "KG"}])
+        other_vendor = next(v for v in rows(o.get("/api/master/vendors")) if v["id"] != oo["supplier_id"])
+        vendor, _ = revise(po, supplier=other_vendor["id"])
+        huge, _ = revise(po, lines=[*keep, {"item_id": grade["item_id"], "qty_ordered": 500000, "unit_cost": keep[0]["unit_cost"], "uom": "KG"}])
+        after = o.get(f"{P}/open-orders/{oo['id']}")
+        check(F, "M7: a dated PO keeps its open PO (no other material, no other vendor, no line past +10%)",
+              unlinked.status_code == 422 and vendor.status_code == 409 and huge.status_code == 409 and "Against open P.O." not in vendor.text
+              and o.get(f"{P}/orders/{po['id']}")["supplier_id"] == oo["supplier_id"] and after["called_off_kg"] < after["total_qty_kg"] * 1.1,
+              {"unlinked": (unlinked.status_code, unlinked.text[:120]), "vendor": (vendor.status_code, vendor.text[:120]), "huge": (huge.status_code, huge.text[:120])})
+
+    @step(F, "M8: a new delivery date reaches the print, the PDF and the planner")
+    def _():
+        po = CTX["review_po"]
+        new_day = TODAY + dt.timedelta(days=20)
+        r, _ = revise(po, expected=new_day.isoformat(), reason="PV-DATE")
+        doc = (o.get(f"{P}/orders/{po['id']}/print") or {}).get("document") or {}
+        pdf = o.req("GET", f"{P}/orders/{po['id']}/pdf")
+        text = pdf_text(pdf.content, "purchase-dated-po-moved") if pdf.status_code == 200 and pdf.content[:4] == b"%PDF" else ""
+        plan = o.get(f"{P}/open-orders/planner", params={"start": TODAY.isoformat(), "end": (TODAY + dt.timedelta(days=40)).isoformat()})
+        chips = [c["date"] for c in plan["deliveries"] if c["po_id"] == po["id"]]
+        want = new_day.strftime("%d-%b-%y")
+        check(F, "M8: a new delivery date reaches the print, the PDF and the planner",
+              r.status_code == 200 and r.json().get("delivery_date") == new_day.isoformat() and want in (doc.get("delivery_text") or "") and want in text
+              and chips == [new_day.isoformat()],
+              {"revise": (r.status_code, r.text[:120] if r.status_code != 200 else r.json().get("delivery_date")), "print": doc.get("delivery_text"), "chips": chips})
+
+    @step(F, "M9: pull next marks the later PO \"moved into\", and vendor on-time does not count it short")
+    def _():
+        a, b = book(1, 700), book(5, 300)
+        r = st.req("POST", f"{P}/open-orders/dated/{a['id']}/pull-next", {"expected_version": a["version"], "reason_code": "PV-ONE-TRUCK", "reason_note": "e2e review"})
+        b2 = o.get(f"{P}/orders/{b['id']}")
+        detail = o.get(f"{P}/open-orders/{oo['id']}")
+        row = next((d for d in detail["dated_pos"] if d["id"] == b["id"]), {})
+        rep = o.get(f"{P}/open-orders/reports/vendor-on-time", params={"from": f"{TODAY:%Y-%m}", "to": f"{TODAY + dt.timedelta(days=31):%Y-%m}", "supplier_id": oo["supplier_id"]})
+        pulled = next((e for e in detail["events"] if e["event_type"] == "PULLED_NEXT"), {})
+        check(F, "M9: pull next marks the later PO \"moved into\", and vendor on-time does not count it short",
+              r.status_code == 200 and b2.get("moved_into") == [a["po_no"]] and not (b2.get("metadata_json") or {}).get("short_close_reason")
+              and row.get("status_key") == "moved" and row.get("short_closed_kg") == 0 and rep["totals"].get("moved", 0) >= 1
+              and any("moved from" in c for c in pulled.get("changes") or []),
+              {"pull": (r.status_code, r.text[:100]), "b": (b2.get("status"), b2.get("moved_into")), "row": (row.get("status_word"), row.get("short_closed_kg")),
+               "report": {k: rep["totals"].get(k) for k in ("due", "short", "moved", "not_delivered")}})
+
+    @step(F, "over-receipt: what came beyond the dated PO comes off the open PO balance")
+    def _():
+        po = book(0, 1000)
+        before = next(l for l in o.get(f"{P}/open-orders/{oo['id']}")["lines"] if l["id"] == grade["id"])
+        ln = po["lines"][0]
+        rc = st.req("POST", f"{P}/v2/receipts", {"request_id": rid("grn-over"), "purchase_order_id": po["id"], "received_date": TODAY.isoformat(),
+                                                 "supplier_challan_no": f"{TAG}-OVCH", "invoice_no": f"{po['po_no']}-INV", "invoice_date": TODAY.isoformat(), "mill_name": "Seema",
+                                                 "over_receipt_reason_code": "OR-ROLL-WEIGHT", "over_receipt_reason_note": "e2e",
+                                                 "lines": [{"po_line_id": ln["id"], "invoice_rate": ln.get("unit_cost") or 36.5, "lots": [
+                                                     {"source_reel_no": f"{TAG}-OV{i}", "net_weight_kg": 550, "gross_weight_kg": 556, "tare_weight_kg": 6, "width_mm": 102, "physical_form": "REEL"} for i in range(2)]}]})
+        after = next(l for l in o.get(f"{P}/open-orders/{oo['id']}")["lines"] if l["id"] == grade["id"])
+        check(F, "over-receipt: what came beyond the dated PO comes off the open PO balance",
+              # 1,000 kg were already called off by the booking; the 100 kg that came on top come off the balance too.
+              rc.status_code == 200 and near(after["called_off_kg"] - before["called_off_kg"], 100, 0.01) and near(after["received_kg"] - before["received_kg"], 1100, 0.01)
+              and near(after["balance_kg"] if after["balance_kg"] is not None else 0, before["balance_kg"] - 100 if before["balance_kg"] is not None else 0, 0.01),
+              {"grn": (rc.status_code, rc.text[:160] if rc.status_code != 200 else rc.json().get("grn_no")),
+               "called_off": (before["called_off_kg"], after["called_off_kg"]), "received": (before["received_kg"], after["received_kg"])})
+
+
 # ───────────────────────────────────────────────────────────── main
 def main():
     ap = argparse.ArgumentParser()
@@ -1463,8 +1685,8 @@ def main():
         step("3 Incoming QC lock", "fixture bill")(lambda: r1_qc_lock(U))
     if "r3" in parts or "smoke" in parts:
         def fixture():
-            CTX["jc"] = build_ready_job_card(U)
-        step("8 Dispatch → trips", "fixture job card with 6 boxes")(fixture)
+            CTX["jc"] = build_ready_job_card(U, pcs=400)
+        step("8 Dispatch → trips", "fixture job card with 8 boxes")(fixture)
     if "r3" in parts:
         r3_masters(U)
         if CTX.get("jc"):
@@ -1484,6 +1706,7 @@ def main():
         r2_open_po(U)
         if CTX.get("oo"):
             r2_dated(U)
+            r2_review(U)
     width = max(len(f) for f, *_ in RESULTS) if RESULTS else 10
     print()
     print(f"{'Flow':<{width}}  {'Result':<6}  Check")
