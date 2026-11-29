@@ -460,3 +460,13 @@ module.exports.r2shots = async function r2shots(browser, openId, datedId, viewsA
     }
   }
 }
+
+/** The challan print of an old-style challan (no transport block) still shows vehicle, LR no. and transporter. */
+module.exports.legacyprint = async function legacyprint(browser, jobCardId, dispatchId, vehicleNo) {
+  const page = await newPage(browser, "nverify.dispatch.a@example.com")
+  await go(page, `/logistics/dispatch/${jobCardId}/print?dispatch_id=${dispatchId}`, 5000)
+  const text = await page.locator("body").innerText()
+  say(text.includes(vehicleNo) && text.includes("OLD-LR") && text.includes("Old Roadways"), "legacy challan print shows vehicle, LR no. and transporter", `${text.includes(vehicleNo)} ${text.includes("OLD-LR")} ${text.includes("Old Roadways")}`)
+  await shot(page, "dispatch-challan-print-legacy-desktop-light")
+  await page.context().close()
+}

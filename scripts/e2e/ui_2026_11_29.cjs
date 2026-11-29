@@ -32,15 +32,22 @@ async function newPage(browser, email, { size = "desktop", theme = "light", pass
   const page = await context.newPage()
   page.setDefaultTimeout(45000)
   // Sessions end after 15 minutes idle: sign in again whenever the app sends us to /login.
-  await page.goto(`${BASE}/login`, { waitUntil: "domcontentloaded" })
-  await page.waitForTimeout(800)
-  if (page.url().includes("/login")) {
-    const button = page.getByRole("button", { name: /Open ERP/ })
-    await button.waitFor()
-    await page.locator("form input:not([type=password])").first().fill(email)
-    await page.locator("form input[type=password]").fill(password)
-    await button.click()
-    await page.waitForURL((url) => !url.pathname.startsWith("/login"), { timeout: 60000 })
+  // The dev server recompiles after a code edit and can miss the first sign-in: try three times.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await page.goto(`${BASE}/login`, { waitUntil: "domcontentloaded" })
+      await page.waitForTimeout(800)
+      if (!page.url().includes("/login")) break
+      const button = page.getByRole("button", { name: /Open ERP/ })
+      await button.waitFor()
+      await page.locator("form input:not([type=password])").first().fill(email)
+      await page.locator("form input[type=password]").fill(password)
+      await button.click()
+      await page.waitForURL((url) => !url.pathname.startsWith("/login"), { timeout: 60000 })
+      break
+    } catch (error) {
+      if (attempt >= 3) throw error
+    }
   }
   return page
 }
