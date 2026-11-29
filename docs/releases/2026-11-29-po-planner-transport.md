@@ -39,6 +39,7 @@ Branch `feat/2026-11-29-po-transport`, built on the release live since 26 Nov (7
 - **Masters › Transport:** vehicles (incl. CNG in kg, and the forklift), drivers (default incentive), transporters, fuel stations (with credit account). Customer master gets **Route km (one way)**.
 - **Challan Transport section** (replaces typed vehicle, LR and transporter): Company vehicle, Transporter, 2/4-wheeler, Customer pickup. A company vehicle joins its open trip or starts a new one; a customer pickup is a closed ₹0 trip. If the link fails the seal stands and **Retry** appears. Sealing is never held.
 - **Transport › Trips:** close with km and expenses. Closing km below opening is refused; over 1,500 km needs a tick; over 25% above twice the route km is flagged. Transporter trips record freight and bill no. Manual trips for pickup, return, service. Void only without challans. Only the plant head edits a closed trip, with a reason.
+- **Driver pay** columns: Trips · km, Incentive, Helper pay, Food, Extra pay, Total, Advances, Net payable (Total minus advances); payments from the top button or the driver's month sheet.
 - **Fuel** (with station account balance and payments), **Maintenance** (service, spare change with serials exactly as typed, breakdown with days off-road, expenses such as Fastag), tyre and battery register, bill photos in the Doc Vault, **Driver pay**.
 - **Reports:** eight, with Excel: cost ₹/kg per customer, monthly cost per vehicle, mileage, km run, driver benefit, maintenance history, tyre life, transporter payable. Worked check: 275 km at ₹13.78 plus ₹550 is ₹4,340 over 2,000 kg, ₹2.17/kg (1,200 kg: ₹2,604; 800 kg: ₹1,736). 120 km on 12 L is 10 km/L.
 - **Gate goods-out** shows the matching trip and never holds the truck.
@@ -62,3 +63,11 @@ Branch `feat/2026-11-29-po-transport`, built on the release live since 26 Nov (7
 
 ## Help guide changes
 Chapters updated: 00, 01, 06, 10, 14, 16, 20, 21 (now Purchase planner, RM inward calendar and expected arrivals), 23, 24, 27, 28, 29, 31, 32. New: 33 Transport and vehicles. In-app guides added for open POs, the planner, the RM inward calendar, vendor on-time, box labels, transport masters and transport reports; `validate-help-coverage.cjs` now passes including `/production/box-labels`.
+
+## Polish after the first build
+- Purchasing sidebar order: Purchase planner, Open POs, Purchase orders, Expected arrivals, then the rest. The planner's tabs are Purchase planner and RM inward calendar.
+- Planner Week is a rolling 7 days from today (Previous 7 days / Next 7 days); Month opens on the current month.
+- Dated PO badge reads "From open PO …"; amendments are numbered from 1.
+- Vendor on-time: the current month is labelled "<Mon YYYY> so far".
+- Vehicle form has tyre presets: Tempo / truck (6 + stepney), 4-wheeler / single rear (4 + stepney), forklift, 2-wheeler.
+- People are shown by name everywhere (QC lock, open PO history, back-dated issue, trips, PO and debit note prints).

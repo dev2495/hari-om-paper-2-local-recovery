@@ -59,7 +59,7 @@ See the Dispatch chapter, **How to fill the Transport section of the challan**.
 *Figure: Maintenance. A form **Record maintenance or a vehicle cost**: Date, Vehicle, Driver, **Maintenance type** (Regular service, Spare change, Breakdown, Other, or an expense such as Fastag), Garage / dealer, Bill no., Odometer, Description ("What failed and what was done"), Total ₹, **Days off-road** (for a breakdown), **Add spare** rows (Spare type Tyre / Battery / Other, Position, Serial no., Make / dealer, Qty, Rate, Serial removed), and **Add bill photo (optional)**. Below, the **Maintenance history** with filters and Void entry.*
 
 ### Driver pay (/transport/driver-pay)
-*Figure: Driver pay for a month. One row per driver: Trips, Km, Incentive, Helper pay, Food and Total. Click a driver to see his trips and the payments entered for the month (advances, allowances, fixed pay, other). A **Record payment** button opens "Record a driver payment" (Driver, Date, Payment kind, Amount, Note).*
+*Figure: Driver pay for a month. One row per driver: Trips · km, Incentive, Helper pay, Food, **Extra pay** (allowance, fixed pay and other in one column; hover or open the driver's month sheet for the split), Total, Advances and **Net payable** (pinned at the right). A hint line reads "Total = incentive + helper pay + food + allowance + fixed pay + other; advances are taken off in Net payable." Click a driver to open his month sheet with his trips and payments. The top **Record payment** button opens "Record a driver payment" (Driver, Date, Payment kind, Amount, Note).*
 
 ### Reports (/transport/reports)
 Eight reports, each with **Download Excel** (see the Reports chapter for the list). Filters: period, vehicle and, on the customer report, **Cost basis** (Running cost or Full cost). A box **Read with these notes** explains caveats.
@@ -76,7 +76,7 @@ Roles: Plant Manager, Transport, Owner, Admin.
 3. Fill make, model, body size (for example 17 ft) and capacity in kg. Pick the **fuel**: Diesel (L), CNG (kg), Petrol (L) or Electric.
 4. Pick the **Default driver**. It fills in on the challan when this vehicle is picked.
 5. Type **Odometer at go-live** with the **Reading date**. The first trip opens from this reading.
-6. Set **Service every** (km, months or both) so reminders can work. Under **Tyre positions** keep the standard layout (front left and right, rear outer and inner, stepney) or **Add a tyre position**.
+6. Set **Service every** (km, months or both) so reminders can work. Under **Tyre positions** pick a preset: **Tempo / truck (6 + stepney)**, **4-wheeler / single rear (4 + stepney)**, forklift or 2-wheeler, then adjust with **Add a tyre position** if needed.
 7. Add the **documents** with number and valid-till date: insurance, PUC, fitness, permit, road tax, RC (each once).
 8. Click **Save vehicle**. The message says "Saved as GJ-15AV-7527".
 
@@ -128,8 +128,8 @@ Roles: Transport, Plant Manager (Owner and Admin too).
 
 ### How to record a driver payment and read driver pay
 1. Open **Transport › Driver pay** and pick the month. One row per driver shows trips, km, incentive, helper pay and food from closed trips, plus the payments entered here.
-2. Click **Record payment**: driver, date, **Payment kind** (Advance, Allowance, Fixed pay, Other), amount and note. Void a wrong one with **Void payment**.
-3. Read **Total** as the earnings: incentive, helper pay and food from the trips, plus allowances and fixed pay if entered. An advance is recorded for the driver but is not added to the Total, so deduct it yourself when you pay. Salary is not included unless you enter fixed pay.
+2. Click the top **Record payment** button (or **Record payment** in the driver's month sheet; there is no button on each row): driver, date, **Payment kind** (Advance, Allowance, Fixed pay, Other), amount and note. Void a wrong one with **Void payment**.
+3. Read **Total** (incentive + helper pay + food + allowance + fixed pay + other) and **Net payable** (Total minus **Advances**). **Extra pay** groups allowance, fixed pay and other; hover it or open the driver's sheet for the split. Salary is not included unless entered as fixed pay.
 
 ### How to read the transport reports
 1. Open **Transport › Reports**, pick the report, the period and, if needed, the vehicle.
@@ -195,7 +195,7 @@ At gate goods-out the watchman types the vehicle number and the screen shows the
 
 **Q: Can I change a closed trip?** A: Only the plant head, with a reason, which stays in the trip history.
 
-**Q: Why is the driver's pay total smaller than what he took home?** A: Total counts incentive, helper pay and food from his trips, plus allowances and fixed pay if entered. An advance is not part of the Total (deduct it when paying). Salary is not included unless entered as fixed pay.
+**Q: Why is the driver's Total not what he takes home?** A: Advances are taken off in **Net payable**, not in Total. Salary is not included unless entered as fixed pay.
 
 **Q: What does the gate see for a transporter's truck?** A: Transporter trips are made per challan, and the match works on the vehicle number. If the watchman spells the number differently, the screen says "No open trip for this vehicle". Let the truck go; Transport checks it.
 

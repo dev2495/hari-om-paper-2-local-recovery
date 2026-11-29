@@ -799,7 +799,7 @@ const guides: GuideContent[] = [
       "The challan Transport section offers Company vehicle, Transporter, 2/4-wheeler and Customer pickup; a company vehicle joins its open trip, a pickup is a closed ₹0 trip.",
       "Trips: opening km comes from the last closing km; an actual km more than 25% over twice the customer's route km is flagged.",
       "Fuel odometer below the previous fill is flagged, not refused. A spare change needs at least one spare; two tyres cannot share a position.",
-      "Driver pay Total counts incentive, helper pay and food (plus allowances and fixed pay if entered); advances are recorded apart.",
+      "Driver pay: Total = incentive + helper pay + food + allowance + fixed pay + other (Extra pay groups the last three); advances are taken off in Net payable. Payments are recorded with the top Record payment button or from the driver's month sheet.",
       "Roles: Transport runs the module; Dispatch fills the challan and closes trips; Accounts reads the reports only.",
     ],
     primaryActions: ["Close trip", "New trip (no challan)", "Record a fuel fill", "Record maintenance", "Record a driver payment", "Download Excel"],
@@ -939,7 +939,7 @@ const guides: GuideContent[] = [
     ],
     primaryActions: [
       "New delivery, Schedule, click a day or drag a red shortage to book.",
-      "Week | Month, Need window (4, 8, 12 weeks) and the grade / vendor / PO search.",
+      "Week (a rolling 7 days from today, Previous 7 days / Next 7 days) | Month, Need window (4, 8, 12 weeks) and the grade / vendor / PO search.",
       "Excel exports the month; RM inward calendar · propose and approve opens the older calendar.",
       "New open PO raises an open PO (Planner, Store, Plant Manager, Owner).",
     ],
@@ -1122,7 +1122,7 @@ const guides: GuideContent[] = [
     summary: "Four tabs: Vehicles, Drivers, Transporters and Fuel stations. A vehicle page holds its documents, tyres and battery, maintenance and last trips.",
     flowTitle: "Setting up the fleet",
     steps: [
-      { label: "Add a vehicle", detail: "Add vehicle: Vehicle no. (saved as GJ-15AV-7527), type (Tempo, Truck, 2-wheeler, 4-wheeler, Forklift, Other), fuel (Diesel L, CNG kg, Petrol L, Electric), Default driver, Odometer at go-live with its date, Service every and the documents with valid-till dates." },
+      { label: "Add a vehicle", detail: "Add vehicle: tyre presets (Tempo / truck 6 + stepney, 4-wheeler / single rear 4 + stepney, forklift, 2-wheeler), Vehicle no. (saved as GJ-15AV-7527), type (Tempo, Truck, 2-wheeler, 4-wheeler, Forklift, Other), fuel (Diesel L, CNG kg, Petrol L, Electric), Default driver, Odometer at go-live with its date, Service every and the documents with valid-till dates." },
       { label: "Add drivers", detail: "Add driver: name, phone, licence no., Licence valid till and Default incentive per trip." },
       { label: "Add transporters and stations", detail: "Transporters are kept apart from purchase vendors. A fuel station can keep a credit account with an opening balance." },
       { label: "Load tyres", detail: "On the vehicle page press Load go-live tyres once; later tyre changes go through Transport › Maintenance." },
