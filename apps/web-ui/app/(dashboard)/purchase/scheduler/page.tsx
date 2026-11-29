@@ -63,12 +63,13 @@ function PlannerBody() {
     router.replace(`${pathname}${next.toString() ? `?${next}` : ""}`, { scroll: false })
   }
   const range = useMemo(() => {
-    if (mode === "week") { const start = weekStart(anchor); return { start, end: addDays(start, 6), month: anchor.slice(0, 7) } }
+    // Week: a rolling 7 days from the anchor (today by default), so a Sunday opens on the days ahead, not a past week.
+    if (mode === "week") return { start: anchor, end: addDays(anchor, 6), month: anchor.slice(0, 7) }
     const first = `${anchor.slice(0, 7)}-01`
     return { start: weekStart(first), end: addDays(weekStart(monthEnd(first)), 6), month: anchor.slice(0, 7) }
   }, [mode, anchor])
   const step = (direction: number) => {
-    const next = mode === "week" ? addDays(weekStart(anchor), direction * 7) : `${addDays(`${anchor.slice(0, 7)}-15`, direction * 30).slice(0, 7)}-01`
+    const next = mode === "week" ? addDays(anchor, direction * 7) : `${addDays(`${anchor.slice(0, 7)}-15`, direction * 30).slice(0, 7)}-01`
     setParams({ from: next })
   }
 
@@ -127,10 +128,10 @@ function PlannerBody() {
         <Segmented fill label="Calendar" value={mode} onChange={(value) => setParams({ mode: value === "week" ? null : value })}
           options={[{ id: "week", label: <><Rows3 className="h-4 w-4" aria-hidden="true" />Week</> }, { id: "month", label: <><CalendarDays className="h-4 w-4" aria-hidden="true" />Month</> }]} />
         <div className="flex items-center gap-1.5">
-          <button type="button" className={cn(secondaryButton, "w-9 px-0 max-sm:w-11")} onClick={() => step(-1)} aria-label={mode === "week" ? "Previous week" : "Previous month"}><ChevronLeft className="h-4 w-4" aria-hidden="true" /></button>
-          <button type="button" className={cn(secondaryButton, "w-9 px-0 max-sm:w-11")} onClick={() => step(1)} aria-label={mode === "week" ? "Next week" : "Next month"}><ChevronRight className="h-4 w-4" aria-hidden="true" /></button>
-          <p className="ml-1 text-[13.5px] font-semibold text-foreground">{mode === "week" ? `Week of ${longDate(range.start)}` : monthLabel(`${range.month}-01`)}</p>
-          {(mode === "week" ? weekStart(today) !== range.start : today.slice(0, 7) !== range.month) ? <button type="button" className={cn(secondaryButton, "max-sm:h-11")} onClick={() => setParams({ from: null })}>Today</button> : null}
+          <button type="button" className={cn(secondaryButton, "w-9 px-0 max-sm:w-11")} onClick={() => step(-1)} aria-label={mode === "week" ? "Previous 7 days" : "Previous month"}><ChevronLeft className="h-4 w-4" aria-hidden="true" /></button>
+          <button type="button" className={cn(secondaryButton, "w-9 px-0 max-sm:w-11")} onClick={() => step(1)} aria-label={mode === "week" ? "Next 7 days" : "Next month"}><ChevronRight className="h-4 w-4" aria-hidden="true" /></button>
+          <p className="ml-1 text-[13.5px] font-semibold text-foreground">{mode === "week" ? `${shortDate(range.start)} – ${longDate(range.end)}` : monthLabel(`${range.month}-01`)}</p>
+          {(mode === "week" ? today !== range.start : today.slice(0, 7) !== range.month) ? <button type="button" className={cn(secondaryButton, "max-sm:h-11")} onClick={() => setParams({ from: null })}>Today</button> : null}
         </div>
         <Segmented label="Need window" value={String(weeks)} onChange={(value) => setParams({ weeks: value === "8" ? null : value })}
           options={[{ id: "4", label: "4 wk" }, { id: "8", label: "8 wk" }, { id: "12", label: "12 wk" }]} className="max-sm:hidden" />

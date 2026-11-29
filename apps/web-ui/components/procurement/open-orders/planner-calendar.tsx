@@ -71,7 +71,7 @@ export function ShortageChip({ shortage, dense = false, onOpen, onDragStart }: {
   )
 }
 
-/** Days of the range: a week (Mon–Sun) or the month's weeks. */
+/** Days of the range: 7 days from the week's first day, or the month's weeks (Mon–Sun). */
 export function rangeDays(start: string, end: string): string[] {
   const out: string[] = []
   for (let day = start; day <= end; day = addDays(day, 1)) out.push(day)
@@ -175,7 +175,7 @@ export function PlannerCalendar({ mode, start, end, today, month, deliveries, sh
   return (
     <>
       <div className="hidden overflow-x-auto sm:block">
-        <div role="grid" aria-label={mode === "week" ? "Deliveries this week" : "Deliveries this month"} className="min-w-[640px] border-l border-t border-border">
+        <div role="grid" aria-label={mode === "week" ? "Deliveries, 7 days" : "Deliveries this month"} className="min-w-[640px] border-l border-t border-border">
           <div role="row" className="grid grid-cols-7 bg-muted text-[11px] font-semibold uppercase tracking-[0.05em] text-muted-foreground">
             {days.slice(0, 7).map((day) => <div key={day} role="columnheader" className="border-b border-r border-border px-1.5 py-1">{weekday(day)}</div>)}
           </div>
