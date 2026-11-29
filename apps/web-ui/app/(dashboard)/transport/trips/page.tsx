@@ -132,11 +132,11 @@ function TripsDesk() {
             {(Object.keys(PURPOSE_LABEL) as TripPurpose[]).map((value) => <option key={value} value={value}>{PURPOSE_LABEL[value]}</option>)}
           </select>
         </div>
-        <div className="min-w-[140px] flex-1 space-y-1">
+        <div className="w-[calc(50%-0.375rem)] space-y-1 sm:w-[150px] sm:flex-none">
           <label htmlFor="trips-from" className="text-[12.5px] font-semibold text-muted-foreground">From</label>
           <input id="trips-from" type="date" className={inputClass} value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} />
         </div>
-        <div className="min-w-[140px] flex-1 space-y-1">
+        <div className="w-[calc(50%-0.375rem)] space-y-1 sm:w-[150px] sm:flex-none">
           <label htmlFor="trips-to" className="text-[12.5px] font-semibold text-muted-foreground">To</label>
           <input id="trips-to" type="date" className={inputClass} value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} />
         </div>
