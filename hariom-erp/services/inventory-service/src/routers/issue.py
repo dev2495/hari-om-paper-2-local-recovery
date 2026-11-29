@@ -302,9 +302,11 @@ def create_issue(
             # One request may draw on several lots (oldest first); each part keeps a unique ref.
             external_ref=(external_ref if index == 1 or not external_ref else f"{external_ref[:114]}#{index}"),
             effective_date=effective_date_value,
-            # The business moment (the chosen shift) is effective_at; created_at stays the real entry time, so
-            # the "entered after an approved count" checks see a back-dated issue (review M2, 29 Nov 2026).
-            effective_at=floor.at_utc if effective_date_value == floor.business_date else None,
+            # A back-dated issue's business moment (the chosen shift) is effective_at; created_at stays the real
+            # entry time, so the "entered after an approved count" checks see it (review M2, 29 Nov 2026). An issue
+            # of the current shift leaves effective_at empty: the ledger then orders it by when it happened
+            # (created_at), like the inward before it (review N-C).
+            effective_at=floor.at_utc if moment.backdated and effective_date_value == floor.business_date else None,
             created_at=moment.entered_at,
         ))
     db.add_all(transactions)

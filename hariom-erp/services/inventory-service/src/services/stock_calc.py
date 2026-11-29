@@ -117,9 +117,10 @@ def get_batch_weighted_cost(item_id: str, db: Session) -> tuple[float, str]:
 
 
 def business_order(descending: bool = False) -> list:
-    """Ledger rows in business order (review M2, 29 Nov 2026): business day, the moment it counts (effective_at,
-    a back-dated issue's shift), then when it was entered. created_at alone put a back-dated issue on the day
-    it was typed in."""
+    """Ledger rows in business order (review M2 / N-C, 29 Nov 2026): business day, then the shift moment when one
+    is set (effective_at: a back-dated issue's shift, a count or opening at day end), else when it happened
+    (created_at), then created_at. created_at alone put a back-dated issue on the day it was typed in;
+    effective_at is never invented for rows that have none, so a same-day issue sorts after its inward."""
     day = func.coalesce(StockTransaction.effective_date, func.date(StockTransaction.created_at))
     moment = func.coalesce(StockTransaction.effective_at, StockTransaction.created_at)
     columns = [day, moment, StockTransaction.created_at]

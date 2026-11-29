@@ -36,6 +36,21 @@ from .routers import (
 Base.metadata.create_all(bind=engine)
 
 
+def _backdated_shift_moments(connection) -> None:
+  """N-C repair: a back-dated issue whose effective_at the old backfill invented (its day at 23:59:59) gets its
+  shift's moment back (the last minute of the chosen shift, as the issue desk writes it now)."""
+  from .services.issue_backdate import shift_slot
+
+  rows = connection.execute(text(
+    "SELECT id, effective_date, movement_metadata->>'shift' FROM stock_transaction "
+    "WHERE movement_metadata IS NOT NULL AND movement_metadata->>'backdated' = 'true' AND effective_date IS NOT NULL "
+    "AND effective_at = effective_date::timestamp + interval '23 hours 59 minutes 59 seconds'"
+  )).fetchall()
+  for row_id, day, shift in rows:
+    moment = shift_slot(day, "B" if str(shift or "").upper() == "B" else "A").at_utc if str(shift or "").upper() in {"A", "B"} else None
+    connection.execute(text("UPDATE stock_transaction SET effective_at = :moment WHERE id = :id"), {"moment": moment, "id": row_id})
+
+
 def ensure_runtime_schema() -> None:
   with engine.begin() as connection:
     connection.execute(text("ALTER TYPE uom ADD VALUE IF NOT EXISTS 'L'"))
@@ -60,16 +75,6 @@ def ensure_runtime_schema() -> None:
       "ALTER TABLE reel_issues ADD COLUMN IF NOT EXISTS entered_at TIMESTAMP",
       "ALTER TABLE reel_issues ADD COLUMN IF NOT EXISTS backdated BOOLEAN NOT NULL DEFAULT false",
       "ALTER TABLE reel_issues ADD COLUMN IF NOT EXISTS backdated_by VARCHAR(200)",
-      # Review M2 (29 Nov 2026): created_at is the REAL entry time, so "entered after an approved count" sees a
-      # back-dated issue. Rows back-dated before this fix had created_at set to the chosen shift: put the entry
-      # time back (the ledger keeps the shift moment in effective_at). Idempotent: afterwards created_at equals
-      # the stored entry time and nothing matches. Live (7788ca0) has no back-dated rows, so it is a no-op there.
-      "UPDATE reel_issues SET created_at = entered_at WHERE backdated AND entered_at IS NOT NULL AND created_at < entered_at",
-      "UPDATE stock_transaction SET effective_at = COALESCE(effective_at, created_at), "
-      "created_at = CAST(movement_metadata->>'entered_at' AS TIMESTAMP) "
-      "WHERE movement_metadata IS NOT NULL AND movement_metadata->>'backdated' = 'true' "
-      "AND created_at < CASE WHEN (movement_metadata->>'entered_at') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}' "
-      "THEN CAST(movement_metadata->>'entered_at' AS TIMESTAMP) END",
       "ALTER TABLE IF EXISTS inventory_quality_tolerances ADD COLUMN IF NOT EXISTS version INTEGER NOT NULL DEFAULT 1",
       "ALTER TABLE IF EXISTS customer_rejections ADD COLUMN IF NOT EXISTS complaint_batch VARCHAR(120)",
       "ALTER TABLE IF EXISTS customer_rejections ADD COLUMN IF NOT EXISTS size_label VARCHAR(160)",
@@ -252,13 +257,39 @@ def ensure_runtime_schema() -> None:
     connection.execute(
       text("UPDATE stock_transaction SET stock_status = 'UNRESTRICTED' WHERE stock_status IS NULL")
     )
-    connection.execute(
-      text(
-        "UPDATE stock_transaction "
-        "SET effective_at = COALESCE(effective_at, effective_date::timestamp + interval '23 hours 59 minutes 59 seconds', created_at) "
-        "WHERE effective_at IS NULL"
-      )
-    )
+    # Review N-C (29 Nov 2026): effective_at is set only where a row has a real business moment (a back-dated
+    # issue's shift, a count or opening at day end). It is never invented: an empty one means "order by
+    # created_at within the business day" (stock_calc.business_order). One-off repairs, each run once (marker):
+    #  - M2: rows back-dated before the M2 fix had created_at set to the chosen shift; put the entry time back
+    #    (the ledger keeps the shift moment in effective_at). Live (7788ca0) has no back-dated rows.
+    #  - N-C: an older startup backfill set every empty effective_at to effective_date 23:59:59 (exactly), so a
+    #    same-day issue of the current shift (which carried its real moment) sorted before its inward and the
+    #    running balance read negative. Clear exactly those invented values (never a back-dated row).
+    connection.execute(text(
+      "CREATE TABLE IF NOT EXISTS inventory_runtime_markers ("
+      "marker VARCHAR(80) PRIMARY KEY, done_at TIMESTAMP NOT NULL DEFAULT now())"
+    ))
+    for marker, statements in (
+      ("m2_backdated_entry_time_2026_11_29", (
+        "UPDATE reel_issues SET created_at = entered_at WHERE backdated AND entered_at IS NOT NULL AND created_at < entered_at",
+        "UPDATE stock_transaction SET effective_at = COALESCE(effective_at, created_at), "
+        "created_at = CAST(movement_metadata->>'entered_at' AS TIMESTAMP) "
+        "WHERE movement_metadata IS NOT NULL AND movement_metadata->>'backdated' = 'true' "
+        "AND created_at < CASE WHEN (movement_metadata->>'entered_at') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}' "
+        "THEN CAST(movement_metadata->>'entered_at' AS TIMESTAMP) END",
+      )),
+      ("nc_no_invented_day_end_2026_11_29", (
+        "UPDATE stock_transaction SET effective_at = NULL "
+        "WHERE effective_date IS NOT NULL AND effective_at = effective_date::timestamp + interval '23 hours 59 minutes 59 seconds' "
+        "AND COALESCE(movement_metadata->>'backdated', '') <> 'true'",
+        _backdated_shift_moments,
+      )),
+    ):
+      if connection.execute(text("SELECT 1 FROM inventory_runtime_markers WHERE marker = :marker"), {"marker": marker}).first():
+        continue
+      for statement in statements:
+        statement(connection) if callable(statement) else connection.execute(text(statement))
+      connection.execute(text("INSERT INTO inventory_runtime_markers (marker) VALUES (:marker) ON CONFLICT DO NOTHING"), {"marker": marker})
 
     connection.execute(
       text(

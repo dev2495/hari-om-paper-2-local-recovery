@@ -262,6 +262,9 @@ def test_backfill_puts_the_real_entry_time_back_and_is_idempotent():
         db.add_all([issue, txn, odd])
         db.commit()
         ids = (issue.id, txn.id, odd.id)
+    # The repair runs once, on the first boot after the upgrade (a marker keeps later boots from re-scanning).
+    with engine.begin() as connection:
+        connection.execute(text("DELETE FROM inventory_runtime_markers WHERE marker = 'm2_backdated_entry_time_2026_11_29'"))
     for _ in range(2):  # idempotent
         ensure_runtime_schema()
         with SessionLocal() as db:
@@ -271,3 +274,52 @@ def test_backfill_puts_the_real_entry_time_back_and_is_idempotent():
             assert odd.created_at == slot  # a bad stored entry time is left alone
     with engine.begin() as connection:
         assert connection.execute(text("SELECT count(*) FROM reel_issues WHERE backdated AND created_at < entered_at")).scalar() == 0
+
+
+def test_same_day_issue_sorts_after_its_inward_and_the_invented_day_end_is_repaired():
+    """Review N-C: inward 100 at 04:00, issue 60 at 08:30 the same day. An older boot backfill set the inward's
+    empty effective_at to 23:59:59, so the ledger read -60 then 40. Now a current-shift issue writes no
+    effective_at, the backfill invents none, and the one-off repair clears the invented value. A back-dated issue
+    keeps its shift moment and still counts on its chosen day."""
+    from src.services.stock_calc import get_item_ledger
+
+    plant = str(uuid.uuid4())
+    with SessionLocal() as db:
+        glue = _item(db, plant, "ADHESIVE", tracking="BULK")
+        older = _lot(db, plant, glue, 30, day=date(2026, 11, 20))
+        today = _lot(db, plant, glue, 100, day=date(2026, 11, 29))
+        inwards = db.query(StockTransaction).filter(StockTransaction.item_id == glue.id, StockTransaction.transaction_type == TransactionType.INWARD).all()
+        for txn in inwards:
+            txn.created_at = datetime(2026, 11, 19, 6, 0) if txn.batch_id == older.id else datetime(2026, 11, 28, 22, 30)  # 04:00 IST on 29 Nov
+        db.commit()
+        with _at(datetime(2026, 11, 29, 3, 0)), patch("src.routers.issue.emit_audit_event"):  # 08:30 IST, Shift A of 29 Nov
+            now_issue = create_issue(IssueCreate(item_id=glue.id, batch_id=today.id, qty=60), db, plant, STORE)
+        with _at(NOW), patch("src.routers.issue.emit_audit_event"):
+            back = create_issue(IssueCreate(item_id=glue.id, batch_id=older.id, qty=10, issued_for=IssuedFor(date=date(2026, 11, 27), shift="A")), db, plant, STORE)
+        assert back.backdated is True and now_issue.backdated is False
+        issues = {txn.effective_date: txn for txn in db.query(StockTransaction).filter(
+            StockTransaction.item_id == glue.id, StockTransaction.transaction_type == TransactionType.ISSUE_PRODUCTION).all()}
+        assert issues[date(2026, 11, 29)].effective_at is None  # current shift: no invented moment
+        assert issues[date(2026, 11, 27)].effective_at == datetime(2026, 11, 27, 14, 29)  # back-dated: the shift's moment
+
+        # What an older boot did: every empty effective_at became the business day's 23:59:59.
+        for txn in [*inwards, issues[date(2026, 11, 27)]]:  # (a back-dated row of the first R1 build had it too)
+            db.refresh(txn)
+            txn.effective_at = datetime.combine(txn.effective_date, datetime.min.time()).replace(hour=23, minute=59, second=59)
+        db.commit()
+        before = [row["running_balance"] for row in reversed(get_item_ledger(str(glue.id), db))]
+        assert before == [30.0, 20.0, -40.0, 60.0]  # the reviewer's negative running balance
+        ids = [txn.id for txn in inwards]
+    with engine.begin() as connection:
+        connection.execute(text("DELETE FROM inventory_runtime_markers WHERE marker = 'nc_no_invented_day_end_2026_11_29'"))
+    for _ in range(2):  # runs once, and a second boot invents nothing
+        ensure_runtime_schema()
+        with SessionLocal() as db:
+            assert all(db.get(StockTransaction, txn_id).effective_at is None for txn_id in ids)
+            ledger = list(reversed(get_item_ledger(str(glue.id), db)))
+            assert [(row["date"], row["qty_change"], row["running_balance"]) for row in ledger] == [
+                ("2026-11-20", 30.0, 30.0), ("2026-11-27", -10.0, 20.0), ("2026-11-29", 100.0, 120.0), ("2026-11-29", -60.0, 60.0)]
+            assert db.query(StockTransaction).filter(StockTransaction.item_id == glue.id, StockTransaction.transaction_type == TransactionType.ISSUE_PRODUCTION,
+                                                     StockTransaction.effective_date == date(2026, 11, 27)).one().effective_at == datetime(2026, 11, 27, 14, 29)
+    with engine.begin() as connection:
+        assert connection.execute(text("SELECT count(*) FROM inventory_runtime_markers WHERE marker LIKE '%2026_11_29'")).scalar() == 2
