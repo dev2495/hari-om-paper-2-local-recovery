@@ -215,6 +215,10 @@ export const ROLE_WORK_QUEUES: Record<string, QueueItem[]> = {
   GRN: [Q.open],
   RMIssue: [Q.priority, Q.open],
   Operator: [Q.priority, Q.open],
+  // No job-card or order queue (29 Nov 2026): these desks may not read job cards, so asking only fails with 403.
+  Transport: [],
+  Accounts: [],
+  Watchman: [],
 }
 
 export function queueForRoles(roles: string[], activeRole?: string | null) {

@@ -60,6 +60,8 @@ export function WorkQueue({ variant = "full", onNavigate }: { variant?: "compact
     return Number.isFinite(value) ? value : null
   }
 
+  if (!items.length) return null
+
   if (variant === "compact") {
     return (
       <div>

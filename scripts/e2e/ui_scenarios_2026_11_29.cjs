@@ -38,3 +38,46 @@ module.exports = {
     await shot(page, "dispatch-challan-sealed-desktop-light")
   },
 }
+
+/** Every new or changed screen in 4 views (desktop/phone × light/dark); prints overflow, console errors and raw ids. */
+const SCREENS = [
+  ["nverify.store.a@example.com", "/inventory/reels/issue", "inventory-reel-issue"],
+  ["nverify.store.a@example.com", "/inventory/production-issue", "inventory-material-issue"],
+  ["nverify.store.a@example.com", "/inventory/issue-history", "inventory-issue-history"],
+  ["nverify.qc.a@example.com", "/quality/incoming", "quality-incoming"],
+  ["nverify.qc.a@example.com", "/quality/material-standards", "quality-material-standards"],
+  ["nverify.transport.a@example.com", "/transport/trips", "transport-trips"],
+  ["nverify.transport.a@example.com", "/transport/fuel", "transport-fuel"],
+  ["nverify.transport.a@example.com", "/transport/maintenance", "transport-maintenance"],
+  ["nverify.transport.a@example.com", "/transport/driver-pay", "transport-driver-pay"],
+  ["nverify.transport.a@example.com", "/transport/reports", "transport-reports"],
+  ["nverify.transport.a@example.com", "/masters/transport", "masters-transport-vehicles"],
+  ["nverify.transport.a@example.com", "/masters/transport?tab=drivers", "masters-transport-drivers"],
+  ["nverify.transport.a@example.com", "/masters/transport?tab=transporters", "masters-transport-transporters"],
+  ["nverify.transport.a@example.com", "/masters/transport?tab=stations", "masters-transport-stations"],
+  ["nverify.accounts.a@example.com", "/transport/reports", "transport-reports-accounts"],
+  ["nverify.watchman.a@example.com", "/gate?tab=out", "gate-goods-out"],
+  ["nverify.dispatch.a@example.com", "/logistics/dispatch", "dispatch-register"],
+]
+module.exports.survey = async function survey(browser, only, viewsArg) {
+  const views = viewsArg === "all" ? [["desktop", "light"], ["desktop", "dark"], ["phone", "light"], ["phone", "dark"]] : [["desktop", "light"], ["phone", "dark"]]
+  for (const [email, url, name] of SCREENS) {
+    if (only && only !== "-" && !name.includes(only)) continue
+    for (const [size, theme] of views) {
+      const page = await newPage(browser, email, { size, theme })
+      const errors = []
+      page.on("console", (m) => { if (m.type() === "error") errors.push(m.text().slice(0, 160)) })
+      page.on("response", (r) => { if (r.status() >= 400 && r.url().includes("/api/")) errors.push(`${r.status()} ${new URL(r.url()).pathname}`) })
+      await go(page, url, 3500)
+      await shot(page, `${name}-${size}-${theme}`)
+      const info = await page.evaluate(() => {
+        const text = document.querySelector("main")?.innerText || document.body.innerText
+        const uuids = (text.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g) || []).length
+        const rawCodes = (text.match(/\b(COMPANY|TRANSPORTER|CUSTOMER_PICKUP|TWO_FOUR_WHEELER|SPARE_CHANGE|REGULAR_SERVICE|PREVIOUS_DAY_OPEN|KM_OVER_ROUTE|AWAITING_KM_24H|OPENING_GAP|undefined|NaN|null)\b/g) || [])
+        return { overflow: document.documentElement.scrollWidth - window.innerWidth, uuids, rawCodes: Array.from(new Set(rawCodes)), head: text.slice(0, 300).replace(/\s+/g, " ") }
+      })
+      console.log(JSON.stringify({ name, size, theme, url: page.url().replace(/^https?:\/\/[^/]+/, ""), ...info, errors: Array.from(new Set(errors)).slice(0, 6) }))
+      await page.context().close()
+    }
+  }
+}

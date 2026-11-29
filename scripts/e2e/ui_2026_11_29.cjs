@@ -23,22 +23,24 @@ fs.mkdirSync(STATE_DIR, { recursive: true })
 const SIZES = { desktop: { width: 1366, height: 900 }, phone: { width: 375, height: 812 } }
 
 async function newPage(browser, email, { size = "desktop", theme = "light", password = PW, plant = PA } = {}) {
-  const statePath = path.join(STATE_DIR, `${email.replace(/[^a-z0-9]/gi, "_")}.json`)
+  // A fresh sign-in per page: sessions end after 15 minutes idle, and a reused one races the login redirect.
   const context = await browser.newContext({
     viewport: SIZES[size], deviceScaleFactor: size === "phone" ? 2 : 1, isMobile: size === "phone", hasTouch: size === "phone",
-    colorScheme: theme, storageState: fs.existsSync(statePath) ? statePath : undefined, timezoneId: "Asia/Kolkata",
+    colorScheme: theme, timezoneId: "Asia/Kolkata",
   })
   await context.addInitScript(([t, p]) => { try { localStorage.setItem("hariom_theme_v1", t); if (p) localStorage.setItem("hariom_active_plant", p) } catch {} }, [theme, plant])
   const page = await context.newPage()
   page.setDefaultTimeout(45000)
-  await page.goto(`${BASE}/dashboard`, { waitUntil: "domcontentloaded" })
-  await page.waitForTimeout(1500)
+  // Sessions end after 15 minutes idle: sign in again whenever the app sends us to /login.
+  await page.goto(`${BASE}/login`, { waitUntil: "domcontentloaded" })
+  await page.waitForTimeout(800)
   if (page.url().includes("/login")) {
-    await page.locator("input[type=text]").first().fill(email)
-    await page.locator("input[type=password]").fill(password)
-    await page.getByRole("button", { name: /Open ERP/ }).click()
+    const button = page.getByRole("button", { name: /Open ERP/ })
+    await button.waitFor()
+    await page.locator("form input:not([type=password])").first().fill(email)
+    await page.locator("form input[type=password]").fill(password)
+    await button.click()
     await page.waitForURL((url) => !url.pathname.startsWith("/login"), { timeout: 60000 })
-    await context.storageState({ path: statePath })
   }
   return page
 }
