@@ -254,7 +254,7 @@ def test_accept_without_weight_refused_typo_guard_and_idempotent_resave():
         assert db.query(InventoryQualityInspection).filter_by(entity_id=uuid.UUID(lots[0]["entity_id"])).count() == 1
         # A second QC user typing another weight for the same reel is told who weighed it.
         clash = _save(db, receipt, [_row(lots[0], 990, "NONE")])
-        assert clash["rows"][0]["ok"] is False and "Already weighed by ramesh.qc@example.com" in clash["rows"][0]["message"]
+        assert clash["rows"][0]["ok"] is False and "Already weighed by Ramesh Qc" in clash["rows"][0]["message"]
         # One bad row never undoes the good one.
         mixed = _save(db, receipt, [_row(lots[1], 1001), _row(lots[2], None, "ACCEPT", key="bad-row-123")])
         assert [item["ok"] for item in mixed["rows"]] == [True, False]

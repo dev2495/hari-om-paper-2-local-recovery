@@ -1148,11 +1148,13 @@ def record_quality_inspection(
     *,
     commit: bool = True,
     extra_roles: frozenset = frozenset(),
+    close_holds_on_pass: bool = False,
 ) -> QualityInspectionResponse:
     """One inspection of one lot. ``commit=False`` (bill-wise weigh-in, 6 Nov 2026) only flushes, so the
     caller saves each row of a bill in its own savepoint together with the lot's actual weight.
     ``extra_roles``: roles the caller already allowed for this write (the plant head changing a saved
-    incoming decision, 29 Nov 2026)."""
+    incoming decision, 29 Nov 2026). ``close_holds_on_pass``: a re-test of a held lot on the bill desk closes
+    ``resolve_hold_ids`` only when it passes; out of band the lot simply stays held (29 Nov 2026)."""
     # Inward QC is the incoming-material desk: received lots (BATCH/REEL) only, never customer returns.
     quality_roles = {"QC", "Owner", "Admin"} | ({"InwardQC"} if payload.entity_type in {"BATCH", "REEL"} else set()) | set(extra_roles)
     if not quality_roles.intersection(current_user.get("actual_roles", current_user.get("roles")) or []) or not quality_roles.intersection(current_user.get("roles") or []):
@@ -1298,6 +1300,8 @@ def record_quality_inspection(
         reasons = {code: text for code, text in reasons.items() if code in failed_codes}
     notes_text = reason_choice.text if reason_choice is not None else payload.notes
 
+    if close_holds_on_pass and payload.resolve_hold_ids and status != "PASS":
+        payload = payload.model_copy(update={"resolve_hold_ids": []})
     if payload.resolve_hold_ids:
         if status != "PASS" or payload.disposition not in {None, "ACCEPT"} or not (batch or reel):
             raise HTTPException(422, "Earlier inspection holds can close only after a complete passing reinspection")

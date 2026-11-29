@@ -282,17 +282,41 @@ export type BillLot = {
   /** A saved Accept / Hold / Reject (29 Nov 2026): the row is read-only; Change decision moves it. */
   decided?: boolean
   decision?: { kind: "ACCEPT" | "HOLD" | "REJECT" | "OTHER"; words: string; by?: string | null; by_name?: string | null; at?: string | null; reason_label?: string | null; changed?: boolean } | null
+  /** Change decision only moves to Hold or Reject; each move with the roles allowed to make it. */
   can_change_to?: BillDecision[]
+  change_roles?: Partial<Record<BillDecision, string[]>>
   change_blocked?: string | null
+  /** A held lot takes a re-test on the sheet: fresh readings decide (in band releases it). */
+  can_retest?: boolean
+  /** Checks the re-test must read again (they failed on the hold). */
+  retest_checks?: string[]
   [key: string]: any
 }
 
 /** Roles that may change a saved incoming decision. There is no "QC lead" role: QC (all of QC) is the lead. */
 export const DECISION_CHANGE_ROLES = ["QC", "PlantManager", "Owner", "Admin"]
 
-/** Whether a lot already carries a saved decision (its row is read-only). */
+/** Whether a lot already carries a saved decision (its row is read-only, except a held lot's re-test). */
 export function isDecided(lot: BillLot): boolean {
   return Boolean(lot.decided)
+}
+
+/** A held lot whose readings can be entered again (the re-test path; the evaluation decides). */
+export function isRetest(lot: BillLot): boolean {
+  return Boolean(lot.decided && lot.can_retest)
+}
+
+/** The Change decision moves this person may make: Hold / Reject, Rejected → Hold for QC and the owner only. */
+export function changeTargetsFor(lot: BillLot, roles: Set<string>): BillDecision[] {
+  return (lot.can_change_to || []).filter((target) => target !== "ACCEPT" && (lot.change_roles?.[target] || DECISION_CHANGE_ROLES).some((role) => roles.has(role)))
+}
+
+/** Re-test checks still to type (labels), for the row's hint. */
+export function retestMissing(lot: BillLot, entry?: BillRowEntry): string[] {
+  if (!isRetest(lot)) return []
+  const labels = new Map(lotRules(lot).map((rule) => [rule.code, rule.label || rule.code]))
+  const typed = (code: string) => String(entry?.readings?.[code] ?? "").trim() !== ""
+  return (lot.retest_checks || []).filter((code) => !typed(code)).map((code) => labels.get(code) || code)
 }
 
 export const parseQty = (value: unknown): number | null => {
@@ -379,6 +403,7 @@ export function planRow(lot: BillLot, entry?: BillRowEntry): BillRowPlan {
     else if (decision === "ACCEPT" && lot.weight_required_for_accept !== false && rowActual(lot, row) == null) problem = "Weigh it first: Accept needs the actual weight"
     else if (decision !== "NONE" && lot.can_enter === false) problem = "This lot cannot be inspected now"
     else if (decision !== "NONE" && explicit && isDecided(lot)) problem = "Already decided: use Change decision"
+    else if (decision !== "NONE" && isRetest(lot) && retestMissing(lot, row).length) problem = `Re-test: type ${retestMissing(lot, row).join(", ")} again`
     else if (needsReason && !row.reasonCode) problem = failing.length ? `Choose why ${failing.join(", ")} is out of band` : "Choose a reason"
     else if (needsReason && /(^|[^A-Z0-9])OTHERS?($|[^A-Z0-9])/.test(row.reasonCode.toUpperCase()) && row.reasonNote.trim().length < 5) problem = "Write a short note for Other"
     else if (typo && !row.confirmFar) problem = `${typo}. Confirm it.`

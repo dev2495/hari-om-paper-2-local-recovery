@@ -115,18 +115,20 @@ def save_incoming_bill_entries(
 
 
 class DecisionChange(BaseModel):
-    """Change decision on one lot of a bill: QC, the plant head or the owner, with a reason."""
+    """Change decision on one lot of a bill: QC, the plant head or the owner, with a reason. Only to Hold or
+    Reject: a held lot is accepted by a re-test on the sheet, never here."""
     model_config = ConfigDict(extra="forbid")
 
     entity_type: str = Field(pattern="^(REEL|BATCH)$")
     entity_id: uuid.UUID
-    decision: str = Field(pattern="^(ACCEPT|HOLD|REJECT)$")
+    decision: str = Field(pattern="^(HOLD|REJECT)$")
     change_reason_code: str = Field(min_length=1, max_length=80)
     change_reason_note: Optional[str] = Field(default=None, max_length=1000)
-    # The INCOMING_QC reason a Hold / Reject (or closing an earlier hold) needs, as on the sheet.
+    # The INCOMING_QC reason a Hold / Reject needs, as on the sheet.
     reason_code: Optional[str] = Field(default=None, max_length=80)
     reason_note: Optional[str] = Field(default=None, max_length=1000)
-    close_holds: bool = True
+    # Sent by older tabs; ignored (no move here closes a hold).
+    close_holds: bool = False
     base_inspection_id: Optional[str] = Field(default=None, max_length=40)
     idempotency_key: str = Field(min_length=8, max_length=120)
 
@@ -144,9 +146,11 @@ def change_incoming_decision(
     plant_id: str = Depends(get_current_plant),
     current_user: dict = Depends(require_role(sorted(bills.CHANGE_ROLES - {"Owner", "Admin"}))),
 ):
-    """Move a saved decision (Accept → Hold / Reject, Hold → Accept / Reject, Reject → Hold), never once the reel
-    or lot is issued. Saved like a sheet row, with ``change`` and its reason; the bill comes back."""
-    row = {**payload.model_dump(mode="json"), "change": True, "readings": {}, "actual_qty": None, "note": None, "confirm_far": False}
+    """Move a saved decision: Accepted → Hold / Reject, Held → Reject, Rejected → Hold (QC and the owner only).
+    Never to Accept, never on a concession or returned lot, never once the reel or lot is issued. Saved like a
+    sheet row, with ``change`` and its reason; the bill comes back."""
+    row = {**payload.model_dump(mode="json"), "change": True, "readings": {}, "actual_qty": None, "note": None, "confirm_far": False,
+           "close_holds": False}
     result = bills.save_entries(db, plant_id, bill_key, [row], current_user)
     first = (result.get("rows") or [{}])[0]
     if not first.get("ok"):

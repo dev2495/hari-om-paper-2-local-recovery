@@ -13,7 +13,7 @@ from decimal import Decimal
 from typing import Any, Iterable, Optional
 
 from fastapi import HTTPException
-from sqlalchemy import func, or_
+from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -44,6 +44,10 @@ ENTRY_STATES = {"QC_HOLD", "BLOCKED", "UNRESTRICTED"}
 # InwardQC enters only.
 DECIDED_STATES = {"DONE", "FAILED", "REJECTED"}
 CHANGE_ROLES = {"QC", "PlantManager", "Owner", "Admin"}
+# Change decision only moves a lot to Hold or Reject (approved plan, 29 Nov 2026). Accepted → Hold / Reject and
+# Held → Reject for every change role; Rejected → Hold (a second look) only for QC and the owner. A held lot is
+# accepted only by a real re-test on the sheet, where the readings decide.
+REJECT_TO_HOLD_ROLES = {"QC", "Owner", "Admin"}
 DECISION_WORDS = {"ACCEPT": "Accept", "HOLD": "Hold", "REJECT": "Reject"}
 TYPO_GUARD = Decimal("0.15")
 MAX_QTY = Decimal("10000000")
@@ -180,25 +184,79 @@ def decision_of(lot: wv.LotFact) -> Optional[dict[str, Any]]:
     }
 
 
-def change_targets(lot: wv.LotFact) -> list[str]:
-    """Where a saved decision may move: to Hold or Reject, and Hold → Accept. Concession and returned lots stay."""
+def _roles_of(current_user: Optional[dict]) -> set[str]:
+    if current_user is None:
+        return set()
+    return set(current_user.get("roles") or []) | set(current_user.get("actual_roles") or [])
+
+
+def target_roles(lot: wv.LotFact) -> dict[str, list[str]]:
+    """Every move a saved decision may make, with the roles allowed to make it. Never to Accept: a held lot is
+    accepted only by a re-test with readings. Concession and returned lots stay as they are."""
     decided = decision_of(lot)
     status = str(lot.entity.stock_status or "").upper()
     if decided is None:
-        return []
+        return {}
     if decided["kind"] == "ACCEPT" and status == "UNRESTRICTED":
-        return ["HOLD", "REJECT"]
+        return {"HOLD": sorted(CHANGE_ROLES), "REJECT": sorted(CHANGE_ROLES)}
     if decided["kind"] == "HOLD" and status in {"QC_HOLD", "BLOCKED"}:
-        return ["ACCEPT", "REJECT"]
+        return {"REJECT": sorted(CHANGE_ROLES)}
     if decided["kind"] == "REJECT" and status == "BLOCKED":
-        return ["HOLD"]
-    return []
+        return {"HOLD": sorted(REJECT_TO_HOLD_ROLES)}
+    return {}
+
+
+def change_targets(lot: wv.LotFact, current_user: Optional[dict] = None) -> list[str]:
+    """Where a saved decision may move (for ``current_user`` when given): Hold or Reject, never Accept."""
+    allowed = target_roles(lot)
+    if current_user is None:
+        return list(allowed)
+    roles = _roles_of(current_user)
+    return [target for target, who in allowed.items() if roles & set(who)]
+
+
+def can_retest(lot: wv.LotFact) -> bool:
+    """A held lot (not rejected, not on concession, not returned) takes fresh readings on the sheet."""
+    decided = decision_of(lot)
+    status = str(lot.entity.stock_status or "").upper()
+    return decided is not None and decided["kind"] == "HOLD" and status in {"QC_HOLD", "BLOCKED"} and not lot.rejected
+
+
+def retest_checks(db: Session, lot: wv.LotFact) -> list[str]:
+    """The checks a re-test must read again: every check that failed on the inspections still holding the lot
+    (and on its last inspection). Empty when it was held by choice: then any fresh reading is a re-test."""
+    from ..models import InventoryQualityInspection
+
+    ids = {hold.source_inspection_id for hold in lot.holds if getattr(hold, "source_inspection_id", None)}
+    inspections = list(db.query(InventoryQualityInspection).filter(InventoryQualityInspection.id.in_(list(ids))).all()) if ids else []
+    if lot.inspection is not None:
+        inspections.append(lot.inspection)
+    profile_codes = {str(rule.get("code")) for rule in ((effective_profile(lot) or {}).get("parameters") or []) if isinstance(rule, dict)}
+    codes: list[str] = []
+    for inspection in inspections:
+        for failure in inspection.failures or []:
+            code = str((failure or {}).get("code") or "") if isinstance(failure, dict) else ""
+            if code and code not in RETIRED_CODES and (not profile_codes or code in profile_codes) and code not in codes:
+                codes.append(code)
+    return codes
+
+
+def concession_of(db: Session, lot: wv.LotFact) -> bool:
+    """Whether a concession was ever granted on this lot: its decision then stays as it is."""
+    from ..models import InventoryQualityConcession
+
+    return db.query(InventoryQualityConcession.id).filter(or_(
+        and_(InventoryQualityConcession.entity_type == lot.entity_type, InventoryQualityConcession.entity_id == lot.entity_id),
+        InventoryQualityConcession.released_entity_id == lot.entity_id,
+    )).first() is not None
 
 
 def change_blocked(db: Session, lot: wv.LotFact) -> Optional[str]:
     """Why a saved decision can no longer change: the reel or lot already went to the floor."""
     from ..models import ReelIssue
 
+    if concession_of(db, lot):
+        return f"{lot.code} was released on concession; its QC decision can no longer change."
     if lot.entity_type == "REEL":
         reel = lot.entity
         status = getattr(reel.status, "value", reel.status)
@@ -272,8 +330,14 @@ def lot_payload(db: Session, lot: wv.LotFact, frozen: Optional[str]) -> dict[str
         # Locked decision (29 Nov 2026): the row shows it read-only; Change decision moves it to these.
         "decided": decided is not None,
         "decision": decided,
+        # Every move with the roles allowed to make it (Rejected → Hold is QC / owner only); never to Accept.
         "can_change_to": change_targets(lot) if decided is not None else [],
+        "change_roles": target_roles(lot) if decided is not None else {},
         "change_blocked": change_blocked(db, lot) if decided is not None else None,
+        # A held lot is re-tested on the sheet: fresh readings decide (in band releases it, out of band keeps it
+        # held for the concession route). ``retest_checks`` must be read again.
+        "can_retest": can_retest(lot),
+        "retest_checks": retest_checks(db, lot) if can_retest(lot) else [],
     }
 
 
@@ -602,6 +666,11 @@ def _save_row(db, plant_id, key, receipts, row, entity_type, entity_id, current_
         other = bill_key_of_lot(db, [plant_id], entity_type, entity_id)
         raise HTTPException(status_code=404, detail="This lot is on another bill; open that bill to enter it." if other else "Lot not found in this plant")
     decision = str(row.get("decision") or "ACCEPT").upper()
+    if row.get("change") and decision == "ACCEPT":
+        # Change decision never accepts (approved plan, 29 Nov 2026): a held lot is released only by a re-test.
+        raise HTTPException(status_code=409, detail=(
+            f"{lot.code}: Change decision moves a lot only to Hold or Reject. "
+            + ("To release a held lot, re-test it on the sheet; the readings decide." if can_retest(lot) else "")).strip())
     actual = row.get("actual_qty")
     actual = wv.dec(actual) if actual is not None else None
     if actual is not None and (actual <= 0 or actual > MAX_QTY):
@@ -636,20 +705,37 @@ def _save_row(db, plant_id, key, receipts, row, entity_type, entity_id, current_
     decided = decision_of(lot)
     change = bool(row.get("change"))
     change_choice = None
-    if decision != "NONE" and decided is not None and not change:
+    # A held lot takes a re-test on the sheet (as before 29 Nov): fresh readings, and the evaluation decides.
+    retest = decision != "NONE" and not change and decided is not None and can_retest(lot)
+    if decision != "NONE" and decided is not None and not change and not retest:
         raise HTTPException(status_code=409, detail=f"{lot.code} is already decided: {_decided_words(decided, people_names(token_of(current_user)))}. Refresh the bill; QC, the plant head or the owner can change the decision.")
+    readings_in = {code: value for code, value in (row.get("readings") or {}).items() if code not in RETIRED_CODES and value not in (None, "")}
+    if retest:
+        if decision == "REJECT":
+            raise HTTPException(status_code=409, detail=f"{lot.code} is held. To reject it use Change decision with a reason; a re-test only takes fresh readings.")
+        needed = retest_checks(db, lot)
+        missing = [code for code in needed if code not in readings_in]
+        if not readings_in or missing:
+            labels = {str(rule.get("code")): str(rule.get("label") or rule.get("code")) for rule in ((effective_profile(lot) or {}).get("parameters") or []) if isinstance(rule, dict)}
+            names = ", ".join(labels.get(code, code) for code in (missing or needed)) or "the checks"
+            raise HTTPException(status_code=422, detail=f"{lot.code} is held: a re-test needs fresh readings ({names}). The readings decide whether it is released.")
     if change:
         if decision == "NONE":
             raise HTTPException(status_code=422, detail="Choose the new decision.")
         if decided is None:
+            if lot_state(lot)[0] == "RETURNED":
+                raise HTTPException(status_code=409, detail=f"{lot.code} was returned to the supplier; its QC decision can no longer change.")
             raise HTTPException(status_code=409, detail=f"{lot.code} has no saved decision yet. Inspect it on the sheet.")
-        roles = set(current_user.get("roles") or []) | set(current_user.get("actual_roles") or [])
+        roles = _roles_of(current_user)
         if not roles & CHANGE_ROLES:
             raise HTTPException(status_code=403, detail="Only QC, the plant head or the owner can change a saved QC decision.")
         blocked = change_blocked(db, lot)
         if blocked:
             raise HTTPException(status_code=409, detail=blocked)
-        targets = change_targets(lot)
+        allowed_for = target_roles(lot)
+        if decision in allowed_for and not roles & set(allowed_for[decision]):
+            raise HTTPException(status_code=403, detail=f"Only QC or the owner can move a rejected lot back to Hold ({lot.code}).")
+        targets = change_targets(lot, current_user)
         if decision not in targets:
             allowed = " or ".join(DECISION_WORDS[target] for target in targets) or "nothing else"
             raise HTTPException(status_code=409, detail=f"{lot.code} is {decided['words'].lower()}: it can move to {allowed}, not {DECISION_WORDS.get(decision, decision).title()}.")
@@ -670,7 +756,7 @@ def _save_row(db, plant_id, key, receipts, row, entity_type, entity_id, current_
     # standard first so they are not overwritten.
     db.flush()
     if decision != "NONE":
-        readings = {code: value for code, value in (row.get("readings") or {}).items() if code not in RETIRED_CODES and value not in (None, "")}
+        readings = readings_in
         reason_code = str(row.get("reason_code") or "").strip().upper() or None
         holds = [hold for hold in lot.holds if hold.hold_kind == "INSPECTION" and hold.source_inspection_id]
         close = bool(row.get("close_holds")) and decision == "ACCEPT" and holds
@@ -682,8 +768,11 @@ def _save_row(db, plant_id, key, receipts, row, entity_type, entity_id, current_
             reason_code=reason_code, reason_note=(str(row.get("reason_note") or "").strip() or None),
             resolve_hold_ids=[hold.id for hold in holds] if close else [],
         )
+        # A re-test closes the earlier holds only when its readings pass; out of band it stays held (with the
+        # reason), for the concession route.
         response = record_quality_inspection(payload, db, plant_id, current_user, commit=False,
-                                             extra_roles=frozenset({"PlantManager"}) if change_choice is not None else frozenset())
+                                             extra_roles=frozenset({"PlantManager"}) if change_choice is not None else frozenset(),
+                                             close_holds_on_pass=retest)
         if response.status in {"FAIL", "INVALID"} and not reason_code:
             failing = ", ".join(str(item.get("label") or item.get("code") or "") for item in response.failures if isinstance(item, dict)) or "a check"
             raise HTTPException(status_code=422, detail=f"{failing} is out of band: choose a reason (Incoming QC) to hold it.")
@@ -709,6 +798,10 @@ def _save_row(db, plant_id, key, receipts, row, entity_type, entity_id, current_
     released = str(lot.entity.stock_status).upper() == "UNRESTRICTED"
     outcome["message"] = (("Weighed · " if new_weight else "") + ("released for issue" if released else "held" if decision != "NONE" else "saved"))
     outcome["released"] = released
+    if retest:
+        outcome["retest"] = True
+        outcome["message"] = "Re-test in band · released for issue" if released else (
+            "Re-test in band · still held (earlier hold kept open)" if outcome.get("status") == "PASS" else "Re-test out of band · still held")
     if change_choice is not None:
         now_words = "Rejected" if decision == "REJECT" else "Held" if not released else "Accepted · usable"
         outcome["message"] = f"Decision changed: {decided['words']} → {now_words}"
