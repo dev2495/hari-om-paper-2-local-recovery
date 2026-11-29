@@ -37,13 +37,16 @@ def test_seal_rule_is_mode_aware_when_the_transport_block_is_there():
     # A new challan does not need the old free-text transporter name.
     assert gaps({"transport": {"mode": "COMPANY", "vehicle_id": "x", "driver_name": "Anil Kumar"}}) == []
     assert gaps({"transport": {"mode": "COMPANY", "vehicle_id": "x", "driver_id": "d"}}) == []
-    assert gaps({"transport": {"mode": "COMPANY", "vehicle_no": "GJ15AV7527"}}) == ["pick the company vehicle", "pick the driver"]
+    # Review 29 Nov 2026 (M4): a company vehicle not in the master seals with its typed number and a typed driver.
+    assert gaps({"transport": {"mode": "COMPANY", "vehicle_no": "GJ15AV7527", "driver_name": "Ramesh"}}) == []
+    assert gaps({"transport": {"mode": "COMPANY", "vehicle_no": "GJ15AV7527"}}) == ["pick the driver or type the driver's name"]
+    assert gaps({"transport": {"mode": "COMPANY"}}) == ["pick the company vehicle or type its number", "pick the driver or type the driver's name"]
     assert gaps({"transport": {"mode": "TRANSPORTER", "transporter_name": "Shree Logistics", "vehicle_no": "GJ05AB1234", "driver_name": "Ramesh"}}) == []
-    assert gaps({"transport": {"mode": "TRANSPORTER", "vehicle_no": "GJ05AB1234"}}) == ["the transporter name is empty", "the driver name is empty"]
+    assert gaps({"transport": {"mode": "TRANSPORTER", "vehicle_no": "GJ05AB1234"}}) == ["pick or type the transporter", "type the name of the transporter's driver"]
     assert gaps({"transport": {"mode": "TWO_FOUR_WHEELER", "vehicle_no": "GJ15AB1"}}) == []
     assert gaps({"transport": {"mode": "TWO_FOUR_WHEELER"}}) == ["pick the vehicle or type its number"]
     assert gaps({"transport": {"mode": "CUSTOMER_PICKUP", "vehicle_no": "MH04XY9999"}}) == []
-    assert gaps({"transport": {"mode": "CUSTOMER_PICKUP"}}) == ["the customer's vehicle number is empty"]
+    assert gaps({"transport": {"mode": "CUSTOMER_PICKUP"}}) == ["type the customer's vehicle number"]
     assert gaps({"transport": {"mode": "BULLOCK_CART"}})[0].startswith("pick how the goods go")
 
 

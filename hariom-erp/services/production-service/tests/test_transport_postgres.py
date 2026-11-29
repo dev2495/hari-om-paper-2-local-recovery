@@ -113,25 +113,40 @@ def test_two_challans_on_one_vehicle_join_one_trip_and_new_starts_another(db):
     assert trip["total_kg"] == 2000 and [c["net_kg"] for c in trip["challans"]] == [1200, 800]
     assert svc.vehicle_open_trip(db, [A], tempo["id"])["id"] == first["trip_id"]
     assert svc.get_vehicle(db, [A], tempo["id"])["open_trip"]["challan_count"] == 2
-    third, *_ = challan(db, {"mode": "COMPANY", "vehicle_id": tempo["id"], "driver_id": str(anil.id), "trip_action": "NEW"})
-    assert third["trip_id"] != first["trip_id"] and third["joined"] is False
-    assert svc.match_trips(db, [A], "gj15av7527")["total"] == 2
+    # "Start a new trip instead" closes the open trip with the closing km typed on the challan (one open trip per
+    # vehicle, review 29 Nov 2026) and opens the next one from that reading.
+    third, *_ = challan(db, {"mode": "COMPANY", "vehicle_id": tempo["id"], "driver_id": str(anil.id), "trip_action": "NEW",
+                             "previous_closing_km": 68246})
+    assert third["trip_id"] != first["trip_id"] and third["joined"] is False and third["closed_trip_no"] == trip["trip_no"]
+    closed = svc.get_trip(db, [A], first["trip_id"])
+    assert closed["status"] == "CLOSED" and closed["closing_km"] == 68246 and "EXPENSES_PENDING" in closed["flags"]
+    assert closed["incentive"] == 150  # pre-filled from the driver, as on the close form
+    assert svc.get_trip(db, [A], third["trip_id"])["opening_km"] == 68246
+    assert svc.match_trips(db, [A], "gj15av7527")["total"] == 1
 
 
-def test_a_new_trip_started_while_the_first_is_out_opens_at_its_closing_km(db):
-    """e2e 29 Nov 2026: "Start a new trip instead" while trip 1 is out took trip 1's opening km; closing trip 1 carries
-    its closing km to the later open trip, so the odometer chain has no overlap. A hand-typed opening km is kept."""
+def test_a_new_trip_from_the_challan_needs_the_closing_km_and_then_takes_expenses_without_a_reason(db):
     tempo = vehicle(db)
     first, *_ = challan(db, {"mode": "COMPANY", "vehicle_id": tempo["id"], "driver_name": "Anil"})
-    second, *_ = challan(db, {"mode": "COMPANY", "vehicle_id": tempo["id"], "driver_name": "Anil", "trip_action": "NEW"})
-    assert svc.get_trip(db, [A], second["trip_id"])["opening_km"] == 67971
-    svc.close_trip(db, [A], first["trip_id"], {"opening_km": 67971, "closing_km": 68031}, OWNER)
-    later = svc.get_trip(db, [A], second["trip_id"])
-    assert later["opening_km"] == 68031 and later["history"][-1]["note"].startswith("Opening km set to 68,031")
-    third, *_ = challan(db, {"mode": "COMPANY", "vehicle_id": tempo["id"], "driver_name": "Anil", "trip_action": "NEW"})
-    svc.patch_trip(db, [A], third["trip_id"], {"opening_km": 68100}, OWNER)
-    svc.close_trip(db, [A], second["trip_id"], {"opening_km": 68031, "closing_km": 68090}, OWNER)
-    assert svc.get_trip(db, [A], third["trip_id"])["opening_km"] == 68100
+    with pytest.raises(ValueError, match="Type the closing km of"):
+        challan(db, {"mode": "COMPANY", "vehicle_id": tempo["id"], "driver_name": "Anil", "trip_action": "NEW"})
+    db.rollback()
+    with pytest.raises(HTTPException) as error:
+        challan(db, {"mode": "COMPANY", "vehicle_id": tempo["id"], "driver_name": "Anil", "trip_action": "NEW", "previous_closing_km": 67000})
+    assert error.value.status_code == 422 and error.value.detail.startswith("Closing km 67,000 is less than opening km 67,971")
+    db.rollback()
+    second, *_ = challan(db, {"mode": "COMPANY", "vehicle_id": tempo["id"], "driver_name": "Anil", "trip_action": "NEW", "previous_closing_km": 68031})
+    assert svc.get_trip(db, [A], second["trip_id"])["opening_km"] == 68031
+    # Transport adds the expenses of the trip closed from the challan, once, without a reason; km stay the plant head's.
+    with pytest.raises(HTTPException) as error:
+        svc.patch_trip(db, [A], first["trip_id"], {"closing_km": 68040}, TRANSPORT)
+    assert error.value.status_code == 403
+    db.rollback()
+    added = svc.patch_trip(db, [A], first["trip_id"], {"toll": 80, "food": 150}, TRANSPORT)
+    assert added["toll"] == 80 and "EXPENSES_PENDING" not in added["flags"] and added["history"][-1]["action"] == "EXPENSES_ADDED"
+    with pytest.raises(HTTPException) as error:
+        svc.patch_trip(db, [A], first["trip_id"], {"toll": 90}, TRANSPORT)
+    assert error.value.status_code == 403
 
 
 def test_joining_a_trip_opened_yesterday_flags_it(db):
@@ -150,7 +165,7 @@ def test_joining_a_trip_opened_yesterday_flags_it(db):
     # Awaiting km = open company / 2-4 wheeler trips without closing km; a transporter trip is not one of them.
     challan(db, {"mode": "TRANSPORTER", "transporter_name": "Shree", "vehicle_no": "GJ05AB1234", "driver_name": "Ramesh"})
     listing = svc.list_trips(db, [A], status="OPEN", vehicle_id=None, mode=None, purpose=None, start=None, end=None, q=None, awaiting_km=True)
-    assert listing["total"] == 1 and listing["counts"] == {"open": 2, "awaiting_km": 1, "over_24h": 1}
+    assert listing["total"] == 1 and listing["counts"] == {"open": 2, "awaiting_km": 1, "over_24h": 1, "expenses_pending": 0}
 
 
 def test_transporter_challans_same_day_share_a_trip_and_customer_pickup_closes_at_zero(db):
@@ -404,7 +419,7 @@ def test_worked_example_rupees_per_kg(db):
 
 
 def test_fuel_rate_falls_back_to_the_latest_earlier_month_and_notes_it(db):
-    tempo = vehicle(db, "GJ15AV0569", fuel_type="DIESEL", opening_odometer_km=271429)
+    tempo = vehicle(db, "GJ15AV0569", fuel_type="DIESEL", opening_odometer_km=271429, opening_odometer_date="2026-09-01")
     trip = svc.create_manual_trip(db, A, {"purpose": "DELIVERY", "mode": "COMPANY", "vehicle_id": tempo["id"], "trip_date": "2026-09-10"}, TRANSPORT)
     svc.close_trip(db, [A], trip["id"], {"opening_km": 271429, "closing_km": 271929}, TRANSPORT)
     svc.create_fuel(db, A, {"vehicle_id": tempo["id"], "date": "2026-09-12", "qty": 50, "rate": 100}, TRANSPORT)   # ₹5,000 / 500 km = ₹10/km
@@ -495,15 +510,15 @@ def test_daily_reminders_are_sent_once_per_item_per_day(db):
                                    {"doc_type": "INSURANCE", "number": "INS-1", "valid_till": (today + timedelta(days=200)).isoformat()}],
                     service_interval_km=5000, opening_odometer_km=60000)
     driver(db, "Nathulal", licence_valid_till=(today - timedelta(days=2)).isoformat())
+    # GJ-15AV-7527's service is due: go-live 60,000 + 5,000 km, and a closed trip took it to 65,100.
+    t2 = svc.create_manual_trip(db, A, {"purpose": "OTHER", "mode": "COMPANY", "vehicle_id": tempo["id"]}, TRANSPORT)
+    svc.close_trip(db, [A], t2["id"], {"opening_km": 64000, "closing_km": 65100}, TRANSPORT)
     link, *_ = challan(db, {"mode": "COMPANY", "vehicle_id": tempo["id"], "driver_name": "Nathulal"})
     trip = db.get(TransportTrip, uuid.UUID(link["trip_id"]))
     trip.opened_at = datetime.utcnow() - timedelta(hours=30)
     db.commit()
     other = svc.create_manual_trip(db, A, {"purpose": "OTHER", "mode": "COMPANY", "vehicle_id": vehicle(db, "GJ15AX2916")["id"]}, TRANSPORT)
     svc.close_trip(db, [A], other["id"], {"opening_km": 67971, "closing_km": 68000}, TRANSPORT)
-    # GJ-15AV-7527's service is due: go-live 60,000 + 5,000 km, and a closed trip took it to 65,100.
-    t2 = svc.create_manual_trip(db, A, {"purpose": "OTHER", "mode": "COMPANY", "vehicle_id": tempo["id"], "trip_action": "NEW"}, TRANSPORT)
-    svc.close_trip(db, [A], t2["id"], {"opening_km": 64000, "closing_km": 65100}, TRANSPORT)
     sent = svc.send_reminders(db, A)
     db.commit()
     rows = [_json.loads(body) for (body,) in db.execute(_text("SELECT body FROM audit_outbox WHERE body LIKE '%TRANSPORT_%' AND body LIKE '%\"notify\"%'")).all()]

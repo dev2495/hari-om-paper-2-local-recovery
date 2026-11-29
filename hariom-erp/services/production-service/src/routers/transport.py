@@ -197,11 +197,30 @@ def fuel_station_payment(station_id: str, body: dict = Body(default_factory=dict
 @router.get("/trips")
 def list_trips(status: Optional[str] = None, vehicle_id: Optional[str] = None, mode: Optional[str] = None, purpose: Optional[str] = None,
                start: Optional[str] = Query(None, alias="from"), end: Optional[str] = Query(None, alias="to"), q: Optional[str] = None,
-               awaiting_km: Optional[str] = None, limit: int = 200, offset: int = 0, db: Session = Depends(get_db),
-               scope: dict = Depends(get_current_plant_scope), user: dict = Depends(trip_read)):
+               awaiting_km: Optional[str] = None, expenses_pending: Optional[str] = None, limit: int = 200, offset: int = 0,
+               db: Session = Depends(get_db), scope: dict = Depends(get_current_plant_scope), user: dict = Depends(trip_read)):
     return svc.list_trips(db, svc.scope_plants(scope), status=status, vehicle_id=vehicle_id, mode=mode, purpose=purpose,
                           start=svc.parse_date(start, "'from' date"), end=svc.parse_date(end, "'to' date"), q=q,
-                          awaiting_km=svc.parse_bool(awaiting_km), limit=limit, offset=offset)
+                          awaiting_km=svc.parse_bool(awaiting_km), limit=limit, offset=offset,
+                          expenses_pending=svc.parse_bool(expenses_pending))
+
+
+@router.get("/trips/unlinked")
+def unlinked_challans(db: Session = Depends(get_db), scope: dict = Depends(get_current_plant_scope), user: dict = Depends(trip_read)):
+    """Sealed challans whose trip link failed or waits for a vehicle not in the master (review 29 Nov 2026, M4)."""
+    return svc.list_unlinked(db, svc.scope_plants(scope))
+
+
+@router.get("/gate-sightings")
+def gate_sightings(days: int = 2, db: Session = Depends(get_db), scope: dict = Depends(get_current_plant_scope), user: dict = Depends(trip_read)):
+    return svc.list_gate_sightings(db, svc.scope_plants(scope), days)
+
+
+@router.post("/gate-sightings")
+def record_gate_sighting(body: dict = Body(default_factory=dict), db: Session = Depends(get_db), plant_id: str = Depends(get_current_plant),
+                         user: dict = Depends(match_read)):
+    """Called by the BFF after the gate saves goods-out: a vehicle with no open trip is kept and told once a day."""
+    return svc.record_gate_sighting(db, plant_id, body, user)
 
 
 @router.get("/trips/match")
@@ -217,8 +236,10 @@ def create_trip(body: dict = Body(default_factory=dict), db: Session = Depends(g
 
 
 @router.post("/trips/attach-dispatch/{dispatch_id}")
-def attach_dispatch(dispatch_id: str, db: Session = Depends(get_db), plant_id: str = Depends(get_current_plant), user: dict = Depends(trip_write)):
-    return svc.retry_attach(db, [plant_id], dispatch_id, user)
+def attach_dispatch(dispatch_id: str, body: Any = Body(None), db: Session = Depends(get_db), plant_id: str = Depends(get_current_plant),
+                    user: dict = Depends(trip_write)):
+    """Retry, or link with {vehicle_id, trip_action: JOIN|NEW, previous_closing_km, previous_confirm_long} (Unlinked challans)."""
+    return svc.retry_attach(db, [plant_id], dispatch_id, user, body if isinstance(body, dict) else {})
 
 
 @router.get("/trips/{trip_id}")

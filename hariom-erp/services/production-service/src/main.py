@@ -304,6 +304,9 @@ def stop_completion_postings():
 
 # Transport & vehicle maintenance (R3, 29 Nov 2026): API, and the daily reminder sweep.
 from .routers import transport as _transport  # noqa: E402
+from .transport_schema import ensure_transport_schema  # noqa: E402
+
+ensure_transport_schema(engine)  # per-challan freight, maintenance flags, one open trip per vehicle (review 29 Nov)
 app.include_router(_transport.router)
 
 

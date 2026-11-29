@@ -195,8 +195,44 @@ def clean_text(value: Any, limit: int = 500) -> Optional[str]:
     return text_value[:limit] if text_value else None
 
 
+# Business maxima (review 29 Nov 2026): every number stays well inside its column, so an oversized value is a plain
+# 422 and never a database overflow (500). Money is below ₹1 crore per entry, odometers below 1,00,00,000 km.
+MAX_ENTRY = Decimal("9999999.99")
+MAX_ODOMETER = Decimal("9999999.9")
+MAX_TRIP_KM = Decimal("10000")
+MAX_HELPERS = 20
+MAX_QTY = Decimal("10000")
+MAX_RATE = Decimal("100000")
+MAX_CAPACITY_KG = Decimal("100000")
+MAX_SERVICE_KM = Decimal("200000")
+MAX_DOWNTIME_DAYS = Decimal("365")
+FUTURE_DAYS = 1
+COST_PAST_DAYS = 731   # fuel, maintenance and payments: not older than about 2 years
+DATE_MIN_YEAR, DATE_MAX_YEAR = 1990, 2100
+
+
+def fmt_in(value: Decimal) -> str:
+    """1,00,00,000 (en-IN grouping), decimals only when there are any."""
+    number = value.normalize()
+    whole, _, frac = f"{abs(number):f}".partition(".")
+    head, tail = whole[:-3], whole[-3:]
+    groups = []
+    while len(head) > 2:
+        groups.insert(0, head[-2:])
+        head = head[:-2]
+    if head:
+        groups.insert(0, head)
+    text_value = ",".join([*groups, tail]) if groups else tail
+    return ("-" if number < 0 else "") + text_value + (f".{frac}" if frac else "")
+
+
+def plural(count: int, word: str, many: Optional[str] = None) -> str:
+    return f"{count} {word if count == 1 else (many or word + 's')}"
+
+
 def parse_number(body: dict, key: str, label: str, *, minimum: Optional[Decimal] = ZERO, places: Decimal = CENT,
-                 required: bool = False, strict_positive: bool = False) -> Optional[Decimal]:
+                 required: bool = False, strict_positive: bool = False, maximum: Optional[Decimal] = MAX_ENTRY,
+                 unit: str = "") -> Optional[Decimal]:
     raw = body.get(key)
     if raw in (None, ""):
         if required:
@@ -211,6 +247,11 @@ def parse_number(body: dict, key: str, label: str, *, minimum: Optional[Decimal]
         raise refuse(422, f"The {label} must be more than 0.")
     if minimum is not None and number < minimum:
         raise refuse(422, f"The {label} cannot be negative." if minimum == 0 else f"The {label} must be at least {minimum}.")
+    if maximum is not None and number > maximum:
+        shown = f"{fmt_in(maximum)} {unit}".strip() if unit else f"₹{fmt_in(maximum)}"
+        raise refuse(422, f"The {label} is too large: it can be at most {shown}. Check the figure.")
+    if minimum is None and maximum is not None and number < -maximum:
+        raise refuse(422, f"The {label} is too large. Check the figure.")
     return number.quantize(places, rounding=ROUND_HALF_UP)
 
 
@@ -222,16 +263,23 @@ def touch(instance: Any, key: str) -> None:
         pass
 
 
-def parse_int(body: dict, key: str, label: str, *, minimum: int = 0, default: Optional[int] = None) -> Optional[int]:
+def parse_int(body: dict, key: str, label: str, *, minimum: int = 0, default: Optional[int] = None,
+              maximum: Optional[int] = None) -> Optional[int]:
     raw = body.get(key)
     if raw in (None, ""):
         return default
-    try:
-        number = int(str(raw))
-    except ValueError as exc:
-        raise refuse(422, f"The {label} must be a whole number.") from exc
+    if isinstance(raw, bool):
+        raise refuse(422, f"The {label} must be a whole number.")
+    text_value = str(raw).strip()
+    if isinstance(raw, float) and raw.is_integer():
+        text_value = str(int(raw))
+    if not re.fullmatch(r"-?\d{1,9}", text_value):
+        raise refuse(422, f"The {label} must be a whole number." if not re.fullmatch(r"-?\d+", text_value) else f"The {label} is too large. Check the figure.")
+    number = int(text_value)
     if number < minimum:
         raise refuse(422, f"The {label} cannot be less than {minimum}.")
+    if maximum is not None and number > maximum:
+        raise refuse(422, f"The {label} can be at most {maximum}.")
     return number
 
 
@@ -240,12 +288,38 @@ def parse_date(value: Any, label: str, *, required: bool = False) -> Optional[da
         if required:
             raise refuse(422, f"Pick the {label}.")
         return None
-    if isinstance(value, date) and not isinstance(value, datetime):
-        return value
-    try:
-        return date.fromisoformat(str(value)[:10])
-    except ValueError as exc:
-        raise refuse(422, f"The {label} must be a date like 2026-11-28.") from exc
+    if isinstance(value, datetime):
+        value = value.date()
+    if isinstance(value, date):
+        on = value
+    else:
+        try:
+            on = date.fromisoformat(str(value)[:10])
+        except ValueError as exc:
+            raise refuse(422, f"The {label} must be a date like 2026-11-28.") from exc
+    if not DATE_MIN_YEAR <= on.year <= DATE_MAX_YEAR:
+        raise refuse(422, f"The {label} {on.strftime('%d %b %Y')} is not a real working date. Check the year.")
+    return on
+
+
+def day_words(on: date) -> str:
+    return f"{on.day} {on.strftime('%b %Y')}"
+
+
+def parse_entry_date(value: Any, label: str, *, required: bool = False, past_days: Optional[int] = None,
+                     not_before: Optional[date] = None, not_before_words: str = "") -> Optional[date]:
+    """A date something happened on: at most 1 day ahead (IST), not older than ``past_days``, not before ``not_before``."""
+    on = parse_date(value, label, required=required)
+    if on is None:
+        return None
+    today = ist_today()
+    if on > today + timedelta(days=FUTURE_DAYS):
+        raise refuse(422, f"The {label} {day_words(on)} is in the future. Use today's date or an earlier one.")
+    if past_days is not None and on < today - timedelta(days=past_days):
+        raise refuse(422, f"The {label} {day_words(on)} is more than 2 years back. Check the year.")
+    if not_before is not None and on < not_before:
+        raise refuse(422, f"The {label} {day_words(on)} is before {not_before_words or day_words(not_before)}.")
+    return on
 
 
 def parse_uuid(value: Any, label: str, *, required: bool = False) -> Optional[uuid.UUID]:
@@ -426,15 +500,15 @@ def apply_vehicle_fields(db: Session, vehicle: TransportVehicle, body: dict, pla
         if key in body:
             setattr(vehicle, key, clean_text(body.get(key), limit))
     if "capacity_kg" in body:
-        vehicle.capacity_kg = parse_number(body, "capacity_kg", "capacity (kg)", places=TENTH)
+        vehicle.capacity_kg = parse_number(body, "capacity_kg", "capacity", places=TENTH, maximum=MAX_CAPACITY_KG, unit="kg")
     if "opening_odometer_km" in body:
-        vehicle.opening_odometer_km = parse_number(body, "opening_odometer_km", "odometer at go-live", places=TENTH)
+        vehicle.opening_odometer_km = parse_number(body, "opening_odometer_km", "odometer at go-live", places=TENTH, maximum=MAX_ODOMETER, unit="km")
     if "opening_odometer_date" in body:
-        vehicle.opening_odometer_date = parse_date(body.get("opening_odometer_date"), "odometer reading date")
+        vehicle.opening_odometer_date = parse_entry_date(body.get("opening_odometer_date"), "odometer reading date")
     if "service_interval_km" in body:
-        vehicle.service_interval_km = parse_number(body, "service_interval_km", "service interval (km)", places=TENTH)
+        vehicle.service_interval_km = parse_number(body, "service_interval_km", "service interval", places=TENTH, maximum=MAX_SERVICE_KM, unit="km")
     if "service_interval_months" in body:
-        vehicle.service_interval_months = parse_int(body, "service_interval_months", "service interval (months)", minimum=1)
+        vehicle.service_interval_months = parse_int(body, "service_interval_months", "service interval (months)", minimum=1, maximum=120)
     if "default_driver_id" in body:
         vehicle.default_driver_id = _driver_in(db, [plant_id], body["default_driver_id"]).id if body.get("default_driver_id") else None
     if creating or "tyre_positions" in body:
@@ -456,10 +530,24 @@ def last_odometers(db: Session, vehicle_ids: list[uuid.UUID]) -> dict[uuid.UUID,
     closing = dict(db.query(TransportTrip.vehicle_id, func.max(TransportTrip.closing_km))
                    .filter(TransportTrip.vehicle_id.in_(vehicle_ids), TransportTrip.status == "CLOSED",
                            TransportTrip.closing_km.isnot(None)).group_by(TransportTrip.vehicle_id).all())
-    opening = dict(db.query(TransportVehicle.id, TransportVehicle.opening_odometer_km).filter(TransportVehicle.id.in_(vehicle_ids)).all())
+    rows = db.query(TransportVehicle.id, TransportVehicle.opening_odometer_km, TransportVehicle.vehicle_type).filter(TransportVehicle.id.in_(vehicle_ids)).all()
+    opening = {row[0]: row[1] for row in rows}
+    # A forklift has no trips: its reading comes from the meter typed at fills and services (review 29 Nov 2026).
+    no_trips = [row[0] for row in rows if row[2] not in TRIP_CAPABLE]
+    meter: dict[uuid.UUID, Decimal] = {}
+    if no_trips:
+        for vehicle_id, value in (db.query(TransportFuelEntry.vehicle_id, func.max(TransportFuelEntry.odometer_km))
+                                  .filter(TransportFuelEntry.vehicle_id.in_(no_trips), TransportFuelEntry.status == "ACTIVE")
+                                  .group_by(TransportFuelEntry.vehicle_id).all()):
+            if value is not None:
+                meter[vehicle_id] = value
+        for event in (db.query(TransportMaintenanceEvent).filter(TransportMaintenanceEvent.vehicle_id.in_(no_trips), TransportMaintenanceEvent.status == "ACTIVE",
+                                                                 TransportMaintenanceEvent.odometer_km.isnot(None)).all()):
+            if "ODOMETER_BELOW_PREVIOUS" not in (event.flags or []):
+                meter[event.vehicle_id] = max(meter.get(event.vehicle_id, event.odometer_km), event.odometer_km)
     out = {}
     for vehicle_id in vehicle_ids:
-        values = [value for value in (closing.get(vehicle_id), opening.get(vehicle_id)) if value is not None]
+        values = [value for value in (closing.get(vehicle_id), opening.get(vehicle_id), meter.get(vehicle_id)) if value is not None]
         out[vehicle_id] = max(values) if values else None
     return out
 
@@ -483,14 +571,20 @@ def _challan_counts(db: Session, trip_ids: list[uuid.UUID]) -> dict[uuid.UUID, i
                 .filter(TransportTripChallan.trip_id.in_(trip_ids)).group_by(TransportTripChallan.trip_id).all())
 
 
-def _last_services(db: Session, vehicle_ids: list[uuid.UUID]) -> dict[uuid.UUID, TransportMaintenanceEvent]:
+def _last_services(db: Session, vehicle_ids: list[uuid.UUID]) -> dict[uuid.UUID, tuple[TransportMaintenanceEvent, Optional[TransportMaintenanceEvent]]]:
+    """Per vehicle: its latest regular service, and the latest one whose odometer is a valid reading (not flagged
+    below an earlier reading), which the next service due by km counts from."""
     if not vehicle_ids:
         return {}
     rows = (db.query(TransportMaintenanceEvent).filter(TransportMaintenanceEvent.vehicle_id.in_(vehicle_ids),
                                                        TransportMaintenanceEvent.type == "REGULAR_SERVICE",
                                                        TransportMaintenanceEvent.status == "ACTIVE")
             .order_by(TransportMaintenanceEvent.date.asc(), TransportMaintenanceEvent.created_at.asc()).all())
-    return {row.vehicle_id: row for row in rows}
+    out: dict[uuid.UUID, tuple[TransportMaintenanceEvent, Optional[TransportMaintenanceEvent]]] = {}
+    for row in rows:
+        valid = row if (row.odometer_km is not None and "ODOMETER_BELOW_PREVIOUS" not in (row.flags or [])) else (out.get(row.vehicle_id) or (None, None))[1]
+        out[row.vehicle_id] = (row, valid)
+    return out
 
 
 def add_months(on: date, months: int) -> date:
@@ -501,19 +595,20 @@ def add_months(on: date, months: int) -> date:
     return date(year, month, min(on.day, last_day))
 
 
-def next_service(vehicle: TransportVehicle, last_service: Optional[TransportMaintenanceEvent], odometer: Optional[Decimal],
+def next_service(vehicle: TransportVehicle, services: Optional[tuple], odometer: Optional[Decimal],
                  today: Optional[date] = None) -> Optional[dict]:
     if not vehicle.service_interval_km and not vehicle.service_interval_months:
         return None
     today = today or ist_today()
-    base_km = last_service.odometer_km if last_service and last_service.odometer_km is not None else vehicle.opening_odometer_km
+    last_service, km_service = services or (None, None)
+    base_km = km_service.odometer_km if km_service is not None else vehicle.opening_odometer_km
     base_date = last_service.date if last_service else vehicle.opening_odometer_date
     due_km = (base_km + vehicle.service_interval_km) if (vehicle.service_interval_km and base_km is not None) else None
     due_date = add_months(base_date, int(vehicle.service_interval_months)) if (vehicle.service_interval_months and base_date) else None
     overdue = bool((due_km is not None and odometer is not None and odometer >= due_km) or (due_date is not None and today >= due_date))
     return {"due_km": km_out(due_km), "due_date": iso(due_date), "overdue": overdue,
             "last_service_date": iso(last_service.date) if last_service else None,
-            "last_service_km": km_out(last_service.odometer_km) if last_service else None}
+            "last_service_km": km_out(km_service.odometer_km) if km_service is not None else None}
 
 
 def expiring_documents(documents: list[dict], today: Optional[date] = None) -> list[dict]:
@@ -900,7 +995,9 @@ def trip_payloads(db: Session, trips: list[TransportTrip], book: Optional[RateBo
             "expenses_total": money_out(expenses_total(trip)),
             "challans": [{"dispatch_id": str(row.dispatch_id), "dispatch_ref": row.dispatch_ref, "job_card_id": str(row.job_card_id) if row.job_card_id else None,
                           "customer_id": row.customer_id, "customer_name": row.customer_name, "net_kg": qty_out(row.net_kg),
-                          "route_km": km_out(row.route_km), "sealed_at": iso(row.sealed_at)} for row in rows],
+                          "route_km": km_out(row.route_km), "sealed_at": iso(row.sealed_at), "lr_no": row.lr_no,
+                          "freight_amount": money_out(row.freight_amount)} for row in rows],
+            "lr_nos": [row.lr_no for row in rows if row.lr_no] or ([trip.lr_no] if trip.lr_no else []),
             "challan_count": len(rows), "total_kg": qty_out(total_kg),
             "flags": computed_flags(trip), "cost": None, "notes": trip.notes,
             "version": int(trip.version or 1),
@@ -934,7 +1031,7 @@ def get_trip(db: Session, plants: list[str], trip_id: Any) -> dict:
 
 def list_trips(db: Session, plants: list[str], *, status: Optional[str], vehicle_id: Optional[str], mode: Optional[str],
                purpose: Optional[str], start: Optional[date], end: Optional[date], q: Optional[str], awaiting_km: bool,
-               limit: int = 200, offset: int = 0) -> dict:
+               limit: int = 200, offset: int = 0, expenses_pending: bool = False) -> dict:
     base = db.query(TransportTrip).filter(TransportTrip.plant_id.in_(plants))
     query = base
     wanted = (status or "ALL").strip().upper()
@@ -958,11 +1055,15 @@ def list_trips(db: Session, plants: list[str], *, status: Optional[str], vehicle
     awaiting = (TransportTrip.status == "OPEN") & TransportTrip.mode.in_(KM_TRACKED_MODES) & TransportTrip.closing_km.is_(None)
     if awaiting_km:
         query = query.filter(awaiting)
+    pending = (TransportTrip.status == "CLOSED") & TransportTrip.flags.contains(["EXPENSES_PENDING"])
+    if expenses_pending:
+        query = query.filter(pending)
     if q and q.strip():
         needle = f"%{q.strip()}%"
         key = re.sub(r"[^A-Za-z0-9]", "", q).upper()
         in_challans = db.query(TransportTripChallan.trip_id).filter(or_(TransportTripChallan.dispatch_ref.ilike(needle),
-                                                                        TransportTripChallan.customer_name.ilike(needle)))
+                                                                        TransportTripChallan.customer_name.ilike(needle),
+                                                                        TransportTripChallan.lr_no.ilike(needle)))
         query = query.filter(or_(TransportTrip.trip_no.ilike(needle), TransportTrip.vehicle_no.ilike(needle),
                                  TransportTrip.driver_name.ilike(needle), TransportTrip.transporter_name.ilike(needle),
                                  TransportTrip.lr_no.ilike(needle), TransportTrip.id.in_(in_challans),
@@ -971,7 +1072,8 @@ def list_trips(db: Session, plants: list[str], *, status: Optional[str], vehicle
     rows = query.order_by(TransportTrip.trip_date.desc(), TransportTrip.opened_at.desc()).offset(max(offset, 0)).limit(min(max(limit, 1), 1000)).all()
     counts = {"open": base.filter(TransportTrip.status == "OPEN").count(),
               "awaiting_km": base.filter(awaiting).count(),
-              "over_24h": base.filter(TransportTrip.status == "OPEN", TransportTrip.opened_at < cutoff).count()}
+              "over_24h": base.filter(TransportTrip.status == "OPEN", TransportTrip.opened_at < cutoff).count(),
+              "expenses_pending": base.filter(pending).count()}
     return {"items": trip_payloads(db, rows, full=False), "total": total, "counts": counts}
 
 
@@ -1019,6 +1121,70 @@ def _previous_closing(db: Session, trip: TransportTrip) -> Optional[Decimal]:
     return None
 
 
+# ── One open trip per vehicle, and an odometer chain without overlaps (review 29 Nov 2026, M5) ──
+def _open_trip_of(db: Session, vehicle_id: uuid.UUID, *, exclude: Optional[uuid.UUID] = None, lock: bool = False) -> Optional[TransportTrip]:
+    query = db.query(TransportTrip).filter(TransportTrip.vehicle_id == vehicle_id, TransportTrip.status == "OPEN")
+    if exclude is not None:
+        query = query.filter(TransportTrip.id != exclude)
+    if lock:
+        query = query.with_for_update()
+    return query.order_by(TransportTrip.opened_at.desc()).first()
+
+
+def open_trip_refusal(vehicle_no: Optional[str], trip: TransportTrip) -> HTTPException:
+    return refuse(409, f"{vehicle_no or trip.vehicle_no or 'This vehicle'} already has open trip {trip.trip_no} (opened {day_words(ist_date_of(trip.opened_at) or trip.trip_date)}). "
+                       "A vehicle has one open trip at a time: close that trip with its closing km first.")
+
+
+def _last_reading_excluding(db: Session, trip: TransportTrip) -> tuple[Optional[Decimal], Optional[str]]:
+    """The highest odometer reading on the vehicle's other closed trips (or its go-live reading), and where it is from."""
+    row = (db.query(TransportTrip.closing_km, TransportTrip.trip_no).filter(
+        TransportTrip.vehicle_id == trip.vehicle_id, TransportTrip.status == "CLOSED", TransportTrip.closing_km.isnot(None),
+        TransportTrip.id != trip.id).order_by(TransportTrip.closing_km.desc()).first())
+    vehicle = db.query(TransportVehicle.opening_odometer_km).filter(TransportVehicle.id == trip.vehicle_id).first()
+    go_live = vehicle[0] if vehicle else None
+    if row and (go_live is None or row[0] >= go_live):
+        return row[0], f"the closing km of {row[1]}"
+    if go_live is not None:
+        return go_live, "the go-live reading"
+    return None, None
+
+
+def check_km_chain(db: Session, trip: TransportTrip, *, latest: bool) -> None:
+    """Refuse readings that run the odometer backwards or overlap another trip of the same vehicle (a gap is fine:
+    those are unlogged km). ``latest``: the trip is the vehicle's current one (open, or being closed now), so its
+    opening km may not be below the last known reading."""
+    if trip.vehicle_id is None or trip.opening_km is None:
+        return
+    if latest:
+        last, where = _last_reading_excluding(db, trip)
+        if last is not None and trip.opening_km < last:
+            raise refuse(422, f"Opening km {fmt_km(trip.opening_km)} is below the last reading, {fmt_km(last)} km ({where}). "
+                              "The odometer cannot go back; check the reading.")
+    end = trip.closing_km
+    others = (db.query(TransportTrip).filter(TransportTrip.vehicle_id == trip.vehicle_id, TransportTrip.id != trip.id,
+                                             TransportTrip.status.in_(("OPEN", "CLOSED")), TransportTrip.opening_km.isnot(None)).all())
+    for other in others:
+        if other.status == "CLOSED" and other.closing_km is None:
+            continue
+        other_end = other.closing_km if other.status == "CLOSED" else None   # an open trip runs on from its opening km
+        starts_before_other_ends = other_end is None or trip.opening_km < other_end
+        other_starts_before_this_ends = end is None or other.opening_km < end
+        if starts_before_other_ends and other_starts_before_this_ends and not (end is not None and end == trip.opening_km):
+            mine = f"{fmt_km(trip.opening_km)}–{fmt_km(end)}" if end is not None else f"from {fmt_km(trip.opening_km)}"
+            theirs = f"{fmt_km(other.opening_km)}–{fmt_km(other_end)}" if other_end is not None else f"open from {fmt_km(other.opening_km)}"
+            raise refuse(422, f"Km {mine} overlaps trip {other.trip_no} of {trip.vehicle_no} ({theirs} km). "
+                              "Two trips of one vehicle cannot cover the same odometer km; check the readings.")
+
+
+def check_trip_date(db: Session, trip: TransportTrip) -> None:
+    if trip.vehicle_id is None:
+        return
+    go_live = db.query(TransportVehicle.opening_odometer_date).filter(TransportVehicle.id == trip.vehicle_id).scalar()
+    if go_live and trip.trip_date < go_live:
+        raise refuse(422, f"The trip date {day_words(trip.trip_date)} is before {trip.vehicle_no}'s go-live odometer reading on {day_words(go_live)}.")
+
+
 def _resolve_driver(db: Session, plant_id: str, body: dict, trip: TransportTrip) -> None:
     if body.get("driver_id"):
         driver = _driver_in(db, [plant_id], body.get("driver_id"))
@@ -1038,26 +1204,34 @@ def create_manual_trip(db: Session, plant_id: str, body: dict, user: dict) -> di
     mode = parse_choice(body.get("mode"), TRIP_MODES, "mode", default="COMPANY")
     if mode == "CUSTOMER_PICKUP":
         raise refuse(422, "A customer pickup trip is made by sealing its challan, not here.")
-    trip_date = parse_date(body.get("trip_date"), "trip date") or ist_today()
+    trip_date = parse_entry_date(body.get("trip_date"), "trip date", past_days=COST_PAST_DAYS) or ist_today()
     trip = TransportTrip(plant_id=plant_id, mode=mode, purpose=purpose, status="OPEN", trip_date=trip_date, opened_at=now_utc(),
-                         created_by=actor(user), helpers=parse_int(body, "helpers", "number of helpers", default=0), flags=[], history=[])
+                         created_by=actor(user), helpers=parse_int(body, "helpers", "number of helpers", default=0, maximum=MAX_HELPERS),
+                         flags=[], history=[])
     trip.id = uuid.uuid4()
     if body.get("vehicle_id"):
+        # The vehicle row lock serialises two desks opening a trip on one vehicle at the same moment; the partial
+        # unique index (transport_schema) is the backstop.
         vehicle = _vehicle_in(db, [plant_id], body["vehicle_id"], lock=True)
         if vehicle.vehicle_type not in TRIP_CAPABLE:
             raise refuse(409, f"{vehicle.vehicle_no} is a forklift; it gets fuel and maintenance entries, not trips.")
         if not vehicle.active:
             raise refuse(409, f"{vehicle.vehicle_no} is marked inactive. Mark it active in Masters › Transport first.")
+        busy = _open_trip_of(db, vehicle.id)
+        if busy is not None:
+            raise open_trip_refusal(vehicle.vehicle_no, busy)
         trip.vehicle_id, trip.vehicle_no, trip.vehicle_key = vehicle.id, vehicle.vehicle_no, vehicle.vehicle_key
         if not body.get("driver_id") and not body.get("driver_name") and vehicle.default_driver_id:
             body = {**body, "driver_id": str(vehicle.default_driver_id)}
-        opening = parse_number(body, "opening_km", "opening km", places=TENTH)
+        opening = parse_number(body, "opening_km", "opening km", places=TENTH, maximum=MAX_ODOMETER, unit="km")
         trip.opening_km = opening if opening is not None else last_odometer(db, vehicle.id)
+        check_trip_date(db, trip)
+        check_km_chain(db, trip, latest=True)
     else:
         if mode == "COMPANY":
             raise refuse(422, "Pick the company vehicle from the list.")
         trip.vehicle_no, trip.vehicle_key = normalise_vehicle_no(body.get("vehicle_no"))
-        trip.opening_km = parse_number(body, "opening_km", "opening km", places=TENTH)
+        trip.opening_km = parse_number(body, "opening_km", "opening km", places=TENTH, maximum=MAX_ODOMETER, unit="km")
     if mode == "TRANSPORTER":
         if body.get("transporter_id"):
             transporter = db.query(TransportTransporter).filter(TransportTransporter.id == parse_uuid(body["transporter_id"], "transporter"),
@@ -1075,29 +1249,87 @@ def create_manual_trip(db: Session, plant_id: str, body: dict, user: dict) -> di
     trip.trip_no = allocate_trip_no(db, plant_id, trip_date)
     history(trip, "OPENED", user, f"Manual {purpose.lower()} trip")
     db.add(trip)
-    db.commit()
+    _commit_trip(db, trip)
     return trip_payloads(db, [trip])[0]
+
+
+def _commit_trip(db: Session, trip: TransportTrip) -> None:
+    """Commit; a second open trip that slipped past the lock hits the partial unique index and gets the plain 409."""
+    from sqlalchemy.exc import IntegrityError
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if "uq_transport_trips_one_open_per_vehicle" in str(exc.orig):
+            busy = _open_trip_of(db, trip.vehicle_id) if trip.vehicle_id else None
+            if busy is not None:
+                raise open_trip_refusal(trip.vehicle_no, busy) from exc
+            raise refuse(409, f"{trip.vehicle_no} already has an open trip. Close it with its closing km first.") from exc
+        raise
+
+
+MONEY_FIELDS = (("toll", "toll / Fastag"), ("road_tax", "road tax"), ("unloading", "unloading"), ("food", "lunch / dinner"),
+                ("misc", "misc"), ("incentive", "driver incentive"), ("helper_pay", "helper pay"))
+
+
+def _challan_freight_lines(db: Session, trip: TransportTrip, body: dict) -> None:
+    """Per-challan LR no. and freight on a hired truck (M6); the trip freight is their sum."""
+    lines = body.get("challans")
+    rows = db.query(TransportTripChallan).filter(TransportTripChallan.trip_id == trip.id).all()
+    if lines is not None:
+        if not isinstance(lines, list):
+            raise refuse(422, "The challan lines must be a list.")
+        by_id = {str(row.dispatch_id): row for row in rows}
+        for index, line in enumerate(lines, start=1):
+            if not isinstance(line, dict):
+                raise refuse(422, f"Challan line {index} is not filled in properly.")
+            row = by_id.get(str(line.get("dispatch_id")))
+            if row is None:
+                raise refuse(422, f"Challan line {index} is not on {trip.trip_no}.")
+            words = f"freight of {row.dispatch_ref or 'challan ' + str(index)}"
+            if "freight_amount" in line:
+                row.freight_amount = parse_number(line, "freight_amount", words)
+            if "lr_no" in line:
+                row.lr_no = clean_text(line.get("lr_no"), 60)
+        typed = [row.freight_amount for row in rows if row.freight_amount is not None]
+        if typed:
+            trip.freight_amount = sum(typed, ZERO)
+        lrs = [row.lr_no for row in rows if row.lr_no]
+        if lrs:
+            trip.lr_no = lrs[0]
+    elif "freight_amount" in body and len(rows) == 1:
+        rows[0].freight_amount = trip.freight_amount
+
+
+def sync_trip_freight(db: Session, trip: TransportTrip) -> None:
+    rows = db.query(TransportTripChallan).filter(TransportTripChallan.trip_id == trip.id).all()
+    typed = [row.freight_amount for row in rows if row.freight_amount is not None]
+    if typed:
+        trip.freight_amount = sum(typed, ZERO)
+    if not trip.lr_no:
+        trip.lr_no = next((row.lr_no for row in rows if row.lr_no), None)
 
 
 def _apply_close_numbers(db: Session, trip: TransportTrip, body: dict, *, confirm_long: bool) -> list[str]:
     """Write km and expenses; returns warnings. Raises 422 on the hard checks."""
     warnings: list[str] = []
-    for key, label in (("toll", "toll / Fastag"), ("road_tax", "road tax"), ("unloading", "unloading"), ("food", "lunch / dinner"),
-                       ("misc", "misc"), ("incentive", "driver incentive"), ("helper_pay", "helper pay")):
+    for key, label in MONEY_FIELDS:
         if key in body:
             setattr(trip, key, parse_number(body, key, label) or ZERO)
     if "helpers" in body:
-        trip.helpers = parse_int(body, "helpers", "number of helpers", default=0)
+        trip.helpers = parse_int(body, "helpers", "number of helpers", default=0, maximum=MAX_HELPERS)
     if "opening_km" in body:
-        trip.opening_km = parse_number(body, "opening_km", "opening km", places=TENTH)
+        trip.opening_km = parse_number(body, "opening_km", "opening km", places=TENTH, maximum=MAX_ODOMETER, unit="km")
     if "closing_km" in body:
-        trip.closing_km = parse_number(body, "closing_km", "closing km", places=TENTH)
+        trip.closing_km = parse_number(body, "closing_km", "closing km", places=TENTH, maximum=MAX_ODOMETER, unit="km")
     if "freight_amount" in body:
         trip.freight_amount = parse_number(body, "freight_amount", "freight")
     for key, limit in (("transporter_bill_no", 60), ("lr_no", 60), ("notes", 2000)):
         if key in body:
             setattr(trip, key, clean_text(body.get(key), limit))
-    needs_km = trip.mode in {"COMPANY", "TWO_FOUR_WHEELER"} and trip.vehicle_id is not None
+    if trip.mode == "TRANSPORTER":
+        _challan_freight_lines(db, trip, body)
+    needs_km = trip.mode in KM_TRACKED_MODES and trip.vehicle_id is not None
     if trip.mode == "TRANSPORTER" and trip.freight_amount is None:
         raise refuse(422, "Type the freight ₹ for this transporter trip (0 if there is none).")
     if needs_km and (trip.opening_km is None or trip.closing_km is None):
@@ -1106,6 +1338,8 @@ def _apply_close_numbers(db: Session, trip: TransportTrip, body: dict, *, confir
         if trip.closing_km < trip.opening_km:
             raise refuse(422, f"Closing km {fmt_km(trip.closing_km)} is less than opening km {fmt_km(trip.opening_km)}. Check the odometer reading.")
         run = trip.closing_km - trip.opening_km
+        if run > MAX_TRIP_KM:
+            raise refuse(422, f"Actual km {fmt_km(run)} is more than {fmt_km(MAX_TRIP_KM)} for one trip. Check the readings.")
         if run > LONG_TRIP_KM and not confirm_long:
             raise refuse(422, f"Actual km {fmt_km(run)} is more than {fmt_km(LONG_TRIP_KM)} for one trip. Check the readings, or tick 'Long trip' to confirm.")
         route = trip_route_km(db.query(TransportTripChallan).filter(TransportTripChallan.trip_id == trip.id).all())
@@ -1124,45 +1358,38 @@ def _apply_close_numbers(db: Session, trip: TransportTrip, body: dict, *, confir
     return warnings
 
 
-def close_trip(db: Session, plants: list[str], trip_id: Any, body: dict, user: dict) -> dict:
-    trip = _trip_in(db, plants, trip_id, lock=True)
-    if trip.status != "OPEN":
-        raise refuse(409, f"{trip.trip_no} is {trip.status.lower()}, so it cannot be closed again.")
+def _close_open_trip(db: Session, trip: TransportTrip, body: dict, user: Optional[dict], *, note: Optional[str] = None) -> list[str]:
+    """Close an OPEN trip in the caller's transaction (the close button, or a challan's 'Start a new trip')."""
     if "incentive" not in body and trip.driver_id:
         driver = db.query(TransportDriver).filter(TransportDriver.id == trip.driver_id).first()
         if driver and driver.default_incentive is not None and not trip.incentive:
             trip.incentive = driver.default_incentive
-    opened_with = trip.opening_km
     warnings = _apply_close_numbers(db, trip, body, confirm_long=parse_bool(body.get("confirm_long")))
-    trip.status, trip.closed_at, trip.closed_by = "CLOSED", now_utc(), actor(user)
+    check_km_chain(db, trip, latest=True)
+    trip.status, trip.closed_at, trip.closed_by = "CLOSED", now_utc(), actor(user or {}) or "system"
     trip.version = int(trip.version or 1) + 1
-    history(trip, "CLOSED", user, "; ".join(warnings) or None)
-    _carry_closing_km(db, trip, opened_with, user)
+    history(trip, "CLOSED", user, "; ".join([part for part in (note, *warnings) if part]) or None)
+    return warnings
+
+
+def close_trip(db: Session, plants: list[str], trip_id: Any, body: dict, user: dict) -> dict:
+    trip = _trip_in(db, plants, trip_id, lock=True)
+    if trip.status != "OPEN":
+        raise refuse(409, f"{trip.trip_no} is {trip.status.lower()}, so it cannot be closed again.")
+    warnings = _close_open_trip(db, trip, body, user)
     db.commit()
     payload = trip_payloads(db, [trip])[0]
     payload["warnings"] = warnings
     return payload
 
 
-def _carry_closing_km(db: Session, trip: TransportTrip, opened_with: Optional[Decimal], user: dict) -> None:
-    """"Start a new trip instead" (challan) opens a second trip while this one is still out, with the last reading
-    known then, which is this trip's opening km. Once this trip closes, that later open trip starts from this
-    closing km, so the odometer chain has no overlap (e2e 29 Nov 2026). A later opening km typed by hand is kept."""
-    if trip.vehicle_id is None or trip.closing_km is None or opened_with is None:
-        return
-    later = (db.query(TransportTrip).filter(TransportTrip.vehicle_id == trip.vehicle_id, TransportTrip.status == "OPEN",
-                                            TransportTrip.id != trip.id, TransportTrip.opened_at > trip.opened_at,
-                                            TransportTrip.opening_km == opened_with, TransportTrip.opening_km < trip.closing_km)
-             .with_for_update().all())
-    for row in later:
-        row.opening_km = trip.closing_km
-        row.version = int(row.version or 1) + 1
-        history(row, "EDITED", user, f"Opening km set to {fmt_km(trip.closing_km)}: {trip.trip_no} closed at that reading")
-
-
 TRIP_EDIT_FIELDS = {"purpose", "driver_id", "driver_name", "driver_phone", "helpers", "notes", "trip_date", "opening_km", "closing_km",
                     "lr_no", "transporter_id", "transporter_name", "transporter_phone", "freight_amount", "transporter_bill_no", "toll",
-                    "road_tax", "unloading", "food", "misc", "incentive", "helper_pay", "confirm_long", "reason", "version"}
+                    "road_tax", "unloading", "food", "misc", "incentive", "helper_pay", "confirm_long", "reason", "version", "challans"}
+# A trip closed from a challan ("Start a new trip") is flagged EXPENSES_PENDING: the trip roles add its expenses
+# afterwards without a reason, until they save them once (the flag then goes). Km stay the plant head's.
+EXPENSE_EDIT_FIELDS = {"toll", "road_tax", "unloading", "food", "misc", "incentive", "helper_pay", "helpers", "notes",
+                       "transporter_bill_no", "freight_amount", "challans", "version", "reason"}
 
 
 def patch_trip(db: Session, plants: list[str], trip_id: Any, body: dict, user: dict) -> dict:
@@ -1175,7 +1402,8 @@ def patch_trip(db: Session, plants: list[str], trip_id: Any, body: dict, user: d
     reason = clean_text(body.get("reason"), 500)
     if trip.status == "VOID":
         raise refuse(409, f"{trip.trip_no} is void and cannot be changed.")
-    if trip.status == "CLOSED":
+    expenses_now = trip.status == "CLOSED" and "EXPENSES_PENDING" in (trip.flags or []) and set(body) <= EXPENSE_EDIT_FIELDS
+    if trip.status == "CLOSED" and not expenses_now:
         if not user_roles(user) & CLOSED_TRIP_EDIT_ROLES:
             raise refuse(403, "Only the plant manager can change a closed trip.")
         if not reason:
@@ -1184,7 +1412,8 @@ def patch_trip(db: Session, plants: list[str], trip_id: Any, body: dict, user: d
     if "purpose" in body:
         trip.purpose = parse_choice(body.get("purpose"), TRIP_PURPOSES, "purpose", default=trip.purpose)
     if "trip_date" in body:
-        trip.trip_date = parse_date(body.get("trip_date"), "trip date", required=True)
+        trip.trip_date = parse_entry_date(body.get("trip_date"), "trip date", required=True, past_days=COST_PAST_DAYS)
+        check_trip_date(db, trip)
     _resolve_driver(db, trip.plant_id, body, trip)
     if "transporter_id" in body or "transporter_name" in body:
         if body.get("transporter_id"):
@@ -1200,15 +1429,19 @@ def patch_trip(db: Session, plants: list[str], trip_id: Any, body: dict, user: d
     warnings: list[str] = []
     if trip.status == "CLOSED":
         warnings = _apply_close_numbers(db, trip, body, confirm_long=parse_bool(body.get("confirm_long")))
+        if "opening_km" in body or "closing_km" in body:
+            check_km_chain(db, trip, latest=False)
+        if expenses_now:
+            drop_flag(trip, "EXPENSES_PENDING")
     else:
-        for key, label in (("toll", "toll / Fastag"), ("road_tax", "road tax"), ("unloading", "unloading"), ("food", "lunch / dinner"),
-                           ("misc", "misc"), ("incentive", "driver incentive"), ("helper_pay", "helper pay")):
+        for key, label in MONEY_FIELDS:
             if key in body:
                 setattr(trip, key, parse_number(body, key, label) or ZERO)
         if "helpers" in body:
-            trip.helpers = parse_int(body, "helpers", "number of helpers", default=0)
+            trip.helpers = parse_int(body, "helpers", "number of helpers", default=0, maximum=MAX_HELPERS)
         if "opening_km" in body:
-            trip.opening_km = parse_number(body, "opening_km", "opening km", places=TENTH)
+            trip.opening_km = parse_number(body, "opening_km", "opening km", places=TENTH, maximum=MAX_ODOMETER, unit="km")
+            check_km_chain(db, trip, latest=True)
         if "closing_km" in body and body.get("closing_km") not in (None, ""):
             raise refuse(422, "Use Close trip to enter the closing km.")
         if "freight_amount" in body:
@@ -1216,11 +1449,13 @@ def patch_trip(db: Session, plants: list[str], trip_id: Any, body: dict, user: d
         for key, limit in (("transporter_bill_no", 60), ("lr_no", 60), ("notes", 2000)):
             if key in body:
                 setattr(trip, key, clean_text(body.get(key), limit))
+        if trip.mode == "TRANSPORTER" and "challans" in body:
+            _challan_freight_lines(db, trip, body)
     after = trip_payloads(db, [trip], full=False)[0]
     changed = [key for key in after if key not in {"flags", "cost", "version"} and before.get(key) != after.get(key)]
     trip.version = int(trip.version or 1) + 1
-    history(trip, "EDITED" if trip.status == "OPEN" else "EDITED_AFTER_CLOSE", user,
-            (f"{reason} · " if reason else "") + ("changed " + ", ".join(changed) if changed else "no change"))
+    action = "EDITED" if trip.status == "OPEN" else "EXPENSES_ADDED" if expenses_now else "EDITED_AFTER_CLOSE"
+    history(trip, action, user, (f"{reason} · " if reason else "") + ("changed " + ", ".join(changed) if changed else "no change"))
     db.commit()
     payload = trip_payloads(db, [trip])[0]
     payload["warnings"] = warnings
@@ -1253,7 +1488,10 @@ def transport_block(snapshot: dict) -> Optional[dict]:
 
 def transport_seal_gaps(snapshot: dict) -> list[str]:
     """What stops a seal, in words. New challans carry ``snapshot.transport`` (mode-aware rule); older snapshots
-    keep the old rule (vehicle number and transporter name in ``snapshot.transporter``)."""
+    keep the old rule (vehicle number and transporter name in ``snapshot.transporter``).
+
+    A company vehicle that is not in the vehicle master yet seals with its typed number and a typed driver
+    (review 29 Nov 2026, M4): the challan is never held for a master; Transport links the vehicle later."""
     block = transport_block(snapshot)
     if block is None:
         legacy = snapshot.get("transporter") if isinstance(snapshot.get("transporter"), dict) else {}
@@ -1268,23 +1506,23 @@ def transport_seal_gaps(snapshot: dict) -> list[str]:
         return ["pick how the goods go (company vehicle, transporter, 2/4-wheeler or customer pickup)"]
     gaps = []
     if mode == "COMPANY":
-        if not clean_text(block.get("vehicle_id")):
-            gaps.append("pick the company vehicle")
+        if not (clean_text(block.get("vehicle_id")) or clean_text(block.get("vehicle_no"))):
+            gaps.append("pick the company vehicle or type its number")
         if not (clean_text(block.get("driver_id")) or clean_text(block.get("driver_name"))):
-            gaps.append("pick the driver")
+            gaps.append("pick the driver or type the driver's name")
     elif mode == "TRANSPORTER":
         if not clean_text(block.get("transporter_name")):
-            gaps.append("the transporter name is empty")
+            gaps.append("pick or type the transporter")
         if not clean_text(block.get("vehicle_no")):
-            gaps.append("the vehicle number is empty")
+            gaps.append("type the transporter's vehicle number")
         if not clean_text(block.get("driver_name")):
-            gaps.append("the driver name is empty")
+            gaps.append("type the name of the transporter's driver")
     elif mode == "TWO_FOUR_WHEELER":
         if not (clean_text(block.get("vehicle_id")) or clean_text(block.get("vehicle_no"))):
             gaps.append("pick the vehicle or type its number")
     elif mode == "CUSTOMER_PICKUP":
         if not clean_text(block.get("vehicle_no")):
-            gaps.append("the customer's vehicle number is empty")
+            gaps.append("type the customer's vehicle number")
     return gaps
 
 
@@ -1308,18 +1546,43 @@ def _customer_of(db: Session, job_card: Any, snapshot: dict) -> tuple[Optional[s
     spec = getattr(job_card, "spec_snapshot", None) or {}
     name = clean_text(customer.get("name"), 200) or clean_text(spec.get("customer_name_snapshot") or spec.get("customer_name"), 200)
     route = dec(customer.get("route_km"))
-    return customer_id, name, (route if route is not None and route > 0 else None)
+    return customer_id, name, (route if route is not None and route > 0 and route <= MAX_TRIP_KM else None)
 
 
-def attach_dispatch(db: Session, *, dispatch: Any, job_card: Any, snapshot: dict, user: Optional[dict]) -> Optional[dict]:
+def _challan_day(snapshot: dict) -> date:
+    """The challan's date for its trip; a date outside the working window (typo, 2999) falls back to today."""
+    try:
+        return parse_entry_date(snapshot.get("date"), "challan date", past_days=COST_PAST_DAYS) or ist_today()
+    except HTTPException:
+        return ist_today()
+
+
+def _master_vehicle_by_number(db: Session, plant_id: str, raw: Any) -> Optional[TransportVehicle]:
+    key = vehicle_key_of(raw)
+    if not key:
+        return None
+    return (db.query(TransportVehicle).filter(TransportVehicle.plant_id == plant_id, TransportVehicle.vehicle_key == key)
+            .with_for_update().first())
+
+
+def challan_ref(snapshot: dict, dispatch: Any) -> str:
+    return str(snapshot.get("challan_no") or snapshot.get("dispatch_ref") or getattr(dispatch, "id", "") or "").strip()
+
+
+def attach_dispatch(db: Session, *, dispatch: Any, job_card: Any, snapshot: dict, user: Optional[dict],
+                    override: Optional[dict] = None) -> Optional[dict]:
     """Put a sealed challan on its trip (contract "At seal"). Idempotent: a challan already on a trip returns that link.
 
     Runs inside the caller's transaction (the seal), so the trip and the sealed challan commit together.
-    Returns None for a challan without a transport block (older challans).
+    Returns None for a challan without a transport block (older challans), and a PENDING_VEHICLE link for a company
+    vehicle typed by number that is not in the vehicle master (M4). ``override`` (Transport › Trips, Link) puts the
+    picked vehicle, trip action and closing km over the challan's own block.
     """
     block = transport_block(snapshot)
     if block is None:
         return None
+    if override:
+        block = {**block, **{key: value for key, value in override.items() if value is not None}}
     existing = db.query(TransportTripChallan).filter(TransportTripChallan.dispatch_id == dispatch.id).first()
     if existing:
         trip = db.query(TransportTrip).filter(TransportTrip.id == existing.trip_id).first()
@@ -1328,22 +1591,46 @@ def attach_dispatch(db: Session, *, dispatch: Any, job_card: Any, snapshot: dict
     mode = str(block.get("mode") or "").strip().upper()
     if mode not in TRIP_MODES:
         raise ValueError("The challan's transport mode is not known.")
-    trip_date = parse_date(snapshot.get("date"), "challan date") or ist_today()
+    trip_date = _challan_day(snapshot)
     today = ist_today()
     action = str(block.get("trip_action") or "JOIN").strip().upper()
+    ref = challan_ref(snapshot, dispatch)
     trip: Optional[TransportTrip] = None
     joined = False
     vehicle = None
-    if mode in {"COMPANY", "TWO_FOUR_WHEELER"} and block.get("vehicle_id"):
-        vehicle = (db.query(TransportVehicle).filter(TransportVehicle.id == parse_uuid(block.get("vehicle_id"), "vehicle"),
-                                                     TransportVehicle.plant_id == plant_id).with_for_update().first())
-        if not vehicle:
-            raise ValueError("The vehicle on this challan is not in this plant's vehicle list.")
-        if vehicle.vehicle_type not in TRIP_CAPABLE:
+    closed_before: Optional[str] = None
+    if mode in KM_TRACKED_MODES:
+        if block.get("vehicle_id"):
+            vehicle = (db.query(TransportVehicle).filter(TransportVehicle.id == parse_uuid(block.get("vehicle_id"), "vehicle"),
+                                                         TransportVehicle.plant_id == plant_id).with_for_update().first())
+            if not vehicle:
+                raise ValueError("The vehicle on this challan is not in this plant's vehicle list.")
+        else:
+            vehicle = _master_vehicle_by_number(db, plant_id, block.get("vehicle_no"))
+            if vehicle is None and mode == "COMPANY":
+                display = normalise_vehicle_no(block.get("vehicle_no"))[0] if vehicle_key_of(block.get("vehicle_no")) else None
+                if not display:
+                    raise ValueError("The challan has no vehicle number.")
+                return {"status": "PENDING_VEHICLE", "vehicle_no": display, "at": iso(now_utc()),
+                        "error": f"{display} is not in the vehicle master. Transport links this challan to a vehicle and a trip on Transport › Trips.",
+                        "retry": f"/transport/trips/attach-dispatch/{dispatch.id}"}
+        if vehicle is not None and vehicle.vehicle_type not in TRIP_CAPABLE:
             raise ValueError(f"{vehicle.vehicle_no} is a forklift and cannot carry a challan trip.")
-        if action != "NEW":
-            trip = (db.query(TransportTrip).filter(TransportTrip.vehicle_id == vehicle.id, TransportTrip.status == "OPEN")
-                    .order_by(TransportTrip.opened_at.desc()).with_for_update().first())
+    if vehicle is not None:
+        current = _open_trip_of(db, vehicle.id, lock=True)
+        if current is not None and action == "NEW":
+            # "Start a new trip instead": the vehicle came back, so its open trip closes with the km the challan
+            # typed, and this challan opens the next trip from that reading (one open trip per vehicle).
+            closing = block.get("previous_closing_km")
+            if closing in (None, ""):
+                raise ValueError(f"Type the closing km of {current.trip_no} to start a new trip, or let the challan join it.")
+            _close_open_trip(db, current, {"closing_km": closing, "confirm_long": block.get("previous_confirm_long")}, user,
+                             note=f"Closed from challan {ref} ('Start a new trip'); expenses can be added on Transport › Trips")
+            add_flag(current, "EXPENSES_PENDING")
+            closed_before = current.trip_no
+            db.flush()
+            current = None
+        trip = current
     elif mode in {"TRANSPORTER", "TWO_FOUR_WHEELER"}:
         key = vehicle_key_of(block.get("vehicle_no"))
         if not key:
@@ -1354,20 +1641,29 @@ def attach_dispatch(db: Session, *, dispatch: Any, job_card: Any, snapshot: dict
                                                    TransportTrip.mode == mode, TransportTrip.status == "OPEN",
                                                    TransportTrip.vehicle_id.is_(None), TransportTrip.trip_date == trip_date)
                     .order_by(TransportTrip.opened_at.desc()).with_for_update().first())
+    freight = dec(block.get("freight_amount"))
+    freight = freight.quantize(CENT) if freight is not None and freight.is_finite() and ZERO <= freight <= MAX_ENTRY else None
+    lr_no = clean_text(block.get("lr_no"), 60)
     if trip is not None:
         joined = True
         if ist_date_of(trip.opened_at) and ist_date_of(trip.opened_at) < today:
             add_flag(trip, "PREVIOUS_DAY_OPEN")
         if not trip.driver_name and (block.get("driver_id") or block.get("driver_name")):
             _driver_from_block(db, plant_id, block, trip)
+        if mode == "TRANSPORTER" and not trip.transporter_name:
+            trip.transporter_id = parse_uuid(block.get("transporter_id"), "transporter") if block.get("transporter_id") else None
+            trip.transporter_name = clean_text(block.get("transporter_name"), 160)
+            trip.transporter_phone = clean_text(block.get("transporter_phone"), 30)
         trip.version = int(trip.version or 1) + 1
     else:
         trip = TransportTrip(plant_id=plant_id, mode=mode, purpose="DELIVERY", status="OPEN", trip_date=trip_date, opened_at=now_utc(),
-                             created_by=actor(user or {}), helpers=max(0, int(dec(block.get("helpers")) or 0)), flags=[], history=[])
+                             created_by=actor(user or {}), helpers=_helpers_of(block), flags=[], history=[])
         trip.id = uuid.uuid4()
         if vehicle is not None:
             trip.vehicle_id, trip.vehicle_no, trip.vehicle_key = vehicle.id, vehicle.vehicle_no, vehicle.vehicle_key
             trip.opening_km = last_odometer(db, vehicle.id)
+            if vehicle.opening_odometer_date and trip.trip_date < vehicle.opening_odometer_date:
+                trip.trip_date = vehicle.opening_odometer_date
         else:
             trip.vehicle_no, trip.vehicle_key = normalise_vehicle_no(block.get("vehicle_no"))
         _driver_from_block(db, plant_id, block, trip)
@@ -1375,25 +1671,39 @@ def attach_dispatch(db: Session, *, dispatch: Any, job_card: Any, snapshot: dict
             trip.transporter_id = parse_uuid(block.get("transporter_id"), "transporter") if block.get("transporter_id") else None
             trip.transporter_name = clean_text(block.get("transporter_name"), 160)
             trip.transporter_phone = clean_text(block.get("transporter_phone"), 30)
-            trip.lr_no = clean_text(block.get("lr_no"), 60)
-            freight = dec(block.get("freight_amount"))
-            trip.freight_amount = freight.quantize(CENT) if freight is not None and freight >= 0 else None
-        trip.trip_no = allocate_trip_no(db, plant_id, trip_date)
-        history(trip, "OPENED", user, f"Opened by challan {snapshot.get('challan_no') or snapshot.get('dispatch_ref') or ''}".strip())
+            trip.lr_no = lr_no
+            trip.freight_amount = freight
+        trip.trip_no = allocate_trip_no(db, plant_id, trip.trip_date)
+        history(trip, "OPENED", user, f"Opened by challan {ref}".strip() + (f" after {closed_before} closed" if closed_before else ""))
         if mode == "CUSTOMER_PICKUP":
             trip.status, trip.closed_at, trip.closed_by = "CLOSED", now_utc(), actor(user or {}) or "system"
             history(trip, "CLOSED", user, "Customer pickup: closed at once at ₹0")
         db.add(trip)
         db.flush()
     customer_id, customer_name, route_km = _customer_of(db, job_card, snapshot)
-    db.add(TransportTripChallan(plant_id=plant_id, trip_id=trip.id, dispatch_id=dispatch.id,
-                                dispatch_ref=clean_text(snapshot.get("challan_no") or snapshot.get("dispatch_ref"), 120),
+    db.add(TransportTripChallan(plant_id=plant_id, trip_id=trip.id, dispatch_id=dispatch.id, dispatch_ref=clean_text(ref, 120),
                                 job_card_id=getattr(job_card, "id", None), customer_id=customer_id, customer_name=customer_name,
-                                route_km=route_km, net_kg=challan_net_kg(snapshot), sealed_at=now_utc()))
-    if joined:
-        history(trip, "CHALLAN_ADDED", user, f"Challan {snapshot.get('challan_no') or snapshot.get('dispatch_ref') or dispatch.id} joined")
+                                route_km=route_km, net_kg=challan_net_kg(snapshot), sealed_at=now_utc(),
+                                lr_no=lr_no if mode == "TRANSPORTER" else None, freight_amount=freight if mode == "TRANSPORTER" else None))
     db.flush()
-    return {"status": "LINKED", "trip_id": str(trip.id), "trip_no": trip.trip_no, "joined": joined, "at": iso(now_utc())}
+    if mode == "TRANSPORTER":
+        sync_trip_freight(db, trip)
+    if joined:
+        history(trip, "CHALLAN_ADDED", user, f"Challan {ref} joined" + (f" (LR {lr_no})" if mode == "TRANSPORTER" and lr_no else ""))
+    db.flush()
+    link = {"status": "LINKED", "trip_id": str(trip.id), "trip_no": trip.trip_no, "joined": joined, "at": iso(now_utc())}
+    if vehicle is not None:
+        link.update(vehicle_id=str(vehicle.id), vehicle_no=vehicle.vehicle_no)
+    if closed_before:
+        link["closed_trip_no"] = closed_before
+    return link
+
+
+def _helpers_of(block: dict) -> int:
+    number = dec(block.get("helpers"))
+    if number is None or not number.is_finite():
+        return 0
+    return int(min(Decimal(MAX_HELPERS), max(ZERO, number)))
 
 
 def _driver_from_block(db: Session, plant_id: str, block: dict, trip: TransportTrip) -> None:
@@ -1406,10 +1716,26 @@ def _driver_from_block(db: Session, plant_id: str, block: dict, trip: TransportT
     trip.driver_phone = clean_text(block.get("driver_phone"), 30) or (driver.phone if driver else None)
 
 
+def normalised_transport_numbers(snapshot: dict) -> dict:
+    """Typed vehicle numbers on the challan in the stored shape (GJ-05TR-0042), so the gate match and the print agree."""
+    block = transport_block(snapshot)
+    if block is None:
+        return snapshot
+    out = dict(snapshot)
+    raw = block.get("vehicle_no")
+    if raw and vehicle_key_of(raw):
+        out["transport"] = {**block, "vehicle_no": normalise_vehicle_no(raw)[0]}
+    legacy = snapshot.get("transporter")
+    if isinstance(legacy, dict) and legacy.get("vehicle_no") and vehicle_key_of(legacy.get("vehicle_no")):
+        out["transporter"] = {**legacy, "vehicle_no": normalise_vehicle_no(legacy.get("vehicle_no"))[0]}
+    return out
+
+
 def attach_safely(db: Session, *, dispatch: Any, job_card: Any, snapshot: dict, user: Optional[dict]) -> dict:
     """The seal's call: attach inside a SAVEPOINT; any failure is recorded on the snapshot, never raised."""
     if transport_block(snapshot) is None:
         return snapshot
+    snapshot = normalised_transport_numbers(snapshot)
     if (snapshot.get("transport_link") or {}).get("status") == "LINKED":
         return snapshot
     try:
@@ -1422,8 +1748,14 @@ def attach_safely(db: Session, *, dispatch: Any, job_card: Any, snapshot: dict, 
     return {**snapshot, "transport_link": link} if link else snapshot
 
 
-def retry_attach(db: Session, plants: list[str], dispatch_id: Any, user: dict) -> dict:
+LINK_OVERRIDE_FIELDS = ("vehicle_id", "trip_action", "previous_closing_km", "previous_confirm_long", "driver_id", "driver_name", "driver_phone")
+
+
+def retry_attach(db: Session, plants: list[str], dispatch_id: Any, user: dict, body: Optional[dict] = None) -> dict:
+    """Link a sealed challan to its trip: Retry as it is, or (Transport › Trips, Unlinked challans) with the vehicle
+    picked from the master, the trip to join or start, and the open trip's closing km when a new one starts."""
     from ..models import Dispatch, JobCard
+    body = body if isinstance(body, dict) else {}
     key = parse_uuid(dispatch_id, "challan", required=True)
     row = (db.query(Dispatch, JobCard).join(JobCard, JobCard.id == Dispatch.job_card_id)
            .filter(Dispatch.id == key, JobCard.plant_id.in_([uuid.UUID(plant) for plant in plants])).first())
@@ -1435,20 +1767,110 @@ def retry_attach(db: Session, plants: list[str], dispatch_id: Any, user: dict) -
     snapshot = dict(dispatch.dispatch_snapshot or {})
     if transport_block(snapshot) is None:
         raise refuse(409, "This challan was made before the transport section, so it has no trip to join.")
+    override = {name: body.get(name) for name in LINK_OVERRIDE_FIELDS if body.get(name) not in (None, "")}
+    if override.get("vehicle_id"):
+        vehicle = _vehicle_in(db, plants, override["vehicle_id"])
+        if vehicle.vehicle_type not in TRIP_CAPABLE:
+            raise refuse(409, f"{vehicle.vehicle_no} is a forklift and cannot carry a challan trip.")
+        mode = str((transport_block(snapshot) or {}).get("mode") or "").upper()
+        if mode not in KM_TRACKED_MODES:
+            raise refuse(409, f"This challan went by {MODE_WORDS.get(mode, mode.lower())}, so it is not linked to a company vehicle.")
+    if "trip_action" in override:
+        override["trip_action"] = parse_choice(override["trip_action"], ("JOIN", "NEW"), "trip action")
+    if override.get("previous_closing_km") is not None:
+        override["previous_closing_km"] = str(parse_number(override, "previous_closing_km", "closing km", places=TENTH, maximum=MAX_ODOMETER, unit="km"))
     db.query(Dispatch).filter(Dispatch.id == dispatch.id).with_for_update().first()
     try:
-        link = attach_dispatch(db, dispatch=dispatch, job_card=job_card, snapshot=snapshot, user=user)
+        link = attach_dispatch(db, dispatch=dispatch, job_card=job_card, snapshot=snapshot, user=user, override=override)
     except HTTPException:
         db.rollback()
         raise
     except ValueError as exc:
         db.rollback()
         raise refuse(409, str(exc)) from exc
+    if not link or link.get("status") != "LINKED":
+        db.rollback()
+        number = (link or {}).get("vehicle_no") or "This vehicle"
+        raise refuse(409, f"{number} is not in the vehicle master yet. Pick the vehicle from the list, or add it in Masters › Transport, then link again.")
+    link = {**link, "linked_by": actor(user), "linked_by_name": actor_name(user)}
     dispatch.dispatch_snapshot = {**snapshot, "transport_link": link}
     flag_modified(dispatch, "dispatch_snapshot")
-    db.commit()
+    _commit_trip(db, db.query(TransportTrip).filter(TransportTrip.id == uuid.UUID(link["trip_id"])).first())
     trip = db.query(TransportTrip).filter(TransportTrip.id == uuid.UUID(link["trip_id"])).first()
     return {"transport_link": link, "trip": trip_payloads(db, [trip])[0] if trip else None}
+
+
+UNLINKED_STATUSES = ("FAILED", "PENDING_VEHICLE")
+
+
+def list_unlinked(db: Session, plants: list[str], limit: int = 200) -> dict:
+    """Sealed challans whose trip link failed or waits for a vehicle (Transport › Trips, Unlinked challans)."""
+    from ..models import Dispatch, JobCard
+    status = Dispatch.dispatch_snapshot["transport_link"]["status"].astext
+    rows = (db.query(Dispatch, JobCard).join(JobCard, JobCard.id == Dispatch.job_card_id)
+            .filter(JobCard.plant_id.in_([uuid.UUID(plant) for plant in plants]), Dispatch.status == "SEALED", status.in_(UNLINKED_STATUSES))
+            .order_by(Dispatch.created_at.desc()).limit(min(max(limit, 1), 500)).all())
+    items = []
+    for dispatch, job in rows:
+        snap = dispatch.dispatch_snapshot or {}
+        block = transport_block(snap) or {}
+        link = snap.get("transport_link") or {}
+        customer = snap.get("customer") if isinstance(snap.get("customer"), dict) else {}
+        spec = job.spec_snapshot or {}
+        items.append({"dispatch_id": str(dispatch.id), "dispatch_ref": challan_ref(snap, dispatch), "job_card_id": str(job.id),
+                      "job_card_no": job.job_card_no, "plant_id": str(job.plant_id), "date": snap.get("date"),
+                      "sealed_at": iso(dispatch.created_at), "customer_name": customer.get("name") or spec.get("customer_name_snapshot") or spec.get("customer_name"),
+                      "net_kg": qty_out(challan_net_kg(snap)), "mode": block.get("mode"), "vehicle_id": block.get("vehicle_id"),
+                      "vehicle_no": link.get("vehicle_no") or block.get("vehicle_no"), "driver_name": block.get("driver_name"),
+                      "driver_phone": block.get("driver_phone"), "transporter_name": block.get("transporter_name"),
+                      "status": link.get("status"), "error": link.get("error"), "at": link.get("at")})
+    return {"items": items, "total": len(items)}
+
+
+# ── Gate: a vehicle seen going out with no open trip (review 29 Nov 2026) ───────────────────────
+def record_gate_sighting(db: Session, plant_id: str, body: dict, user: dict) -> dict:
+    """The gate saved goods-out for this vehicle no. With no open trip (and no customer pickup today) the sighting is
+    kept once per vehicle per day, and Transport and the plant head are told once. The truck is never held."""
+    from ..notify_outbox import enqueue_notification
+
+    raw = body.get("vehicle_no")
+    key = vehicle_key_of(raw)
+    if not key:
+        return {"matched": False, "recorded": False}
+    display = normalise_vehicle_no(raw)[0]
+    found = match_trips(db, [plant_id], raw)
+    if found["total"]:
+        return {"matched": True, "recorded": False, "trips": [item["trip_no"] for item in found["items"]]}
+    today = ist_today()
+    inserted = db.execute(text(
+        "INSERT INTO transport_gate_sightings (id, plant_id, vehicle_no, vehicle_key, day, seen_at, gate_entry_id, seen_by, created_at) "
+        "VALUES (:id, :plant, :no, :key, :day, :now, :entry, :by, :now) ON CONFLICT (plant_id, vehicle_key, day) DO NOTHING RETURNING id"),
+        {"id": str(uuid.uuid4()), "plant": plant_id, "no": display, "key": key, "day": today, "now": now_utc(),
+         "entry": clean_text(body.get("gate_entry_id"), 60), "by": actor_name(user) or actor(user)}).first()
+    if inserted:
+        enqueue_notification(db, plant_id=plant_id, event_type="TRANSPORT_GATE_NO_TRIP", entity_type="transport_gate_sighting",
+                             entity_id=str(inserted[0]), title=f"Gate saw {display} go out with no open trip",
+                             message="The truck was not held. If it carried our goods, link its challan or open its trip on Transport › Trips.",
+                             href="/transport/trips#gate-sightings", recipient_roles=["Transport", "PlantManager"])
+    db.commit()
+    return {"matched": False, "recorded": bool(inserted), "vehicle_no": display}
+
+
+def list_gate_sightings(db: Session, plants: list[str], days: int = 2) -> dict:
+    """Today's and yesterday's sightings that still have no trip for that vehicle on that day."""
+    from ..models_transport import TransportGateSighting
+    since = ist_today() - timedelta(days=max(1, min(days, 14)) - 1)
+    rows = (db.query(TransportGateSighting).filter(TransportGateSighting.plant_id.in_(plants), TransportGateSighting.day >= since)
+            .order_by(TransportGateSighting.seen_at.desc()).all())
+    items = []
+    for row in rows:
+        trips = (db.query(TransportTrip).filter(TransportTrip.plant_id == row.plant_id, TransportTrip.vehicle_key == row.vehicle_key,
+                                                TransportTrip.status != "VOID").all())
+        if any(trip.trip_date == row.day or ist_date_of(trip.opened_at) == row.day or trip.status == "OPEN" for trip in trips):
+            continue
+        items.append({"id": str(row.id), "plant_id": row.plant_id, "vehicle_no": row.vehicle_no, "day": iso(row.day), "seen_at": iso(row.seen_at),
+                      "seen_by": row.seen_by, "gate_entry_id": row.gate_entry_id})
+    return {"items": items, "total": len(items)}
 
 
 # ── Fuel ────────────────────────────────────────────────────────────────────────────────────────
@@ -1470,11 +1892,11 @@ def _apply_fuel(db: Session, entry: TransportFuelEntry, body: dict, plant_id: st
             raise refuse(422, f"{vehicle.vehicle_no} is set to no fuel. Change its fuel in Masters › Transport first.")
         entry.vehicle_id, entry.fuel_type = vehicle.id, vehicle.fuel_type
     if creating or "date" in body:
-        entry.date = parse_date(body.get("date"), "date", required=True)
+        entry.date = parse_entry_date(body.get("date"), "date", required=True, past_days=COST_PAST_DAYS)
     if creating or "qty" in body:
-        entry.qty = parse_number(body, "qty", "quantity", places=Decimal("0.001"), required=True, strict_positive=True)
+        entry.qty = parse_number(body, "qty", "quantity", places=Decimal("0.001"), required=True, strict_positive=True, maximum=MAX_QTY, unit="in one fill")
     if creating or "rate" in body:
-        entry.rate = parse_number(body, "rate", "rate", places=Decimal("0.001"), required=True, strict_positive=True)
+        entry.rate = parse_number(body, "rate", "rate", places=Decimal("0.001"), required=True, strict_positive=True, maximum=MAX_RATE)
     typed = parse_number(body, "amount", "amount") if body.get("amount") not in (None, "") else None
     if typed is not None:
         entry.amount = typed
@@ -1498,7 +1920,7 @@ def _apply_fuel(db: Session, entry: TransportFuelEntry, body: dict, plant_id: st
         if key in body:
             setattr(entry, key, clean_text(body.get(key), limit))
     if creating or "odometer_km" in body:
-        entry.odometer_km = parse_number(body, "odometer_km", "odometer", places=TENTH)
+        entry.odometer_km = parse_number(body, "odometer_km", "odometer", places=TENTH, maximum=MAX_ODOMETER, unit="km")
     warnings: list[str] = []
     flags = [flag for flag in (entry.flags or []) if flag != "ODOMETER_BELOW_PREVIOUS"]
     if entry.odometer_km is not None:
@@ -1586,7 +2008,7 @@ def create_station_payment(db: Session, plants: list[str], station_id: Any, body
     if not station.has_account:
         raise refuse(409, f"{station.name} has no credit account, so payments to it are not kept here.")
     payment = TransportFuelStationPayment(plant_id=station.plant_id, station_id=station.id, status="ACTIVE", created_by=actor(user),
-                                          date=parse_date(body.get("date"), "payment date", required=True),
+                                          date=parse_entry_date(body.get("date"), "payment date", required=True, past_days=COST_PAST_DAYS),
                                           amount=parse_number(body, "amount", "amount", required=True, strict_positive=True),
                                           ref=clean_text(body.get("ref"), 80), note=clean_text(body.get("note"), 1000))
     db.add(payment)
@@ -1610,7 +2032,7 @@ def maintenance_payloads(db: Session, events: list[TransportMaintenanceEvent]) -
              "parts": [{"id": str(p.id), "spare_type": p.spare_type, "position": p.position, "serial_no": p.serial_no, "make": p.make,
                         "qty": km_out(p.qty) if p.qty is not None else None, "rate": money_out(p.rate), "removed_serial_no": p.removed_serial_no}
                        for p in parts.get(e.id, [])],
-             "document_ids": list(e.document_ids or []), "status": e.status, "void_reason": e.void_reason} for e in events]
+             "document_ids": list(e.document_ids or []), "flags": list(e.flags or []), "status": e.status, "void_reason": e.void_reason} for e in events]
 
 
 def _serial(value: Any) -> Optional[str]:
@@ -1641,7 +2063,7 @@ def _parse_parts(body: dict, vehicle: TransportVehicle, event_type: str) -> list
             raise refuse(422, f"Spare {index} has a position, but only tyres have positions.")
         if position and position not in positions:
             raise refuse(422, f"{position} is not a tyre position on {vehicle.vehicle_no} (" + ", ".join(positions) + ").")
-        qty = parse_number(row, "qty", f"quantity of spare {index}", places=CENT, strict_positive=True) or Decimal("1")
+        qty = parse_number(row, "qty", f"quantity of spare {index}", places=CENT, strict_positive=True, maximum=MAX_QTY, unit="pieces") or Decimal("1")
         parts.append({"spare_type": spare_type, "position": position, "serial_no": serial, "make": clean_text(row.get("make"), 160),
                       "qty": qty, "rate": parse_number(row, "rate", f"rate of spare {index}"),
                       "removed_serial_no": _serial(row.get("removed_serial_no")), "id": row.get("id")})
@@ -1663,6 +2085,15 @@ def _fit(db: Session, event: TransportMaintenanceEvent, part: TransportMaintenan
                                                      TransportTyreFitment.position == position, TransportTyreFitment.status == "ACTIVE",
                                                      TransportTyreFitment.removed_on.is_(None)).with_for_update().first())
     if current is not None:
+        older = (current.fitted_on is not None and event.date < current.fitted_on) or \
+            (event.odometer_km is not None and current.fitted_km is not None and event.odometer_km < current.fitted_km)
+        if older:
+            what = "The battery" if kind == "BATTERY" else f"Tyre position {position}"
+            since = " at ".join(part for part in ((day_words(current.fitted_on) if current.fitted_on else ""),
+                                                  (f"{fmt_km(current.fitted_km)} km" if current.fitted_km is not None else "")) if part)
+            raise refuse(422, f"{what} already has {current.serial_no or 'a part'} fitted since {since}. This entry "
+                              f"({day_words(event.date)}{', ' + fmt_km(event.odometer_km) + ' km' if event.odometer_km is not None else ''}) is older, "
+                              "so it cannot replace it. Check the date and odometer, or void the later entry first.")
         current.removed_on = event.date
         current.removed_km = event.odometer_km
         current.km_run = (event.odometer_km - current.fitted_km) if (event.odometer_km is not None and current.fitted_km is not None) else None
@@ -1681,13 +2112,13 @@ def _apply_maintenance_header(db: Session, event: TransportMaintenanceEvent, bod
         category = parse_choice(body.get("expense_category"), EXPENSE_CATEGORIES, "expense category") if event.type == "EXPENSE" else None
         event.expense_category = (category or (event.expense_category if not creating else None) or "OTHER") if event.type == "EXPENSE" else None
     if creating or "date" in body:
-        event.date = parse_date(body.get("date"), "date", required=True)
+        event.date = parse_entry_date(body.get("date"), "date", required=True, past_days=COST_PAST_DAYS)
     if creating or "total_cost" in body:
         event.total_cost = parse_number(body, "total_cost", "total cost", required=False) or ZERO
     if "odometer_km" in body or creating:
-        event.odometer_km = parse_number(body, "odometer_km", "odometer", places=TENTH)
+        event.odometer_km = parse_number(body, "odometer_km", "odometer", places=TENTH, maximum=MAX_ODOMETER, unit="km")
     if "downtime_days" in body:
-        event.downtime_days = parse_number(body, "downtime_days", "days off-road", places=TENTH)
+        event.downtime_days = parse_number(body, "downtime_days", "days off-road", places=TENTH, maximum=MAX_DOWNTIME_DAYS, unit="days")
     for key, limit in (("garage", 160), ("bill_no", 60), ("description", 4000)):
         if key in body:
             setattr(event, key, clean_text(body.get(key), limit))
@@ -1705,12 +2136,47 @@ def _apply_maintenance_header(db: Session, event: TransportMaintenanceEvent, bod
         touch(event, "document_ids")
 
 
+def known_reading_on(db: Session, vehicle_id: uuid.UUID, on: date, *, exclude_event: Optional[uuid.UUID] = None) -> Optional[Decimal]:
+    """The highest odometer known on or before a day: closed trips, fuel fills, earlier valid maintenance, go-live."""
+    values = []
+    trips = (db.query(func.max(TransportTrip.closing_km)).filter(TransportTrip.vehicle_id == vehicle_id, TransportTrip.status == "CLOSED",
+                                                               TransportTrip.trip_date <= on).scalar())
+    fills = (db.query(func.max(TransportFuelEntry.odometer_km)).filter(TransportFuelEntry.vehicle_id == vehicle_id, TransportFuelEntry.status == "ACTIVE",
+                                                                      TransportFuelEntry.date <= on).scalar())
+    values += [value for value in (trips, fills) if value is not None]
+    query = db.query(TransportMaintenanceEvent).filter(TransportMaintenanceEvent.vehicle_id == vehicle_id, TransportMaintenanceEvent.status == "ACTIVE",
+                                                       TransportMaintenanceEvent.date <= on, TransportMaintenanceEvent.odometer_km.isnot(None))
+    if exclude_event is not None:
+        query = query.filter(TransportMaintenanceEvent.id != exclude_event)
+    values += [row.odometer_km for row in query.all() if "ODOMETER_BELOW_PREVIOUS" not in (row.flags or [])]
+    vehicle = db.query(TransportVehicle).filter(TransportVehicle.id == vehicle_id).first()
+    if vehicle and vehicle.opening_odometer_km is not None and (vehicle.opening_odometer_date is None or vehicle.opening_odometer_date <= on):
+        values.append(vehicle.opening_odometer_km)
+    return max(values) if values else None
+
+
+def _odometer_flag(db: Session, event: TransportMaintenanceEvent) -> list[str]:
+    """Saved and flagged, never refused: an odometer below the last known reading (the next service ignores it)."""
+    flags = [flag for flag in (event.flags or []) if flag != "ODOMETER_BELOW_PREVIOUS"]
+    warnings = []
+    if event.odometer_km is not None:
+        known = known_reading_on(db, event.vehicle_id, event.date, exclude_event=event.id)
+        if known is not None and event.odometer_km < known:
+            flags.append("ODOMETER_BELOW_PREVIOUS")
+            warnings.append(f"The odometer {fmt_km(event.odometer_km)} km is below the last known reading, {fmt_km(known)} km. "
+                            "Saved and flagged; the next service is worked out from the last valid reading.")
+    event.flags = flags
+    touch(event, "flags")
+    return warnings
+
+
 def create_maintenance(db: Session, plant_id: str, body: dict, user: dict) -> dict:
     vehicle = _vehicle_in(db, [plant_id], body.get("vehicle_id"), lock=True)
-    event = TransportMaintenanceEvent(plant_id=plant_id, vehicle_id=vehicle.id, status="ACTIVE", created_by=actor(user), document_ids=[])
+    event = TransportMaintenanceEvent(plant_id=plant_id, vehicle_id=vehicle.id, status="ACTIVE", created_by=actor(user), document_ids=[], flags=[])
     event.id = uuid.uuid4()
     _apply_maintenance_header(db, event, body, creating=True)
     parts = _parse_parts(body, vehicle, event.type)
+    warnings = _odometer_flag(db, event)
     db.add(event)
     db.flush()
     for row in parts:
@@ -1723,7 +2189,7 @@ def create_maintenance(db: Session, plant_id: str, body: dict, user: dict) -> di
         if row["position"] or (row["spare_type"] == "BATTERY" and row["serial_no"]):
             _fit(db, event, part)
     db.commit()
-    return maintenance_payloads(db, [event])[0]
+    return {**maintenance_payloads(db, [event])[0], "warnings": warnings}
 
 
 def _event_in(db: Session, plants: list[str], event_id: Any) -> TransportMaintenanceEvent:
@@ -1763,22 +2229,36 @@ def update_maintenance(db: Session, plants: list[str], event_id: Any, body: dict
             if "make" in row:
                 part.make = clean_text(row.get("make"), 160)
             if "qty" in row:
-                part.qty = parse_number(row, "qty", f"quantity of spare {index}", strict_positive=True) or Decimal("1")
+                part.qty = parse_number(row, "qty", f"quantity of spare {index}", strict_positive=True, maximum=MAX_QTY, unit="pieces") or Decimal("1")
             if "rate" in row:
                 part.rate = parse_number(row, "rate", f"rate of spare {index}")
             if "removed_serial_no" in row:
                 part.removed_serial_no = _serial(row.get("removed_serial_no"))
             for fitment in db.query(TransportTyreFitment).filter(TransportTyreFitment.part_id == part.id).all():
                 fitment.serial_no, fitment.make, fitment.rate = part.serial_no, part.make, part.rate
+    warnings: list[str] = []
     if "odometer_km" in body or "date" in body:
+        warnings = _odometer_flag(db, event)
         for part_id, in db.query(TransportMaintenancePart.id).filter(TransportMaintenancePart.event_id == event.id).all():
-            for fitment in db.query(TransportTyreFitment).filter(TransportTyreFitment.part_id == part_id).all():
+            for fitment in db.query(TransportTyreFitment).filter(TransportTyreFitment.part_id == part_id, TransportTyreFitment.status == "ACTIVE").all():
+                # The part fitted here was replaced later: this entry cannot move past that replacement.
+                if fitment.removed_on is not None and (event.date > fitment.removed_on or (
+                        event.odometer_km is not None and fitment.removed_km is not None and event.odometer_km > fitment.removed_km)):
+                    raise refuse(422, f"{fitment.serial_no or 'This part'} at {fitment.position} was replaced on {day_words(fitment.removed_on)}; "
+                                      "this entry cannot be dated after that. Void the later entry first.")
                 fitment.fitted_on, fitment.fitted_km = event.date, event.odometer_km
-            for fitment in db.query(TransportTyreFitment).filter(TransportTyreFitment.removed_by_part_id == part_id).all():
+            for fitment in db.query(TransportTyreFitment).filter(TransportTyreFitment.removed_by_part_id == part_id, TransportTyreFitment.status == "ACTIVE").all():
+                # The part this entry replaced: the entry cannot move before that part was fitted.
+                if (fitment.fitted_on is not None and event.date < fitment.fitted_on) or (
+                        event.odometer_km is not None and fitment.fitted_km is not None and event.odometer_km < fitment.fitted_km):
+                    raise refuse(422, f"{fitment.serial_no or 'The part it replaced'} at {fitment.position} was fitted on "
+                                      f"{day_words(fitment.fitted_on) if fitment.fitted_on else 'an unknown day'}"
+                                      f"{' at ' + fmt_km(fitment.fitted_km) + ' km' if fitment.fitted_km is not None else ''}; "
+                                      "this entry cannot be earlier than that.")
                 fitment.removed_on, fitment.removed_km = event.date, event.odometer_km
                 fitment.km_run = (event.odometer_km - fitment.fitted_km) if (event.odometer_km is not None and fitment.fitted_km is not None) else None
     db.commit()
-    return maintenance_payloads(db, [event])[0]
+    return {**maintenance_payloads(db, [event])[0], "warnings": warnings}
 
 
 def void_maintenance(db: Session, plants: list[str], event_id: Any, body: dict) -> dict:
@@ -1822,9 +2302,14 @@ def _fitment_out(row: TransportTyreFitment, odometer: Optional[Decimal]) -> dict
     run = row.km_run
     if row.removed_on is None and row.fitted_km is not None and odometer is not None:
         run = max(ZERO, odometer - row.fitted_km)
+    if run is not None and run < 0:
+        run = None
+    # Days fitted: what a forklift's tyres are judged by (no trips, so few km); shown beside km for every vehicle.
+    days = ((row.removed_on or ist_today()) - row.fitted_on).days if row.fitted_on else None
     return {"id": str(row.id), "position": row.position, "serial_no": row.serial_no, "make": row.make, "rate": money_out(row.rate),
             "fitted_on": iso(row.fitted_on), "fitted_km": km_out(row.fitted_km), "removed_on": iso(row.removed_on),
-            "removed_km": km_out(row.removed_km), "km_run": km_out(run), "source": row.source}
+            "removed_km": km_out(row.removed_km), "km_run": km_out(run), "days_fitted": days if days is None or days >= 0 else None,
+            "source": row.source}
 
 
 def vehicle_tyres(db: Session, plants: list[str], vehicle_id: Any) -> dict:
@@ -1841,6 +2326,7 @@ def vehicle_tyres(db: Session, plants: list[str], vehicle_id: Any) -> dict:
     extra = [_fitment_out(row, odometer) for (kind, position), row in current.items() if kind == "TYRE" and position not in (vehicle.tyre_positions or [])]
     battery = current.get(("BATTERY", "BATTERY"))
     return {"vehicle_id": str(vehicle.id), "vehicle_no": vehicle.vehicle_no, "last_odometer_km": km_out(odometer),
+            "trip_capable": vehicle.vehicle_type in TRIP_CAPABLE,
             "positions": positions + extra, "battery": _fitment_out(battery, odometer) if battery else None,
             "history": [{**_fitment_out(row, odometer), "kind": row.kind} for row in sorted(rows, key=lambda r: (r.removed_on or date.max), reverse=True)
                         if row.removed_on is not None]}
@@ -1867,10 +2353,10 @@ def load_opening_tyres(db: Session, plants: list[str], vehicle_id: Any, items: A
         serial = _serial(row.get("serial_no"))
         if not serial:
             raise refuse(422, f"Type the serial number of the {position} {'battery' if kind == 'BATTERY' else 'tyre'}.")
-        fitted_km = parse_number(row, "fitted_km", f"{position} fitted km", places=TENTH)
+        fitted_km = parse_number(row, "fitted_km", f"{position} fitted km", places=TENTH, maximum=MAX_ODOMETER, unit="km")
         db.add(TransportTyreFitment(plant_id=vehicle.plant_id, vehicle_id=vehicle.id, kind=kind, position=position, serial_no=serial,
                                     make=clean_text(row.get("make"), 160), rate=parse_number(row, "rate", f"{position} rate"),
-                                    fitted_on=parse_date(row.get("fitted_on"), f"{position} fitted-on date"),
+                                    fitted_on=parse_entry_date(row.get("fitted_on"), f"{position} fitted-on date"),
                                     fitted_km=fitted_km if fitted_km is not None else vehicle.opening_odometer_km, source="OPENING", status="ACTIVE"))
     db.commit()
     return vehicle_tyres(db, plants, vehicle.id)
@@ -1889,7 +2375,7 @@ def create_driver_payment(db: Session, plant_id: str, body: dict, user: dict) ->
     if not kind:
         raise refuse(422, "Pick the kind: advance, allowance, fixed pay or other.")
     row = TransportDriverPayment(plant_id=plant_id, driver_id=driver.id, kind=kind, status="ACTIVE", created_by=actor(user),
-                                 date=parse_date(body.get("date"), "date", required=True),
+                                 date=parse_entry_date(body.get("date"), "date", required=True, past_days=COST_PAST_DAYS),
                                  amount=parse_number(body, "amount", "amount", required=True, strict_positive=True), note=clean_text(body.get("note"), 1000))
     db.add(row)
     db.commit()
@@ -1963,7 +2449,7 @@ def driver_pay(db: Session, plants: list[str], month: Optional[str]) -> dict:
         out.append({**row, "km": km_out(row["km"]), "incentive": money_out(row["incentive"]), "helper_pay": money_out(row["helper_pay"]),
                     "food": money_out(row["food"]), "payments": {kind: money_out(value) for kind, value in payments.items()},
                     "total": money_out(total), "net_payable": money_out(total - payments["ADVANCE"])})
-    notes = [f"{unlinked} company trip(s) this month have a typed driver name instead of a driver from the list; they are not counted here."] if unlinked else []
+    notes = [f"{plural(unlinked, 'company trip')} this month {'has' if unlinked == 1 else 'have'} a typed driver name instead of a driver from the list; {'it is' if unlinked == 1 else 'they are'} not counted here."] if unlinked else []
     return {"month": key, "items": out, "total": len(out),
             "totals": {key_: (km_out(value) if key_ == "km" else value if key_ == "trips" else money_out(value)) for key_, value in totals.items()},
             "notes": notes}
@@ -1982,7 +2468,7 @@ def _open_note(db: Session, plants: list[str], start: date, end: date, book: Rat
     count = db.query(TransportTrip.id).filter(TransportTrip.plant_id.in_(plants), TransportTrip.status == "OPEN",
                                               TransportTrip.trip_date >= start, TransportTrip.trip_date <= end).count()
     if count:
-        book.note(f"{count} trip(s) in this period are still open; they are costed once closed.")
+        book.note(f"{plural(count, 'trip')} in this period {'is' if count == 1 else 'are'} still open; {'it is' if count == 1 else 'they are'} costed once closed.")
 
 
 def report_customer_cost(db: Session, plants: list[str], start: date, end: date, basis: str = "running") -> dict:
@@ -2016,7 +2502,7 @@ def report_customer_cost(db: Session, plants: list[str], start: date, end: date,
             agg["by_mode"][mode]["trips"].add(trip.id)
     _open_note(db, plants, start, end, book)
     if unshared:
-        book.note(f"{unshared} trip(s) carried no challan kg; their cost stays on the vehicle and is not charged to any customer.")
+        book.note(f"{plural(unshared, 'trip')} carried no challan kg; {'its' if unshared == 1 else 'their'} cost stays on the vehicle and is not charged to any customer.")
     out = []
     all_trips: set = set()
     kg_total = cost_total = ZERO
@@ -2190,8 +2676,9 @@ def report_tyre_life(db: Session, plants: list[str], start: Optional[date], end:
     for row, vehicle_no in sorted(fitments, key=lambda item: (item[1] or "", item[0].position, item[0].fitted_on or date.min)):
         payload = _fitment_out(row, odometers.get(row.vehicle_id))
         run = dec(payload["km_run"])
-        rows.append({"vehicle_id": str(row.vehicle_id), "vehicle_no": vehicle_no, "position": row.position, "serial_no": row.serial_no, "make": row.make,
-                     "fitted_on": payload["fitted_on"], "removed_on": payload["removed_on"], "km_run": payload["km_run"], "rate": payload["rate"],
+        rows.append({"id": str(row.id), "vehicle_id": str(row.vehicle_id), "vehicle_no": vehicle_no, "position": row.position, "serial_no": row.serial_no,
+                     "make": row.make, "fitted_on": payload["fitted_on"], "removed_on": payload["removed_on"], "km_run": payload["km_run"],
+                     "days_fitted": payload["days_fitted"], "rate": payload["rate"],
                      "still_fitted": row.removed_on is None,
                      "cost_per_1000km": ratio_out(row.rate / run * 1000) if (row.rate and run and run > 0) else None})
     if any(row["km_run"] is None for row in rows):
@@ -2213,20 +2700,42 @@ def report_transporter_payable(db: Session, plants: list[str], month: Optional[s
         row["kg"] += sum((c.net_kg or ZERO for c in challans.get(trip.id, [])), ZERO)
         row["freight"] += trip.freight_amount or ZERO
         row["expenses"] += expenses_total(trip)
-        row["bills"].append({"trip_id": str(trip.id), "trip_no": trip.trip_no, "trip_date": iso(trip.trip_date), "lr_no": trip.lr_no,
-                             "bill_no": trip.transporter_bill_no, "vehicle_no": trip.vehicle_no, "freight": money_out(trip.freight_amount)})
+        # One line per LR (M6): a hired truck carrying two challans has two LRs; the trip's freight is their sum.
+        lines = [c for c in challans.get(trip.id, []) if c.lr_no or c.freight_amount is not None]
+        if lines:
+            for line in lines:
+                row["bills"].append({"trip_id": str(trip.id), "trip_no": trip.trip_no, "trip_date": iso(trip.trip_date), "lr_no": line.lr_no,
+                                     "bill_no": trip.transporter_bill_no, "vehicle_no": trip.vehicle_no, "dispatch_ref": line.dispatch_ref,
+                                     "customer_name": line.customer_name, "freight": money_out(line.freight_amount)})
+        else:
+            row["bills"].append({"trip_id": str(trip.id), "trip_no": trip.trip_no, "trip_date": iso(trip.trip_date), "lr_no": trip.lr_no,
+                                 "bill_no": trip.transporter_bill_no, "vehicle_no": trip.vehicle_no, "freight": money_out(trip.freight_amount)})
     out = [{**row, "kg": qty_out(row["kg"]), "freight": money_out(row["freight"]), "expenses": money_out(row["expenses"]),
             "total": money_out(row["freight"] + row["expenses"])} for row in sorted(rows.values(), key=lambda item: (item["transporter"] or "").lower())]
     notes = []
     missing = sum(1 for trip in trips if not trip.transporter_bill_no)
     if missing:
-        notes.append(f"{missing} transporter trip(s) have no bill number yet.")
+        notes.append(f"{plural(missing, 'transporter trip')} {'has' if missing == 1 else 'have'} no bill number yet.")
     return {"month": key, "from": iso(first), "to": iso(last), "rows": out,
             "totals": {"trips": len(trips), "freight": money_out(sum((r["freight"] for r in rows.values()), ZERO)),
                        "kg": qty_out(sum((r["kg"] for r in rows.values()), ZERO))}, "notes": notes}
 
 
 # ── Reminders (worker) ──────────────────────────────────────────────────────────────────────────
+def _sent_within(db: Session, plant_id: str, kind: str, key: str, today: date, days: int) -> bool:
+    return db.query(TransportNoticeLog.id).filter(TransportNoticeLog.plant_id == plant_id, TransportNoticeLog.kind == kind,
+                                                  TransportNoticeLog.key == key[:100], TransportNoticeLog.day > today - timedelta(days=days),
+                                                  TransportNoticeLog.day <= today).first() is not None
+
+
+def _expiry_due(db: Session, plant_id: str, kind: str, key: str, today: date, days_left: int) -> bool:
+    """Daily until the expiry day, then once a week after it (review 29 Nov 2026), so an expired paper is not a
+    daily notification for ever."""
+    if days_left < 0 and _sent_within(db, plant_id, kind, key, today, 7):
+        return False
+    return _once(db, plant_id, kind, today, key)
+
+
 def _once(db: Session, plant_id: str, kind: str, day: date, key: str) -> bool:
     if db.query(TransportNoticeLog.id).filter(TransportNoticeLog.plant_id == plant_id, TransportNoticeLog.kind == kind,
                                               TransportNoticeLog.day == day, TransportNoticeLog.key == key).first():
@@ -2244,7 +2753,8 @@ def transport_plants(db: Session) -> list[str]:
 
 
 def send_reminders(db: Session, plant_id: str, now: Optional[datetime] = None) -> int:
-    """Once a day per item: trips open over 24 h, documents / licences within 15 days of expiry, services due."""
+    """Once a day per item: trips open over 24 h, documents / licences within 15 days of expiry (weekly once expired),
+    services due."""
     from ..notify_outbox import enqueue_notification
 
     now = now or now_utc()
@@ -2267,9 +2777,9 @@ def send_reminders(db: Session, plant_id: str, now: Optional[datetime] = None) -
     services = _last_services(db, [vehicle.id for vehicle in vehicles])
     for vehicle in vehicles:
         for doc in expiring_documents(vehicle.documents or [], today):
-            if not _once(db, plant_id, "VEHICLE_DOC_EXPIRY", today, f"{vehicle.id}:{doc['doc_type']}"):
-                continue
             days = doc["days_left"]
+            if not _expiry_due(db, plant_id, "VEHICLE_DOC_EXPIRY", f"{vehicle.id}:{doc['doc_type']}", today, days):
+                continue
             when = "has expired" if days < 0 else "expires today" if days == 0 else f"expires in {days} day{'s' if days != 1 else ''}"
             enqueue_notification(db, plant_id=plant_id, event_type="TRANSPORT_DOCUMENT_EXPIRY", entity_type="transport_vehicle", entity_id=str(vehicle.id),
                                  title=f"{vehicle.vehicle_no}: {DOC_WORDS.get(doc['doc_type'], doc['doc_type'])} {when}",
@@ -2290,7 +2800,7 @@ def send_reminders(db: Session, plant_id: str, now: Optional[datetime] = None) -
     for driver in db.query(TransportDriver).filter(TransportDriver.plant_id == plant_id, TransportDriver.active.is_(True),
                                                    TransportDriver.licence_valid_till.isnot(None)).all():
         days = (driver.licence_valid_till - today).days
-        if days > EXPIRY_WARN_DAYS or not _once(db, plant_id, "DRIVER_LICENCE_EXPIRY", today, str(driver.id)):
+        if days > EXPIRY_WARN_DAYS or not _expiry_due(db, plant_id, "DRIVER_LICENCE_EXPIRY", str(driver.id), today, days):
             continue
         when = "has expired" if days < 0 else "expires today" if days == 0 else f"expires in {days} day{'s' if days != 1 else ''}"
         enqueue_notification(db, plant_id=plant_id, event_type="TRANSPORT_LICENCE_EXPIRY", entity_type="transport_driver", entity_id=str(driver.id),

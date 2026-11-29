@@ -8,7 +8,8 @@ Tables (all additive; ``create_all`` makes them at startup, alembic ``011_transp
   attaching a challan twice is impossible);
 - ``transport_fuel_entries``, ``transport_maintenance_events`` + ``transport_maintenance_parts``,
   ``transport_tyre_fitments`` (tyre and battery register), ``transport_driver_payments``;
-- ``transport_notice_log``: once-a-day reminder dedupe; ``transport_number_counters``: TR/YY/NNNN series.
+- ``transport_notice_log``: once-a-day reminder dedupe; ``transport_number_counters``: TR/YY/NNNN series;
+- ``transport_gate_sightings``: a vehicle the gate saw go out with no open trip (review 29 Nov 2026).
 
 Every table carries ``plant_id`` (String(50), the plant UUID as text). Money is Numeric(12,2), km Numeric(10,1),
 fuel quantity Numeric(10,3). Nothing is deleted: rows are voided (``status = 'VOID'``).
@@ -238,6 +239,10 @@ class TransportTripChallan(Base):
     route_km = Column(KM, nullable=True)     # one way, from the customer master at seal time
     net_kg = Column(Numeric(12, 3), nullable=False, default=0)
     sealed_at = Column(DateTime, nullable=True)
+    # Hired truck (review 29 Nov 2026, M6): each challan's own LR no. and freight; the trip freight is their sum.
+    # Added by startup ADD COLUMN IF NOT EXISTS (src/transport_schema.py) and alembic 012_transport_challan_freight.
+    lr_no = Column(String(60), nullable=True)
+    freight_amount = Column(MONEY, nullable=True)
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
 
     __table_args__ = (
@@ -298,6 +303,8 @@ class TransportMaintenanceEvent(Base):
     total_cost = Column(MONEY, nullable=False, default=0)
     downtime_days = Column(Numeric(6, 1), nullable=True)
     document_ids = Column(JSONB, nullable=False, default=list)
+    # ODOMETER_BELOW_PREVIOUS when the reading is under the last known one (saved, flagged; next service skips it).
+    flags = Column(JSONB, nullable=False, default=list)
     status = Column(String(10), nullable=False, default="ACTIVE")
     void_reason = Column(Text, nullable=True)
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
@@ -402,6 +409,29 @@ class TransportNoticeLog(Base):
     __table_args__ = (UniqueConstraint("plant_id", "kind", "day", "key", name="uq_transport_notice_log"),)
 
 
+class TransportGateSighting(Base):
+    """The gate saw a vehicle go out with no open trip (and no customer pickup that day): one row per vehicle per day.
+
+    Transport and the plant head are told once; the Trips desk lists the day's rows that still have no trip.
+    The truck is never held."""
+    __tablename__ = "transport_gate_sightings"
+
+    id = _id()
+    plant_id = Column(String(50), nullable=False)
+    vehicle_no = Column(String(30), nullable=False)
+    vehicle_key = Column(String(30), nullable=False)
+    day = Column(Date, nullable=False)
+    seen_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    gate_entry_id = Column(String(60), nullable=True)
+    seen_by = Column(String(200), nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+
+    __table_args__ = (
+        UniqueConstraint("plant_id", "vehicle_key", "day", name="uq_transport_gate_sightings_day"),
+        Index("ix_transport_gate_sightings_plant_day", "plant_id", "day"),
+    )
+
+
 class TransportNumberCounter(Base):
     """Trip number series per plant and financial year (TR/26/0001 …); bumped atomically."""
     __tablename__ = "transport_number_counters"
@@ -416,5 +446,5 @@ TRANSPORT_TABLES = [
     TransportVehicle.__table__, TransportDriver.__table__, TransportTransporter.__table__, TransportFuelStation.__table__,
     TransportFuelStationPayment.__table__, TransportTrip.__table__, TransportTripChallan.__table__, TransportFuelEntry.__table__,
     TransportMaintenanceEvent.__table__, TransportMaintenancePart.__table__, TransportTyreFitment.__table__,
-    TransportDriverPayment.__table__, TransportNoticeLog.__table__, TransportNumberCounter.__table__,
+    TransportDriverPayment.__table__, TransportNoticeLog.__table__, TransportNumberCounter.__table__, TransportGateSighting.__table__,
 ]
