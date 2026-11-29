@@ -1143,21 +1143,27 @@ def r1_after_count(U):
         st = sb.get("/api/inventory/stock-control/statement", params={"start_date": day, "end_date": day})
         return next((float(r["outward_qty"]) for r in rows(st) if r["item_id"] == paper["id"]), 0.0)
 
+    def changed_row():
+        figures = o.get("/api/inventory/stock-control/month-figures", params={"month": month}, plant=PB)
+        me = figures.get("month_end_count") or {}
+        return me, next((row for row in me.get("changed_items") or [] if row.get("item_id") == paper["id"]), {})
+
     @step(F, "a back-dated issue typed in after the approval is flagged as a change after the count")
     def _():
         before = (outward(cutoff.isoformat()), outward(TODAY.isoformat()))
+        _, was = changed_row()
         r = pmb.req("POST", "/api/inventory/reel-issues", {"reel_id": reel_id, "issued_weight_kg": 540.0, "request_id": str(uuid.uuid4()),
                                                           "issued_for": {"date": cutoff.isoformat(), "shift": "A"}})
         b = r.json() if r.status_code == 200 else {}
-        figures = o.get("/api/inventory/stock-control/month-figures", params={"month": month}, plant=PB)
-        me = figures.get("month_end_count") or {}
-        mine = next((row for row in me.get("changed_items") or [] if row.get("item_id") == paper["id"]), {})
-        code = b.get("reel_code") or lots[0].get("code")
+        me, mine = changed_row()
+        # The item-level figures must move by exactly this issue. The per-item document list is capped at 5
+        # (stock_control.changes_after_count), so re-runs on the same item can push this reel off that list.
+        grew = int(mine.get("rows") or 0) == int(was.get("rows") or 0) + 1 and near(abs(float(mine.get("qty") or 0) - float(was.get("qty") or 0)), 540.0, 0.01)
         check(F, "a back-dated issue typed in after the approval is flagged as a change after the count",
-              r.status_code == 200 and b.get("backdated") and me.get("changed_after_count") is True and code in (mine.get("docs") or [])
-              and mine.get("first_day") == cutoff.isoformat(),
+              r.status_code == 200 and b.get("backdated") and me.get("changed_after_count") is True and grew
+              and (mine.get("first_day") or "9999") <= cutoff.isoformat(),
               {"issue": (r.status_code, b.get("issue_date"), b.get("entered_at"), r.text[:120] if r.status_code != 200 else ""),
-               "changed": mine, "flag": me.get("changed_after_count")})
+               "changed_before": was, "changed_after": mine, "flag": me.get("changed_after_count")})
         after = (outward(cutoff.isoformat()), outward(TODAY.isoformat()))
         check(F, "the stock statement still counts it on the chosen day, not today",
               near(after[0] - before[0], 540.0, 0.01) and near(after[1], before[1], 0.01), {"before": before, "after": after, "day": cutoff.isoformat()})
