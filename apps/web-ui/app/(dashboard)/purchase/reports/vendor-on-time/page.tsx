@@ -17,6 +17,9 @@ import { businessDate } from "@/lib/business-date"
 import { cn } from "@/lib/utils"
 
 const n = (value: number | null | undefined) => Number(value || 0).toLocaleString("en-IN")
+/** The current month is still running: its row says "Nov 2026 so far". */
+const monthWords = (row: Pick<VendorOnTimeRow, "month" | "month_label">) => (row.month === businessDate().slice(0, 7) ? `${row.month_label} so far` : row.month_label)
+const monthLabelOf = (month: string) => new Date(`${month}-15T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" })
 const monthsBack = (month: string, count: number) => {
   const [year, mon] = month.split("-").map(Number)
   const date = new Date(Date.UTC(year, mon - 1 - count, 1))
@@ -47,7 +50,7 @@ function OtifCell({ row }: { row: Pick<VendorOnTimeRow, "otif_pct" | "on_time_in
 
 const COLUMNS: FilterColumn<VendorOnTimeRow>[] = [
   { key: "vendor", label: "Vendor", value: (row) => row.supplier_name },
-  { key: "month", label: "Month", value: (row) => row.month_label },
+  { key: "month", label: "Month", value: (row) => monthWords(row) },
   { key: "due", label: "Due", value: (row) => row.due },
   { key: "otif", label: "On time in full", value: (row) => row.on_time_in_full },
   { key: "late", label: "Late", value: (row) => row.late },
@@ -59,6 +62,7 @@ const COLUMNS: FilterColumn<VendorOnTimeRow>[] = [
 
 export default function VendorOnTimePage() {
   const thisMonth = businessDate().slice(0, 7)
+  // The last 3 months including this one (this month's deliveries count so far).
   const [from, setFrom] = useState(monthsBack(thisMonth, 2))
   const [to, setTo] = useState(thisMonth)
   const [vendor, setVendor] = useState("")
@@ -75,7 +79,7 @@ export default function VendorOnTimePage() {
       description="For each vendor and month: dated POs due, how many came on time and in full, late, short or still open. Dated POs made at the gate are counted apart.">
       <section className="erp-panel grid gap-3 rounded-xl p-3 sm:grid-cols-3 sm:p-4" aria-label="Report filters">
         <Field label="From month"><input type="month" className={cn(fieldClass, "max-sm:h-11")} value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} /></Field>
-        <Field label="To month"><input type="month" className={cn(fieldClass, "max-sm:h-11")} value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} /></Field>
+        <Field label="To month" hint={to === thisMonth ? "this month, so far" : undefined}><input type="month" className={cn(fieldClass, "max-sm:h-11")} value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} /></Field>
         <Field label="Vendor">
           <select className={cn(fieldClass, "max-sm:h-11")} value={vendor} onChange={(event) => setVendor(event.target.value)}>
             <option value="">All vendors</option>
@@ -90,7 +94,7 @@ export default function VendorOnTimePage() {
           {[["Due", n(totals.due)], ["On time in full", n(totals.on_time_in_full)], ["Late", n(totals.late)], ["Short", n(totals.short)], ["Still open", n(totals.open)], ["Unscheduled", n(totals.unscheduled)]].map(([label, value]) => (
             <div key={label} className="rounded-xl border border-border bg-card px-3 py-2.5"><p className="text-[12.5px] font-semibold text-muted-foreground">{label}</p><p className="text-xl font-bold tabular-nums text-foreground">{value}</p></div>
           ))}
-          <div className="col-span-2 rounded-xl border border-border bg-card px-3 py-2.5 sm:col-span-3 lg:col-span-6"><p className="text-[12.5px] font-semibold text-muted-foreground">OTIF over the range</p><OtifCell row={totals} /></div>
+          <div className="col-span-2 rounded-xl border border-border bg-card px-3 py-2.5 sm:col-span-3 lg:col-span-6"><p className="text-[12.5px] font-semibold text-muted-foreground">OTIF over the range{to >= thisMonth && from <= thisMonth ? ` · ${monthWords({ month: thisMonth, month_label: monthLabelOf(thisMonth) })}` : ""}</p><OtifCell row={totals} /></div>
         </section>
       ) : null}
 
@@ -103,7 +107,7 @@ export default function VendorOnTimePage() {
           <ul className="space-y-2 sm:hidden" aria-label="Vendors by month">
             {table.rows.map((row) => (
               <li key={`${row.supplier_id}:${row.month}`} className="rounded-xl border border-border bg-card p-3">
-                <div className="flex items-start justify-between gap-2"><p className="min-w-0 break-words font-semibold text-foreground">{row.supplier_name}</p><span className="shrink-0 text-[12.5px] text-muted-foreground">{row.month_label}</span></div>
+                <div className="flex items-start justify-between gap-2"><p className="min-w-0 break-words font-semibold text-foreground">{row.supplier_name}</p><span className="shrink-0 text-[12.5px] text-muted-foreground">{monthWords(row)}</span></div>
                 <div className="mt-1.5"><OtifCell row={row} /></div>
                 <p className="mt-1.5 text-[12.5px] tabular-nums text-muted-foreground">Due {n(row.due)} · late {n(row.late)} · short {n(row.short)} · open {n(row.open)}{row.unscheduled ? ` · ${n(row.unscheduled)} unscheduled` : ""}</p>
               </li>
@@ -120,7 +124,7 @@ export default function VendorOnTimePage() {
                   {table.rows.map((row) => (
                     <tr key={`${row.supplier_id}:${row.month}`} className="border-b border-border align-top">
                       <td className="px-3 py-2.5 font-semibold text-foreground">{row.supplier_name}</td>
-                      <td className="whitespace-nowrap px-3 py-2.5">{row.month_label}</td>
+                      <td className="whitespace-nowrap px-3 py-2.5">{monthWords(row)}</td>
                       <td className="px-3 py-2.5 tabular-nums">{n(row.due)}</td>
                       <td className="px-3 py-2.5 tabular-nums">{n(row.on_time_in_full)}</td>
                       <td className="px-3 py-2.5 tabular-nums">{n(row.late)}</td>
