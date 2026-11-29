@@ -1208,16 +1208,25 @@ async def list_incoming_bills(request: Request, token: str = Depends(get_token))
     return await proxy_to_service(INVENTORY_SERVICE_URL, "/inventory/quality/incoming/bills", request, token)
 
 
+def _bill_segment(bill_key: str) -> str:
+    """One path segment for a bill key ("R:<uuid>", "G:<gate bill>"): quoted so "/", "?" or "#" cannot leave the
+    bill routes, and "." / ".." encoded so the upstream URL is never normalised into another path (29 Nov 2026)."""
+    from urllib.parse import quote
+
+    value = quote(str(bill_key), safe=":")
+    return value.replace(".", "%2E") if value in {".", ".."} else value
+
+
 @router.get("/quality/incoming/bills/{bill_key}")
 async def get_incoming_bill(bill_key: str, request: Request, token: str = Depends(get_token)):
-    return await proxy_to_service(INVENTORY_SERVICE_URL, f"/inventory/quality/incoming/bills/{bill_key}", request, token)
+    return await proxy_to_service(INVENTORY_SERVICE_URL, f"/inventory/quality/incoming/bills/{_bill_segment(bill_key)}", request, token)
 
 
 @router.post("/quality/incoming/bills/{bill_key}/entries")
 async def save_incoming_bill_entries(bill_key: str, request: Request, token: str = Depends(get_token)):
     from src.services.incoming_bill_events import notify_bill_entries
 
-    response = await proxy_to_service(INVENTORY_SERVICE_URL, f"/inventory/quality/incoming/bills/{bill_key}/entries", request, token)
+    response = await proxy_to_service(INVENTORY_SERVICE_URL, f"/inventory/quality/incoming/bills/{_bill_segment(bill_key)}/entries", request, token)
     await notify_bill_entries(response, request, token)
     return response
 
@@ -1227,7 +1236,7 @@ async def change_incoming_decision(bill_key: str, request: Request, token: str =
     """Change a saved incoming QC decision (29 Nov 2026): QC, the plant head or the owner, with a reason."""
     from src.services.incoming_bill_events import notify_bill_entries
 
-    response = await proxy_to_service(INVENTORY_SERVICE_URL, f"/inventory/quality/incoming/bills/{bill_key}/change-decision", request, token)
+    response = await proxy_to_service(INVENTORY_SERVICE_URL, f"/inventory/quality/incoming/bills/{_bill_segment(bill_key)}/change-decision", request, token)
     await notify_bill_entries(response, request, token)
     return response
 
