@@ -7,8 +7,9 @@ below the last reading), and the one-open-trip-per-vehicle guard (M5): a partial
 ``create_all``.
 
 The index is the backstop; the service also locks the vehicle row before it opens a trip. If a database already
-holds a vehicle with two open trips (made before this fix), the index is skipped with a warning naming them, so
-the service still starts; close one of the two trips and the next start adds the index.
+holds a vehicle with two open trips (made before this fix), the index is skipped with a warning naming them and
+saying how to fix it, so the service still starts. If the index itself fails (e.g. two services starting at once),
+that is a warning too: the row lock still keeps one open trip per vehicle.
 """
 from __future__ import annotations
 
@@ -39,8 +40,17 @@ def ensure_transport_schema(engine) -> None:
             connection.execute(text(statement))
     with engine.begin() as connection:
         duplicates = connection.execute(text(DUPLICATE_OPEN_TRIPS)).fetchall()
-        if duplicates:
-            log.warning("transport: one-open-trip index not added; these vehicles have more than one open trip: %s",
-                        "; ".join(f"{number}: {trips}" for number, trips in duplicates))
-            return
-        connection.execute(text(ONE_OPEN_TRIP_INDEX))
+    if duplicates:
+        log.warning("transport: one-open-trip index not added; these vehicles have more than one open trip: %s. "
+                    "To fix: on Transport › Trips (Open), close every trip in each list except the newest with the "
+                    "closing km the vehicle showed when that trip ended (the other open trip does not block it), "
+                    "set the newest trip's opening km to the last of those closing km (Edit on that trip), "
+                    "then restart production-service; the index is added at that start.",
+                    "; ".join(f"{number}: {trips}" for number, trips in duplicates))
+        return
+    try:
+        with engine.begin() as connection:
+            connection.execute(text(ONE_OPEN_TRIP_INDEX))
+    except Exception as exc:  # noqa: BLE001 - never stop the boot on the backstop index
+        log.warning("transport: one-open-trip index not added (%s); the service keeps one open trip per vehicle by "
+                    "locking the vehicle row, and the next start tries the index again.", str(exc).splitlines()[0][:300])

@@ -308,3 +308,85 @@ def test_gate_goods_out_with_no_open_trip_is_recorded_once_a_day_and_drops_off_o
     assert svc.record_gate_sighting(db, A, {"vehicle_no": "GJ15AV7527"}, {"sub": "w"})["matched"] is True
     svc.create_manual_trip(db, A, {"purpose": "PICKUP", "mode": "TRANSPORTER", "vehicle_no": "GJ05XY4321", "driver_name": "R", "transporter_name": "T"}, TRANSPORT)
     assert svc.list_gate_sightings(db, [A])["total"] == 0
+
+
+# ── Final fix round (29 Nov 2026): N-E zero-km close, N-F legacy open trips, tyre km from any meter ──
+def test_a_repeated_start_new_trip_with_the_same_km_is_refused_and_the_close_form_needs_a_tick(db):
+    tempo = vehicle(db, "GJ15AV4040", opening_odometer_km=3000)
+    first, *_ = challan(db, {"mode": "COMPANY", "vehicle_id": tempo["id"], "driver_name": "Anil"})
+    second, *_ = challan(db, {"mode": "COMPANY", "vehicle_id": tempo["id"], "driver_name": "Anil", "trip_action": "NEW", "previous_closing_km": 3100})
+    opened = svc.get_trip(db, [A], second["trip_id"])
+    assert opened["opening_km"] == 3100 and len(opened["challans"]) == 1
+    # The same km again from the next challan: refused in words, nothing closes.
+    again = _error(challan, db, {"mode": "COMPANY", "vehicle_id": tempo["id"], "driver_name": "Anil", "trip_action": "NEW", "previous_closing_km": 3100})
+    assert again.status_code == 422 and again.detail.startswith(f"Type the km the vehicle shows now; {opened['trip_no']} started at 3,100 km")
+    db.rollback()
+    assert svc.get_trip(db, [A], second["trip_id"])["status"] == "OPEN"
+    # The close form: 0 km on a trip with a challan needs "The vehicle did not move".
+    refused = _error(svc.close_trip, db, [A], second["trip_id"], {"opening_km": 3100, "closing_km": 3100}, TRANSPORT)
+    assert refused.status_code == 422 and "The vehicle did not move" in refused.detail and "started at 3,100 km" in refused.detail
+    db.rollback()
+    closed = svc.close_trip(db, [A], second["trip_id"], {"opening_km": 3100, "closing_km": 3100, "confirm_no_move": True}, TRANSPORT)
+    assert closed["status"] == "CLOSED" and closed["actual_km"] == 0
+    # A manual trip with no challan may still close at 0 km without a tick.
+    empty = svc.create_manual_trip(db, A, {"purpose": "OTHER", "mode": "COMPANY", "vehicle_id": tempo["id"], "driver_name": "Anil"}, TRANSPORT)
+    assert svc.close_trip(db, [A], empty["id"], {"opening_km": 3100, "closing_km": 3100}, TRANSPORT)["status"] == "CLOSED"
+    # A closed-trip edit that leaves the km alone does not ask again.
+    edited = svc.patch_trip(db, [A], second["trip_id"], {"opening_km": 3100, "closing_km": 3100, "toll": 50, "reason": "toll slip found"}, MANAGER)
+    assert edited["toll"] == 50
+    assert first["trip_id"] != second["trip_id"]
+
+
+def test_two_legacy_open_trips_on_one_vehicle_can_each_be_closed_with_real_km(db):
+    from src.models_transport import TransportTrip
+    tempo = vehicle(db, "GJ15AV5050", opening_odometer_km=5000)
+    older = svc.create_manual_trip(db, A, {"purpose": "PICKUP", "mode": "COMPANY", "vehicle_id": tempo["id"], "driver_name": "Anil"}, TRANSPORT)
+    # The pre-fix build could leave a second open trip on the vehicle; the index is dropped to recreate that data.
+    db.execute(text("DROP INDEX IF EXISTS uq_transport_trips_one_open_per_vehicle"))
+    newer = TransportTrip(plant_id=A, trip_no="TR/26/9998", mode="COMPANY", purpose="OTHER", status="OPEN", vehicle_id=uuid.UUID(tempo["id"]),
+                          vehicle_no=tempo["vehicle_no"], vehicle_key="GJ15AV5050", trip_date=svc.ist_today(), opened_at=svc.now_utc(),
+                          opening_km=5000, flags=[], history=[])
+    db.add(newer)
+    db.flush()
+    closed = svc.close_trip(db, [A], older["id"], {"opening_km": 5000, "closing_km": 5120}, TRANSPORT)
+    assert closed["status"] == "CLOSED" and closed["actual_km"] == 120
+    svc.patch_trip(db, [A], str(newer.id), {"opening_km": 5120}, TRANSPORT)
+    assert svc.close_trip(db, [A], str(newer.id), {"opening_km": 5120, "closing_km": 5200}, TRANSPORT)["actual_km"] == 80
+    db.rollback()
+
+
+def test_a_failed_one_open_trip_index_is_a_warning_not_a_failed_boot(caplog):
+    from unittest.mock import MagicMock
+    from src.transport_schema import ensure_transport_schema
+    calls = {"n": 0}
+
+    def execute(statement, *args, **kwargs):
+        calls["n"] += 1
+        if "CREATE UNIQUE INDEX" in str(statement):
+            raise RuntimeError("could not create unique index: a concurrent start")
+        result = MagicMock()
+        result.fetchall.return_value = []
+        return result
+
+    connection = MagicMock()
+    connection.execute.side_effect = execute
+    engine_stub = MagicMock()
+    engine_stub.begin.return_value.__enter__.return_value = connection
+    with caplog.at_level("WARNING"):
+        ensure_transport_schema(engine_stub)
+    assert "one-open-trip index not added" in caplog.text and "locking the vehicle row" in caplog.text
+
+
+def test_tyre_km_run_on_a_trip_vehicle_uses_the_service_odometer_before_trips_are_logged(db):
+    tempo = vehicle(db, "GJ15AV6060", opening_odometer_km=10000)
+    svc.create_maintenance(db, A, {"vehicle_id": tempo["id"], "type": "SPARE_CHANGE", "date": "2026-11-01", "odometer_km": 12000, "total_cost": 6500,
+                                   "parts": [{"spare_type": "TYRE", "position": "FL", "serial_no": "T-12K"}]}, TRANSPORT)
+    assert svc.vehicle_tyres(db, [A], tempo["id"])["positions"][0]["km_run"] == 0
+    svc.create_fuel(db, A, {"vehicle_id": tempo["id"], "date": "2026-11-10", "qty": 10, "rate": 80, "odometer_km": 12450}, TRANSPORT)
+    register = svc.vehicle_tyres(db, [A], tempo["id"])
+    assert register["last_odometer_km"] == 12450 and register["positions"][0]["km_run"] == 450
+    # A lower (flagged) fill does not pull it back.
+    svc.create_fuel(db, A, {"vehicle_id": tempo["id"], "date": "2026-11-12", "qty": 10, "rate": 80, "odometer_km": 1245}, TRANSPORT)
+    assert svc.vehicle_tyres(db, [A], tempo["id"])["positions"][0]["km_run"] == 450
+    life = svc.report_tyre_life(db, [A], None, None, tempo["id"])
+    assert next(row for row in life["rows"] if row["serial_no"] == "T-12K")["km_run"] == 450

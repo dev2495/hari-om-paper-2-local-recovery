@@ -523,8 +523,10 @@ def apply_vehicle_fields(db: Session, vehicle: TransportVehicle, body: dict, pla
         vehicle.active = True
 
 
-def last_odometers(db: Session, vehicle_ids: list[uuid.UUID]) -> dict[uuid.UUID, Optional[Decimal]]:
-    """The vehicle's last known odometer: the highest closing km of its closed trips, else the go-live reading."""
+def last_odometers(db: Session, vehicle_ids: list[uuid.UUID], *, any_meter: bool = False) -> dict[uuid.UUID, Optional[Decimal]]:
+    """The vehicle's last known odometer: the highest closing km of its closed trips, else the go-live reading.
+    ``any_meter`` (tyre km run, review 29 Nov 2026): also the meter typed at fills and services for vehicles that do
+    trips, so a tyre fitted at a service counts km before the next trip closes. Flagged (lower) readings are left out."""
     if not vehicle_ids:
         return {}
     closing = dict(db.query(TransportTrip.vehicle_id, func.max(TransportTrip.closing_km))
@@ -533,11 +535,12 @@ def last_odometers(db: Session, vehicle_ids: list[uuid.UUID]) -> dict[uuid.UUID,
     rows = db.query(TransportVehicle.id, TransportVehicle.opening_odometer_km, TransportVehicle.vehicle_type).filter(TransportVehicle.id.in_(vehicle_ids)).all()
     opening = {row[0]: row[1] for row in rows}
     # A forklift has no trips: its reading comes from the meter typed at fills and services (review 29 Nov 2026).
-    no_trips = [row[0] for row in rows if row[2] not in TRIP_CAPABLE]
+    no_trips = [row[0] for row in rows if any_meter or row[2] not in TRIP_CAPABLE]
     meter: dict[uuid.UUID, Decimal] = {}
     if no_trips:
         for vehicle_id, value in (db.query(TransportFuelEntry.vehicle_id, func.max(TransportFuelEntry.odometer_km))
-                                  .filter(TransportFuelEntry.vehicle_id.in_(no_trips), TransportFuelEntry.status == "ACTIVE")
+                                  .filter(TransportFuelEntry.vehicle_id.in_(no_trips), TransportFuelEntry.status == "ACTIVE",
+                                          ~TransportFuelEntry.flags.contains(["ODOMETER_BELOW_PREVIOUS"]))
                                   .group_by(TransportFuelEntry.vehicle_id).all()):
             if value is not None:
                 meter[vehicle_id] = value
@@ -1167,6 +1170,10 @@ def check_km_chain(db: Session, trip: TransportTrip, *, latest: bool) -> None:
     for other in others:
         if other.status == "CLOSED" and other.closing_km is None:
             continue
+        if other.status == "OPEN" and trip.status == "OPEN":
+            # Two open trips on one vehicle exist only in data from before the one-open-trip rule (N-F): the other
+            # open trip has no closing km yet, so it must not block closing this one with real km.
+            continue
         other_end = other.closing_km if other.status == "CLOSED" else None   # an open trip runs on from its opening km
         starts_before_other_ends = other_end is None or trip.opening_km < other_end
         other_starts_before_this_ends = end is None or other.opening_km < end
@@ -1310,8 +1317,24 @@ def sync_trip_freight(db: Session, trip: TransportTrip) -> None:
         trip.lr_no = next((row.lr_no for row in rows if row.lr_no), None)
 
 
-def _apply_close_numbers(db: Session, trip: TransportTrip, body: dict, *, confirm_long: bool) -> list[str]:
-    """Write km and expenses; returns warnings. Raises 422 on the hard checks."""
+ZERO_KM_CONFIRM = "The vehicle did not move"
+
+
+def zero_km_refusal(trip: TransportTrip, *, from_challan: bool) -> HTTPException:
+    """A trip that carries challans closing at its own opening km (review 29 Nov 2026, N-E). From a challan it is a
+    repeated 'Start a new trip' with the same km, so it is refused; the close form may confirm it with a tick."""
+    start = f"{trip.trip_no} started at {fmt_km(trip.opening_km)} km"
+    if from_challan:
+        return refuse(422, f"Type the km the vehicle shows now; {start}. The same reading would close it with 0 km while it carries a challan.")
+    return refuse(422, f"Closing km is the same as the opening km: {start}, so it ran 0 km while carrying a challan. "
+                       f"Type the km the vehicle shows now, or tick '{ZERO_KM_CONFIRM}' if it really stayed.")
+
+
+def _apply_close_numbers(db: Session, trip: TransportTrip, body: dict, *, confirm_long: bool, from_challan: bool = False,
+                         km_before: Optional[tuple] = None) -> list[str]:
+    """Write km and expenses; returns warnings. Raises 422 on the hard checks. A trip that carries challans may not
+    close at its own opening km unless the close form ticked ``confirm_no_move`` (never from a challan). An edit of
+    a closed trip (``km_before``) is checked only when it changes the km."""
     warnings: list[str] = []
     for key, label in MONEY_FIELDS:
         if key in body:
@@ -1342,7 +1365,11 @@ def _apply_close_numbers(db: Session, trip: TransportTrip, body: dict, *, confir
             raise refuse(422, f"Actual km {fmt_km(run)} is more than {fmt_km(MAX_TRIP_KM)} for one trip. Check the readings.")
         if run > LONG_TRIP_KM and not confirm_long:
             raise refuse(422, f"Actual km {fmt_km(run)} is more than {fmt_km(LONG_TRIP_KM)} for one trip. Check the readings, or tick 'Long trip' to confirm.")
-        route = trip_route_km(db.query(TransportTripChallan).filter(TransportTripChallan.trip_id == trip.id).all())
+        carried = db.query(TransportTripChallan).filter(TransportTripChallan.trip_id == trip.id).all()
+        km_changed = km_before is None or km_before != (trip.opening_km, trip.closing_km)
+        if km_changed and needs_km and run == 0 and carried and (from_challan or not parse_bool(body.get("confirm_no_move"))):
+            raise zero_km_refusal(trip, from_challan=from_challan)
+        route = trip_route_km(carried)
         if route is not None and route > 0 and run > route * ROUTE_SLACK:
             add_flag(trip, "KM_OVER_ROUTE")
             warnings.append(f"Actual km {fmt_km(run)} is more than the route's {fmt_km(route)} km by over 25%. The trip is flagged.")
@@ -1358,13 +1385,14 @@ def _apply_close_numbers(db: Session, trip: TransportTrip, body: dict, *, confir
     return warnings
 
 
-def _close_open_trip(db: Session, trip: TransportTrip, body: dict, user: Optional[dict], *, note: Optional[str] = None) -> list[str]:
+def _close_open_trip(db: Session, trip: TransportTrip, body: dict, user: Optional[dict], *, note: Optional[str] = None,
+                     from_challan: bool = False) -> list[str]:
     """Close an OPEN trip in the caller's transaction (the close button, or a challan's 'Start a new trip')."""
     if "incentive" not in body and trip.driver_id:
         driver = db.query(TransportDriver).filter(TransportDriver.id == trip.driver_id).first()
         if driver and driver.default_incentive is not None and not trip.incentive:
             trip.incentive = driver.default_incentive
-    warnings = _apply_close_numbers(db, trip, body, confirm_long=parse_bool(body.get("confirm_long")))
+    warnings = _apply_close_numbers(db, trip, body, confirm_long=parse_bool(body.get("confirm_long")), from_challan=from_challan)
     check_km_chain(db, trip, latest=True)
     trip.status, trip.closed_at, trip.closed_by = "CLOSED", now_utc(), actor(user or {}) or "system"
     trip.version = int(trip.version or 1) + 1
@@ -1385,7 +1413,7 @@ def close_trip(db: Session, plants: list[str], trip_id: Any, body: dict, user: d
 
 TRIP_EDIT_FIELDS = {"purpose", "driver_id", "driver_name", "driver_phone", "helpers", "notes", "trip_date", "opening_km", "closing_km",
                     "lr_no", "transporter_id", "transporter_name", "transporter_phone", "freight_amount", "transporter_bill_no", "toll",
-                    "road_tax", "unloading", "food", "misc", "incentive", "helper_pay", "confirm_long", "reason", "version", "challans"}
+                    "road_tax", "unloading", "food", "misc", "incentive", "helper_pay", "confirm_long", "confirm_no_move", "reason", "version", "challans"}
 # A trip closed from a challan ("Start a new trip") is flagged EXPENSES_PENDING: the trip roles add its expenses
 # afterwards without a reason, until they save them once (the flag then goes). Km stay the plant head's.
 EXPENSE_EDIT_FIELDS = {"toll", "road_tax", "unloading", "food", "misc", "incentive", "helper_pay", "helpers", "notes",
@@ -1428,7 +1456,8 @@ def patch_trip(db: Session, plants: list[str], trip_id: Any, body: dict, user: d
         trip.transporter_phone = clean_text(body.get("transporter_phone"), 30)
     warnings: list[str] = []
     if trip.status == "CLOSED":
-        warnings = _apply_close_numbers(db, trip, body, confirm_long=parse_bool(body.get("confirm_long")))
+        warnings = _apply_close_numbers(db, trip, body, confirm_long=parse_bool(body.get("confirm_long")),
+                                        km_before=(trip.opening_km, trip.closing_km))
         if "opening_km" in body or "closing_km" in body:
             check_km_chain(db, trip, latest=False)
         if expenses_now:
@@ -1625,7 +1654,7 @@ def attach_dispatch(db: Session, *, dispatch: Any, job_card: Any, snapshot: dict
             if closing in (None, ""):
                 raise ValueError(f"Type the closing km of {current.trip_no} to start a new trip, or let the challan join it.")
             _close_open_trip(db, current, {"closing_km": closing, "confirm_long": block.get("previous_confirm_long")}, user,
-                             note=f"Closed from challan {ref} ('Start a new trip'); expenses can be added on Transport › Trips")
+                             note=f"Closed from challan {ref} ('Start a new trip'); expenses can be added on Transport › Trips", from_challan=True)
             add_flag(current, "EXPENSES_PENDING")
             closed_before = current.trip_no
             db.flush()
@@ -2314,7 +2343,7 @@ def _fitment_out(row: TransportTyreFitment, odometer: Optional[Decimal]) -> dict
 
 def vehicle_tyres(db: Session, plants: list[str], vehicle_id: Any) -> dict:
     vehicle = _vehicle_in(db, plants, vehicle_id)
-    odometer = last_odometer(db, vehicle.id)
+    odometer = last_odometers(db, [vehicle.id], any_meter=True).get(vehicle.id)
     rows = (db.query(TransportTyreFitment).filter(TransportTyreFitment.vehicle_id == vehicle.id, TransportTyreFitment.status == "ACTIVE")
             .order_by(TransportTyreFitment.fitted_on.asc().nullsfirst(), TransportTyreFitment.created_at.asc()).all())
     current = {(row.kind, row.position): row for row in rows if row.removed_on is None}
@@ -2670,7 +2699,7 @@ def report_tyre_life(db: Session, plants: list[str], start: Optional[date], end:
     if start:
         query = query.filter(or_(TransportTyreFitment.removed_on.is_(None), TransportTyreFitment.removed_on >= start))
     fitments = query.all()
-    odometers = last_odometers(db, list({row.vehicle_id for row, _ in fitments}))
+    odometers = last_odometers(db, list({row.vehicle_id for row, _ in fitments}), any_meter=True)
     rows = []
     notes = []
     for row, vehicle_no in sorted(fitments, key=lambda item: (item[1] or "", item[0].position, item[0].fitted_on or date.min)):
