@@ -3,7 +3,8 @@
 /**
  * Gate goods-out: the open trip that matches the vehicle no. the watchman typed (R3, 29 Nov 2026).
  * "Trip TR/26/0412 · 2 challans" when it matches; an amber "No open trip for this vehicle" when it does not.
- * Never holds the truck: it is information only.
+ * Never holds the truck: it is information only. An inline hint as the watchman types, so it is not
+ * repeated in the corner banner (data-no-mirror).
  */
 import { AlertTriangle, LoaderCircle, Route } from "lucide-react"
 import { useEffect, useState } from "react"
@@ -19,19 +20,19 @@ export function TripMatch({ vehicleNo, className, testId = "gate-trip-match" }: 
   const key = typed.toUpperCase().replace(/[^A-Z0-9]/g, "")
   const query = useTripMatch(typed)
   if (key.length < 6) return null
-  if (query.isLoading) return <p className={cn("flex items-center gap-1.5 text-[12.5px] text-muted-foreground", className)} role="status" data-testid={testId}><LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />Looking for this vehicle&apos;s trip…</p>
+  if (query.isLoading) return <p className={cn("flex items-center gap-1.5 text-[12.5px] text-muted-foreground", className)} role="status" data-testid={testId} data-no-mirror><LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />Looking for this vehicle&apos;s trip…</p>
   // A failed lookup (no access, network) says nothing rather than a false "no trip".
   if (query.isError) return null
   const trips = query.data || []
   if (!trips.length) {
     return (
-      <p className={cn("flex items-start gap-1.5 rounded-lg border border-signal-amber-line bg-signal-amber-soft px-3 py-2 text-[13px] font-semibold text-signal-amber-ink", className)} role="status" data-testid={testId}>
+      <p className={cn("flex items-start gap-1.5 rounded-lg border border-signal-amber-line bg-signal-amber-soft px-3 py-2 text-[13px] font-semibold text-signal-amber-ink", className)} role="status" data-testid={testId} data-no-mirror>
         <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />No open trip for this vehicle. Let it go; Transport checks it.
       </p>
     )
   }
   return (
-    <div className={cn("space-y-1 rounded-lg border border-signal-emerald-line bg-signal-emerald-soft px-3 py-2 text-[13px] text-signal-emerald-ink", className)} role="status" data-testid={testId}>
+    <div className={cn("space-y-1 rounded-lg border border-signal-emerald-line bg-signal-emerald-soft px-3 py-2 text-[13px] text-signal-emerald-ink", className)} role="status" data-testid={testId} data-no-mirror>
       {trips.map((trip) => (
         <p key={trip.id} className="flex items-start gap-1.5">
           <Route className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
