@@ -129,7 +129,7 @@ export function ChallanTransportEditor({ snapshot, onChange }: { snapshot: any; 
           <Field label="Driver" htmlFor="challan-driver" required={transport.mode === "COMPANY"}
             hint={!transport.driver_id && transport.driver_name ? "Not in the driver master: kept on this challan and its trip." : undefined}>
             <SearchSelect id="challan-driver" ariaLabel="Driver" value={transport.driver_id || null} onChange={pickDriver} options={driverOptions}
-              placeholder={drivers.isLoading ? "Loading drivers…" : "Search or type driver"} emptyText="No driver matches. Type the name to use it."
+              placeholder={drivers.isLoading ? "Loading drivers…" : "Pick or type name"} emptyText="No driver matches. Type the name to use it."
               freeText={!transport.driver_id ? transport.driver_name || null : null} onClearFree={() => set({ driver_id: null, driver_name: "" })}
               onAdd={takeTypedDriver} addLabel="Use name" testId="challan-driver-picker" />
             {pickerError(drivers, "driver")}

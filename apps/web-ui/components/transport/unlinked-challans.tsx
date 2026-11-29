@@ -162,7 +162,7 @@ export function GateSightingsPanel() {
         {items.map((row) => (
           <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-[13px]" data-testid="gate-sighting">
             <span><span className="font-semibold">Gate saw {row.vehicle_no} go out with no open trip</span></span>
-            <span className="text-[12.5px] text-muted-foreground">{day(row.day)} · {dayTime(row.seen_at)}{row.seen_by ? ` · ${row.seen_by}` : ""}</span>
+            <span className="text-[12.5px] text-muted-foreground">{dayTime(row.seen_at)}{row.seen_by ? ` · ${row.seen_by}` : ""}</span>
           </li>
         ))}
       </ul>

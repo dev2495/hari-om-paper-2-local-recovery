@@ -19,6 +19,19 @@ export type ReportColumn = {
   unit?: (row: any) => string | null | undefined
   /** Sum this column when the server sends no total for it. */
   sum?: boolean
+  /** On screen only (Excel keeps every column): shown as the muted second line of another column, so a wide
+   *  report fits a 1366 px screen without a sideways scroll. */
+  screenHidden?: boolean
+  /** A muted second line under this column's value on screen (the hidden columns' figures). */
+  sub?: (row: any) => string | null | undefined
+  /** On screen only; the Excel file has the separate columns instead. */
+  screenOnly?: boolean
+}
+
+/** "service ₹1,800.00 · spares ₹13,000.00" (only the parts that are not 0). */
+function parts(items: Array<[string, unknown]>): string | null {
+  const shown = items.filter(([, value]) => Number(value)).map(([label, value]) => `${label} ${money(value)}`)
+  return shown.length ? shown.join(" · ") : null
 }
 export type ReportFilter = "range" | "month" | "vehicle" | "basis"
 export type ReportDef = { key: ReportKey; title: string; short: string; description: string; filters: ReportFilter[]; columns: ReportColumn[]; headline?: boolean }
@@ -102,18 +115,27 @@ export const REPORTS: ReportDef[] = [
     description: "Fuel + maintenance + spares + other costs + trip expenses + incentives = total, against km, ₹/km, kg carried and ₹/kg.",
     filters: ["month"],
     columns: [
-      { key: "vehicle", label: "Vehicle", kind: "text", value: (row: VehicleMonthlyRow) => row.vehicle_no },
-      { key: "type", label: "Type", kind: "text", value: (row: VehicleMonthlyRow) => VEHICLE_TYPE_LABEL[row.type] || row.type },
-      { key: "fuel_type", label: "Fuel", kind: "text", value: (row: VehicleMonthlyRow) => FUEL_LABEL[row.fuel_type] || row.fuel_type },
+      { key: "vehicle", label: "Vehicle", kind: "text", value: (row: VehicleMonthlyRow) => row.vehicle_no,
+        sub: (row: VehicleMonthlyRow) => [VEHICLE_TYPE_LABEL[row.type] || row.type, FUEL_LABEL[row.fuel_type] || row.fuel_type].filter(Boolean).join(" · ") },
+      { key: "type", label: "Type", kind: "text", value: (row: VehicleMonthlyRow) => VEHICLE_TYPE_LABEL[row.type] || row.type, screenHidden: true },
+      { key: "fuel_type", label: "Fuel", kind: "text", value: (row: VehicleMonthlyRow) => FUEL_LABEL[row.fuel_type] || row.fuel_type, screenHidden: true },
       { key: "km", label: "Km", kind: "km", value: (row: VehicleMonthlyRow) => row.km, sum: true },
-      { key: "fuel_qty", label: "Fuel filled", kind: "fuel", value: (row: VehicleMonthlyRow) => row.fuel_qty, unit: (row: VehicleMonthlyRow) => row.unit },
-      { key: "mileage", label: "Mileage", kind: "mileage", value: (row: VehicleMonthlyRow) => row.mileage, unit: (row: VehicleMonthlyRow) => row.unit },
-      { key: "fuel_cost", label: "Fuel", kind: "money", value: (row: VehicleMonthlyRow) => row.fuel_cost, sum: true },
-      { key: "maintenance", label: "Maintenance", kind: "money", value: (row: VehicleMonthlyRow) => row.maintenance, sum: true },
-      { key: "spares", label: "Spares", kind: "money", value: (row: VehicleMonthlyRow) => row.spares, sum: true },
-      { key: "expenses", label: "Other costs", kind: "money", value: (row: VehicleMonthlyRow) => row.expenses, sum: true },
-      { key: "trip_expenses", label: "Trip expenses", kind: "money", value: (row: VehicleMonthlyRow) => row.trip_expenses, sum: true },
-      { key: "incentives", label: "Incentives", kind: "money", value: (row: VehicleMonthlyRow) => row.incentives, sum: true },
+      { key: "fuel_qty", label: "Fuel filled", kind: "fuel", value: (row: VehicleMonthlyRow) => row.fuel_qty, unit: (row: VehicleMonthlyRow) => row.unit, screenHidden: true },
+      { key: "mileage", label: "Mileage", kind: "mileage", value: (row: VehicleMonthlyRow) => row.mileage, unit: (row: VehicleMonthlyRow) => row.unit, screenHidden: true },
+      { key: "fuel_cost", label: "Fuel", kind: "money", value: (row: VehicleMonthlyRow) => row.fuel_cost, sum: true,
+        sub: (row: VehicleMonthlyRow) => (row.fuel_qty ? `${fuelQty(row.fuel_qty, row.unit)} · ${mileage(row.mileage, row.unit)}` : null) },
+      // Screen: vehicle costs and trip costs in one column each (their parts underneath); Excel keeps every column.
+      { key: "vehicle_costs", label: "Vehicle costs", kind: "money", sum: true, screenOnly: true,
+        value: (row: VehicleMonthlyRow) => (Number(row.maintenance) || 0) + (Number(row.spares) || 0) + (Number(row.expenses) || 0),
+        sub: (row: VehicleMonthlyRow) => parts([["service", row.maintenance], ["spares", row.spares], ["other", row.expenses]]) },
+      { key: "trip_costs", label: "Trip costs", kind: "money", sum: true, screenOnly: true,
+        value: (row: VehicleMonthlyRow) => (Number(row.trip_expenses) || 0) + (Number(row.incentives) || 0),
+        sub: (row: VehicleMonthlyRow) => parts([["expenses", row.trip_expenses], ["incentives", row.incentives]]) },
+      { key: "maintenance", label: "Maintenance", kind: "money", value: (row: VehicleMonthlyRow) => row.maintenance, sum: true, screenHidden: true },
+      { key: "spares", label: "Spares", kind: "money", value: (row: VehicleMonthlyRow) => row.spares, sum: true, screenHidden: true },
+      { key: "expenses", label: "Other costs", kind: "money", value: (row: VehicleMonthlyRow) => row.expenses, sum: true, screenHidden: true },
+      { key: "trip_expenses", label: "Trip expenses", kind: "money", value: (row: VehicleMonthlyRow) => row.trip_expenses, sum: true, screenHidden: true },
+      { key: "incentives", label: "Incentives", kind: "money", value: (row: VehicleMonthlyRow) => row.incentives, sum: true, screenHidden: true },
       { key: "total", label: "Total", kind: "money", value: (row: VehicleMonthlyRow) => row.total, sum: true },
       { key: "cost_per_km", label: "Per km", kind: "perkm", value: (row: VehicleMonthlyRow) => row.cost_per_km },
       { key: "kg", label: "Kg carried", kind: "kg", value: (row: VehicleMonthlyRow) => row.kg, sum: true },
@@ -182,8 +204,9 @@ export const REPORTS: ReportDef[] = [
       { key: "vehicle", label: "Vehicle", kind: "text", value: (row: TyreLifeRow) => vehicleOf(row) },
       { key: "position", label: "Position", kind: "text", value: (row: TyreLifeRow) => positionLabel(row.position) },
       { key: "serial", label: "Serial no.", kind: "text", value: (row: TyreLifeRow) => row.serial ?? row.serial_no },
-      { key: "fitted_on", label: "Fitted", kind: "date", value: (row: TyreLifeRow) => row.fitted_on },
-      { key: "removed_on", label: "Removed", kind: "text", value: (row: TyreLifeRow) => (row.removed_on ? day(row.removed_on) : "Fitted now") },
+      { key: "fitted_on", label: "Fitted", kind: "date", value: (row: TyreLifeRow) => row.fitted_on,
+        sub: (row: TyreLifeRow) => (row.removed_on ? `removed ${day(row.removed_on)}` : "fitted now") },
+      { key: "removed_on", label: "Removed", kind: "text", value: (row: TyreLifeRow) => (row.removed_on ? day(row.removed_on) : "Fitted now"), screenHidden: true },
       { key: "km_run", label: "Km run", kind: "km", value: (row: TyreLifeRow) => row.km_run },
       { key: "days_fitted", label: "Days fitted", kind: "count", value: (row: TyreLifeRow) => row.days_fitted ?? null },
       { key: "rate", label: "Rate", kind: "money", value: (row: TyreLifeRow) => row.rate, sum: true },

@@ -55,27 +55,29 @@ function save(blob: Blob, name: string) {
 /** Excel of what the report shows: title and filters, the columns with units, a totals row and the notes. */
 async function downloadExcel(report: ReportDef, rows: any[], totals: Record<string, unknown>, notes: string[], filterLine: string, fileStem: string) {
   const ExcelJS = await import("exceljs")
+  // Every column of the report: the screen-only merged ones are left out, the ones merged away on screen are in.
+  const excelColumns = report.columns.filter((column) => !column.screenOnly)
   const workbook = new ExcelJS.Workbook()
   // Excel refuses * ? : \ / [ ] in a sheet name ("₹/kg per customer").
   const sheet = workbook.addWorksheet(report.short.replace(/[*?:\\/[\]]/g, " ").replace(/\s+/g, " ").trim().slice(0, 31))
   sheet.addRow([report.title]).font = { bold: true, size: 13 }
   sheet.addRow([filterLine])
   sheet.addRow([])
-  sheet.addRow(report.columns.map((column) => excelHeader(column, rows))).font = { bold: true }
+  sheet.addRow(excelColumns.map((column) => excelHeader(column, rows))).font = { bold: true }
   const raw = (column: ReportColumn, row: any) => {
     const value = column.value(row)
     if (column.kind === "text" || column.kind === "month" || column.kind === "date") return cellText(column, row) === "—" ? "" : cellText(column, row)
     return value === null || value === undefined || value === "" ? null : Number(value)
   }
-  for (const row of rows) sheet.addRow(report.columns.map((column) => raw(column, row)))
-  const totalCells = report.columns.map((column, index) => {
+  for (const row of rows) sheet.addRow(excelColumns.map((column) => raw(column, row)))
+  const totalCells = excelColumns.map((column, index) => {
     const value = totals[column.key]
     if (value !== undefined && value !== null && typeof value !== "object") return Number(value)
     if (column.sum) return rows.reduce((sum, row) => sum + (Number(column.value(row)) || 0), 0)
     return index === 0 ? "Total" : null
   })
   sheet.addRow(totalCells).font = { bold: true }
-  report.columns.forEach((column, index) => {
+  excelColumns.forEach((column, index) => {
     const format = excelFormat(column)
     const col = sheet.getColumn(index + 1)
     if (format) col.numFmt = format
@@ -119,10 +121,15 @@ function ReportView({ report, onBack }: { report: ReportDef; onBack: () => void 
     report.filters.includes("basis") ? (basis === "full" ? "Full cost (with maintenance at ₹/km)" : "Running cost") : "",
   ].filter(Boolean).join(" · ")
 
-  const columns: Array<TableColumn<any>> = report.columns.map((column, index) => ({
+  // On screen a few columns ride as the muted second line of another (screenHidden / sub), so a wide report fits
+  // 1366 px; the Excel file keeps every column.
+  const columns: Array<TableColumn<any>> = report.columns.filter((column) => !column.screenHidden).map((column, index) => ({
     key: column.key, label: column.label, align: column.kind === "text" || column.kind === "date" || column.kind === "month" ? "left" : "right",
     value: (row) => column.value(row),
-    render: (row) => <span className={index === 0 ? "whitespace-nowrap font-semibold" : undefined}>{cellText(column, row)}</span>,
+    render: (row) => {
+      const sub = column.sub?.(row)
+      return <span className={index === 0 ? "font-semibold" : undefined}><span className="whitespace-nowrap">{cellText(column, row)}</span>{sub ? <span className="block min-w-[6.5rem] text-[11.5px] font-normal leading-snug text-muted-foreground">{sub}</span> : null}</span>
+    },
   }))
   const totals: Record<string, string> = {}
   report.columns.forEach((column) => {
@@ -177,7 +184,7 @@ function ReportView({ report, onBack }: { report: ReportDef; onBack: () => void 
       {query.isLoading ? <LoadingState label="Working out the report…" /> : query.isError ? <ErrorState title="This report did not load" message={apiError(query.error)} onRetry={() => query.refetch()} /> : !rows.length ? (
         <EmptyQueryState title="Nothing in this period" message="Closed trips, fuel and maintenance of the period make this report. Change the dates or the vehicle." />
       ) : (
-        <DataTable rows={rows} columns={columns} totals={totals} testId="report-table" caption={report.title} dense={columns.length > 9}
+        <DataTable rows={rows} columns={columns} totals={totals} testId="report-table" caption={report.title} dense={columns.length > 8}
           rowKey={(row) => JSON.stringify([report.columns[0].value(row), report.columns[1]?.value(row), row.id, row.month, row.date, row.serial_no, row.fitted_on, row.trip_no, row.driver_id])} />
       )}
     </div>

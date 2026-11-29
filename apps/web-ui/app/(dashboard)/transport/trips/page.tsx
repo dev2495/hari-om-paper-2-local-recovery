@@ -72,11 +72,10 @@ function TripsDesk() {
   const canClose = access.can("trips") && !access.allPlants
 
   const columns: Array<TableColumn<Trip>> = [
-    { key: "no", label: "Trip", value: (row) => row.trip_no, render: (row) => <span className="whitespace-nowrap font-semibold text-foreground">{row.trip_no}</span> },
-    { key: "date", label: "Date", value: (row) => row.trip_date, render: (row) => <span className="whitespace-nowrap">{day(row.trip_date)}</span> },
-    { key: "vehicle", label: "Vehicle", value: (row) => row.vehicle_no || "", render: (row) => <span className="whitespace-nowrap font-medium">{row.vehicle_no || "—"}</span> },
+    // The date rides under the trip no. and the mode under the vehicle, so cost, ₹/kg and flags fit 1366 px.
+    { key: "no", label: "Trip", value: (row) => `${row.trip_date} ${row.trip_no}`, render: (row) => <span className="whitespace-nowrap font-semibold text-foreground">{row.trip_no}<span className="block text-[12px] font-normal text-muted-foreground">{day(row.trip_date)}</span></span> },
+    { key: "vehicle", label: "Vehicle", value: (row) => `${row.vehicle_no || ""} ${MODE_LABEL[row.mode]}`, render: (row) => <span className="inline-flex flex-col items-start gap-1 whitespace-nowrap"><span className="font-medium">{row.vehicle_no || "—"}</span><ModeChip mode={row.mode} />{row.purpose !== "DELIVERY" ? <span className="text-[12px] text-muted-foreground">{PURPOSE_LABEL[row.purpose]}</span> : null}</span> },
     { key: "who", label: "Driver / Transporter", value: (row) => (row.mode === "TRANSPORTER" ? row.transporter_name : row.driver_name) || "", render: (row) => (row.mode === "TRANSPORTER" ? row.transporter_name : row.driver_name) || "—" },
-    { key: "mode", label: "Mode", value: (row) => MODE_LABEL[row.mode], render: (row) => <span className="inline-flex flex-col items-start gap-1"><ModeChip mode={row.mode} />{row.purpose !== "DELIVERY" ? <span className="text-[12px] text-muted-foreground">{PURPOSE_LABEL[row.purpose]}</span> : null}</span> },
     { key: "customers", label: "Customers", value: (row) => row.challans.map((c) => c.customer_name).join(", "), render: (row) => row.challans.length ? <span>{row.challans.map((c) => c.customer_name || c.dispatch_ref).join(", ")}<span className="block text-[12px] text-muted-foreground">{row.challans.length} challan{row.challans.length === 1 ? "" : "s"}</span></span> : <span className="text-muted-foreground">No challan</span> },
     { key: "kg", label: "Kg", align: "right", value: (row) => row.total_kg, render: (row) => kg(row.total_kg) },
     { key: "km", label: "Km", align: "right", value: (row) => row.actual_km, render: (row) => <span className="whitespace-nowrap">{km(row.actual_km)}{row.route_km != null ? <span className="block text-[12px] text-muted-foreground">route {km(row.route_km)}</span> : null}</span> },

@@ -85,11 +85,16 @@ function TransportMastersPage() {
   const driversById = useMemo(() => new Map((drivers.data?.items || []).map((row) => [row.id, row])), [drivers.data])
 
   const vehicleColumns: Array<TableColumn<Vehicle>> = [
-    { key: "no", label: "Vehicle no.", value: (row) => row.vehicle_no, render: (row) => <Link href={`/masters/transport/vehicles/${row.id}`} onClick={(event) => event.stopPropagation()} className="inline-flex min-h-11 items-center whitespace-nowrap font-semibold text-signal-teal-ink underline underline-offset-2 sm:min-h-0">{row.vehicle_no}</Link> },
-    { key: "type", label: "Type", value: (row) => VEHICLE_TYPE_LABEL[row.vehicle_type], render: (row) => VEHICLE_TYPE_LABEL[row.vehicle_type] || row.vehicle_type },
-    { key: "what", label: "Make · size", value: (row) => [row.make, row.model, row.body_size].filter(Boolean).join(" "), render: (row) => [[row.make, row.model].filter(Boolean).join(" "), row.body_size].filter(Boolean).join(" · ") || "—" },
-    { key: "cap", label: "Capacity", align: "right", value: (row) => row.capacity_kg, render: (row) => kg(row.capacity_kg) },
-    { key: "fuel", label: "Fuel", value: (row) => FUEL_LABEL[row.fuel_type], render: (row) => `${FUEL_LABEL[row.fuel_type] || row.fuel_type}${fuelUnitFor(row.fuel_type) ? ` (${fuelUnitFor(row.fuel_type)})` : ""}` },
+    // Type and fuel ride under the number, capacity under make and size, so every column fits 1366 px.
+    { key: "no", label: "Vehicle no.", value: (row) => `${row.vehicle_no} ${VEHICLE_TYPE_LABEL[row.vehicle_type] || ""} ${FUEL_LABEL[row.fuel_type] || ""}`, render: (row) => (
+      <span className="block whitespace-nowrap">
+        <Link href={`/masters/transport/vehicles/${row.id}`} onClick={(event) => event.stopPropagation()} className="inline-flex min-h-11 items-center font-semibold text-signal-teal-ink underline underline-offset-2 sm:min-h-0">{row.vehicle_no}</Link>
+        <span className="block text-[12px] text-muted-foreground">{VEHICLE_TYPE_LABEL[row.vehicle_type] || row.vehicle_type} · {FUEL_LABEL[row.fuel_type] || row.fuel_type}{fuelUnitFor(row.fuel_type) ? ` (${fuelUnitFor(row.fuel_type)})` : ""}</span>
+      </span>
+    ) },
+    { key: "what", label: "Make · size", value: (row) => [row.make, row.model, row.body_size].filter(Boolean).join(" "), render: (row) => (
+      <span>{[[row.make, row.model].filter(Boolean).join(" "), row.body_size].filter(Boolean).join(" · ") || "—"}{row.capacity_kg != null ? <span className="block text-[12px] text-muted-foreground">{kg(row.capacity_kg)} capacity</span> : null}</span>
+    ) },
     { key: "driver", label: "Default driver", value: (row) => row.default_driver_name || driversById.get(row.default_driver_id || "")?.name || "", render: (row) => row.default_driver_name || driversById.get(row.default_driver_id || "")?.name || "—" },
     { key: "odo", label: "Last odometer", align: "right", value: (row) => row.last_odometer_km ?? row.opening_odometer_km, render: (row) => km(row.last_odometer_km ?? row.opening_odometer_km) },
     { key: "trip", label: "Open trip", value: (row) => row.open_trip?.trip_no || "", render: (row) => row.open_trip ? <Chip tone="amber">{row.open_trip.trip_no}</Chip> : <span className="text-muted-foreground">None</span> },
