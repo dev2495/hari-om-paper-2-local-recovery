@@ -248,6 +248,8 @@ export type TyreOpeningRow = { position: string; serial_no: string; make?: strin
 export type DriverPayRow = {
   driver_id: string; driver_name: string; trips: number; km: number; incentive: number; helper_pay: number; food: number
   payments: Record<DriverPaymentKind, number>; total: number
+  /** total − advances (the server's driver_pay). */
+  net_payable?: number
 }
 export type DriverPayment = { id: string; driver_id: string; driver_name?: string | null; date: string; kind: DriverPaymentKind; amount: number; note: string | null; status?: RecordStatus }
 export type DriverPaymentInput = { driver_id: string; date: string; kind: DriverPaymentKind; amount: number; note?: string }

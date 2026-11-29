@@ -24,6 +24,9 @@ import { cn } from "@/lib/utils"
 
 const KINDS = Object.keys(PAYMENT_KIND_LABEL) as DriverPaymentKind[]
 const pay = (row: DriverPayRow, kind: DriverPaymentKind) => Number(row.payments?.[kind] || 0)
+// Advances are not pay: they come off the total in Net payable (the server's net_payable).
+const ADDED_KINDS = KINDS.filter((kind) => kind !== "ADVANCE")
+const net = (row: DriverPayRow) => Number(row.net_payable ?? Number(row.total || 0) - pay(row, "ADVANCE"))
 
 function DriverPayPage() {
   const access = useTransportAccess()
@@ -42,8 +45,10 @@ function DriverPayPage() {
     { key: "inc", label: "Incentive", align: "right", value: (row) => row.incentive, render: (row) => money(row.incentive) },
     { key: "helper", label: "Helper pay", align: "right", value: (row) => row.helper_pay, render: (row) => money(row.helper_pay) },
     { key: "food", label: "Food", align: "right", value: (row) => row.food, render: (row) => money(row.food) },
-    ...KINDS.map((kind): TableColumn<DriverPayRow> => ({ key: kind, label: PAYMENT_KIND_LABEL[kind], align: "right", value: (row) => pay(row, kind), render: (row) => money(pay(row, kind)) })),
+    ...ADDED_KINDS.map((kind): TableColumn<DriverPayRow> => ({ key: kind, label: PAYMENT_KIND_LABEL[kind], align: "right", value: (row) => pay(row, kind), render: (row) => money(pay(row, kind)) })),
     { key: "total", label: "Total", align: "right", value: (row) => row.total, render: (row) => <span className="font-semibold">{money(row.total)}</span> },
+    { key: "ADVANCE", label: "Advances", align: "right", value: (row) => pay(row, "ADVANCE"), render: (row) => (pay(row, "ADVANCE") ? `− ${money(pay(row, "ADVANCE"))}` : money(0)) },
+    { key: "net", label: "Net payable", align: "right", value: net, render: (row) => <span className="font-semibold">{money(net(row))}</span> },
     ...(canWrite ? [{ key: "act", label: "Record payment", plain: true, render: (row: DriverPayRow) => (
       <button type="button" className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-border px-2.5 text-[12.5px] font-semibold hover:bg-muted sm:min-h-8" aria-label={`Record a payment for ${row.driver_name}`}
         onClick={(event) => { event.stopPropagation(); setPaying({ driverId: row.driver_id }) }}><Plus className="h-3.5 w-3.5" aria-hidden="true" />Payment</button>
@@ -51,8 +56,9 @@ function DriverPayPage() {
   ]
   const totals: Record<string, string> = {
     trips: count(sum((row) => row.trips)), km: km(sum((row) => row.km)), inc: money(sum((row) => row.incentive)), helper: money(sum((row) => row.helper_pay)),
-    food: money(sum((row) => row.food)), total: money(sum((row) => row.total)),
+    food: money(sum((row) => row.food)), total: money(sum((row) => row.total)), net: money(sum(net)),
     ...Object.fromEntries(KINDS.map((kind) => [kind, money(sum((row) => pay(row, kind)))])),
+    ADVANCE: sum((row) => pay(row, "ADVANCE")) ? `− ${money(sum((row) => pay(row, "ADVANCE")))}` : money(0),
   }
 
   return (
@@ -63,11 +69,12 @@ function DriverPayPage() {
         <MonthPicker value={month} onChange={setMonth} id="pay-month" />
         <p className="pb-2 text-[13px] text-muted-foreground" role="status">{monthLabel(month)} · {count(rows.length)} driver{rows.length === 1 ? "" : "s"}</p>
       </div>
+      <p className="text-[12.5px] text-muted-foreground" data-testid="driver-pay-hint">Total = incentive + helper pay + food + allowance + fixed pay + other; advances are taken off in Net payable.</p>
       {query.isLoading ? <LoadingState label="Loading driver pay…" /> : query.isError ? <ErrorState title="Driver pay did not load" message={apiError(query.error)} onRetry={() => query.refetch()} /> : !rows.length ? (
         <EmptyQueryState title="No driver pay this month" message="Closed trips and payments of the month show here, one row per driver." />
       ) : (
         <DataTable rows={rows} columns={columns} rowKey={(row) => row.driver_id} onRowClick={(row) => setDrill(row)} rowLabel={(row) => `Open ${row.driver_name}'s trips and payments`} totals={totals} testId="driver-pay" caption={`Driver pay, ${monthLabel(month)}`}
-          cardTitle={(row) => <span className="flex justify-between gap-2"><span>{row.driver_name}</span><span className="tabular-nums">{money(row.total)}</span></span>} />
+          cardTitle={(row) => <span className="flex justify-between gap-2"><span>{row.driver_name}</span><span className="tabular-nums">{money(net(row))}</span></span>} />
       )}
       <PaymentSheet open={Boolean(paying)} driverId={paying?.driverId || ""} month={month} onOpenChange={(open) => !open && setPaying(null)} />
       <DriverMonthSheet row={drill} month={month} canWrite={canWrite} onClose={() => setDrill(null)} onPay={(driverId) => setPaying({ driverId })} />
@@ -124,7 +131,7 @@ function DriverMonthSheet({ row, month, canWrite, onClose, onPay }: { row: Drive
   ]
   return (
     <>
-      <Sheet open={Boolean(row)} onOpenChange={(open) => !open && onClose()} wide title={row ? `${row.driver_name} · ${monthLabel(month)}` : ""} description={row ? `${count(row.trips)} trips · ${km(row.km)} · total ${money(row.total)}` : undefined} testId="driver-month"
+      <Sheet open={Boolean(row)} onOpenChange={(open) => !open && onClose()} wide title={row ? `${row.driver_name} · ${monthLabel(month)}` : ""} description={row ? `${count(row.trips)} trips · ${km(row.km)} · total ${money(row.total)} · net payable ${money(net(row))}` : undefined} testId="driver-month"
         footer={row && canWrite ? <div className="flex justify-end"><button type="button" className={primaryButton} onClick={() => onPay(row.driver_id)}><Plus className="h-4 w-4" aria-hidden="true" />Record a payment</button></div> : undefined}>
         <div className="space-y-4">
           <section className="space-y-2">
