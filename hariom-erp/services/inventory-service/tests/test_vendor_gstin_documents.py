@@ -58,4 +58,4 @@ def test_saved_po_pdf_carries_the_vendor_gstin():
     text = b" ".join(re.findall(rb"\(([^()]*)\)\s*Tj", pdf))
     assert b"24ABCDE1234F1Z5" in text
     assert b"ABCDE1234F" in text
-    assert b"GSTIN / PAN" in text
+    assert b"GSTIN 24ABCDE1234F1Z5" in text and b"PAN ABCDE1234F" in text  # one labelled line, no repeated "GSTIN / PAN:"

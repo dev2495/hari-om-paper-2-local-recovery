@@ -325,7 +325,8 @@ def render_po_document_pdf(document: dict[str, Any], *, reference: str) -> bytes
         left.append(Paragraph(_text(vendor.get("legal_name")), styles["body"]))
     if vendor.get("address"):
         left.append(Paragraph(_text(vendor.get("address")), styles["body"]))
-    left.append(Paragraph(f"<b>GSTIN / PAN:</b> {_text(vendor.get('tax'))}", styles["body"]))
+    # The tax line already reads "GSTIN … | PAN …"; a "GSTIN / PAN:" label in front only repeated it.
+    left.append(Paragraph(_text(vendor.get("tax")), styles["body"]))
     if vendor.get("contact"):
         left.append(Paragraph(_text(vendor.get("contact")), styles["small"]))
     right = [Paragraph(_text(document.get("title") or "PURCHASE ORDER"), styles["title"]),
