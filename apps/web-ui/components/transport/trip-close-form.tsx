@@ -8,7 +8,7 @@
  * The same form edits a closed trip (plant head, with a reason).
  */
 import { AlertTriangle, CheckCircle2 } from "lucide-react"
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 
 import { Field, Notice, NumberInput, apiError, inputClass, primaryButton, secondaryButton, toNumber, toText } from "@/components/transport/transport-ui"
 import { useTripMutations } from "@/hooks/use-transport"
@@ -33,7 +33,8 @@ function startValues(trip: Trip, defaultIncentive: number | null | undefined): V
     opening_km: toText(trip.opening_km), closing_km: toText(trip.closing_km),
     toll: toText(trip.toll), road_tax: toText(trip.road_tax), unloading: toText(trip.unloading), food: toText(trip.food), misc: toText(trip.misc),
     // Incentive pre-fills from the driver's default amount (decision 7), typed per trip.
-    incentive: toText(trip.incentive ?? (trip.status === "OPEN" ? defaultIncentive : null)), helper_pay: toText(trip.helper_pay),
+    // An open trip comes back with incentive 0 (not null), so 0 on an OPEN trip counts as "not typed yet".
+    incentive: toText(trip.status === "OPEN" && !Number(trip.incentive) && defaultIncentive != null ? defaultIncentive : trip.incentive), helper_pay: toText(trip.helper_pay),
     helpers: toText(trip.helpers), freight_amount: toText(trip.freight_amount), transporter_bill_no: trip.transporter_bill_no || "", notes: trip.notes || "",
   }
 }
@@ -57,6 +58,11 @@ export function TripCloseForm({ trip, defaultIncentive, editReason = false, onDo
   const mutation = editReason ? update : close
   const transporter = trip.mode === "TRANSPORTER"
   const set = (key: keyof Values) => (value: string) => setValues((current) => ({ ...current, [key]: value }))
+  // The drivers list may arrive after the form opens: pre-fill the incentive then, unless one was typed.
+  useEffect(() => {
+    if (editReason || trip.status !== "OPEN" || defaultIncentive == null || Number(trip.incentive)) return
+    setValues((current) => (current.incentive === "" || Number(current.incentive) === 0 ? { ...current, incentive: toText(defaultIncentive) } : current))
+  }, [defaultIncentive, editReason, trip.status, trip.incentive])
 
   const check = useMemo(() => checkTripClose({ opening: values.opening_km, closing: values.closing_km, routeKm: trip.route_km, kmRequired: !transporter, confirmLong }), [values.opening_km, values.closing_km, trip.route_km, transporter, confirmLong])
   const expenses = expensesTotal(values)
@@ -100,7 +106,7 @@ export function TripCloseForm({ trip, defaultIncentive, editReason = false, onDo
   const expenseFields = (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
       {MONEY_FIELDS.map(({ key, label }) => (
-        <Field key={key} label={label} htmlFor={`${prefix}-${key}`} hint={key === "incentive" && defaultIncentive != null && trip.incentive == null ? `Driver's usual ${money(defaultIncentive)}` : undefined}>
+        <Field key={key} label={label} htmlFor={`${prefix}-${key}`} hint={key === "incentive" && defaultIncentive != null && trip.status === "OPEN" && !Number(trip.incentive) ? `Driver's usual ${money(defaultIncentive)}` : undefined}>
           <NumberInput id={`${prefix}-${key}`} prefix="₹" value={values[key]} onChange={set(key)} step="0.01" placeholder="0" testId={`trip-${key}`} />
         </Field>
       ))}
