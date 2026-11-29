@@ -1215,9 +1215,10 @@ def create_purchase_order_revision(
         from .purchase_open import after_valid_till
 
         valid_warning = after_valid_till(dated_open_order, order.expected_date)
-        protected = {key: previous[key] for key in DATED_PROTECTED_KEYS if key in previous}
+        protected = {key: previous[key] for key in previous if key in DATED_PROTECTED_KEYS or key.startswith("supplier_")}
         order.metadata_json = {**order.metadata_json, **protected, "delivery_date": order.expected_date.isoformat(),
                                "after_valid_till": bool(valid_warning)}
+        order.supplier_name_snapshot = dated_open_order.supplier_name_snapshot or order.supplier_name_snapshot
     next_revision = int(order.current_revision_no or 1) + 1
     if order.sent_at:
         # The vendor has the old revision: this one must go to them again once approved.
@@ -1261,7 +1262,7 @@ def create_purchase_order_revision(
     return _serialize_order(order)
 
 
-# Facts of a dated PO that come from its open PO: a revision keeps them whatever the form sends.
+# Facts of a dated PO that come from its open PO (and every supplier_* fact): a revision keeps them whatever the form sends.
 DATED_PROTECTED_KEYS = ("terms", "contact_person", "open_order_id", "open_order_no", "call_off_no", "unscheduled", "over_release", "rate_change")
 
 

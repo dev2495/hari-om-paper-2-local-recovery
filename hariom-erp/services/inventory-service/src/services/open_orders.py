@@ -354,7 +354,7 @@ def _day_words(value: Any) -> str:
 
 
 def _rate_words(value: Any) -> str:
-    return "no rate" if value in (None, "") else f"₹{en_in(value, 2)} / kg"
+    return "not agreed" if value in (None, "") else f"₹{en_in(value, 2)} / kg"
 
 
 def _kg_or_dash(value: Any) -> str:
@@ -435,7 +435,7 @@ def event_changes(event: Any, line_names: Optional[dict[str, str]] = None) -> li
         label = name_of(row.get("line_id"), row.get("item_code"))
         was = old_lines.get(str(row.get("line_id")))
         if was is None:
-            out.append(f"{label} added ({_rate_words(row.get('rate'))}, {_kg_or_dash(row.get('qty_kg'))}).")
+            out.append(f"{label} added (rate {_rate_words(row.get('rate'))}, {_kg_or_dash(row.get('qty_kg'))}).")
             continue
         changes = [f"{words} {fmt(was.get(key))} → {fmt(row.get(key))}" for key, words, fmt in LINE_FIELDS if was.get(key) != row.get(key)]
         if changes:
