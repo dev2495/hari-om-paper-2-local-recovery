@@ -551,6 +551,8 @@ function ChangeDecisionDialog({ lot, billKey, plantId, onClose, onDone }: { lot:
     setTarget(targets.length === 1 ? targets[0] : null); setCloseHolds(true); setError(""); why.reset(); qcReason.reset()
     requestId.current = idemKey()
   }, [lot?.key]) // eslint-disable-line react-hooks/exhaustive-deps
+  // A fixed choice clears the "choose …" message from the last try (it stayed up after the reason was picked).
+  useEffect(() => { setError("") }, [target, why.value.code, qcReason.value.code])
   if (!lot || !billKey) return null
   const holds = (lot.inspection_holds || []).length > 0
   const needsQcReason = target === "HOLD" || target === "REJECT" || (target === "ACCEPT" && holds && closeHolds)
