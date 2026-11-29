@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
-import { Tag, DoorOpen, CalendarRange, ClipboardPen, Scissors, LockKeyhole, AlertTriangle, BarChart3, Boxes, CheckCircle2, Inbox, TrendingUp, Users, Wrench, ChevronRight, ClipboardList, Factory, FileText, Gauge, Info, Layers, LineChart, LogOut, Menu, Package, PanelLeftClose, PanelLeftOpen, BookOpen, ScrollText, Search, ShieldCheck, Sparkles, Truck, X, CircleDot, CornerDownLeft, Undo2, CalendarCheck2, ClipboardCheck, CalendarClock, BookCheck } from "lucide-react"
+import { Fuel, Route, Wallet, Tag, DoorOpen, CalendarRange, ClipboardPen, Scissors, LockKeyhole, AlertTriangle, BarChart3, Boxes, CheckCircle2, Inbox, TrendingUp, Users, Wrench, ChevronRight, ClipboardList, Factory, FileText, Gauge, Info, Layers, LineChart, LogOut, Menu, Package, PanelLeftClose, PanelLeftOpen, BookOpen, ScrollText, Search, ShieldCheck, Sparkles, Truck, X, CircleDot, CornerDownLeft, Undo2, CalendarCheck2, ClipboardCheck, CalendarClock, BookCheck } from "lucide-react"
 import { Suspense, useEffect, useMemo, useRef, useState } from "react"
 import { PlantSwitcher } from "@/components/PlantSwitcher"
 import { BooksLockedChip } from "@/components/workspace/books-locked-chip"
@@ -202,6 +202,18 @@ const navigationUnits: NavGroup[] = [
     title: "Dispatch",
     items: [
       { name: "Dispatch", href: "/logistics/dispatch", icon: Truck, description: "Packing handoff, boxes, challans and finished-goods release; FG in without a job card.", roles: ["Owner", "Admin", "Dispatch", "Sales", "Store", "PlantManager"] },
+    ],
+  },
+  {
+    // Transport (R3, 29 Nov 2026): trips with km and expenses, fuel, maintenance, driver pay, cost reports, fleet masters.
+    title: "Transport",
+    items: [
+      { name: "Trips", href: "/transport/trips", icon: Route, description: "Open trips to close with km and expenses; closed trips with cost and ₹/kg.", roles: ["Transport", "Dispatch", "PlantManager"] },
+      { name: "Fuel", href: "/transport/fuel", icon: Fuel, description: "Fuel fills per vehicle (L or kg), month totals and the fuel station account.", roles: ["Transport", "PlantManager"] },
+      { name: "Maintenance", href: "/transport/maintenance", icon: Wrench, description: "Services, spare changes (tyres, batteries), breakdowns and other vehicle costs.", roles: ["Transport", "PlantManager"] },
+      { name: "Driver pay", href: "/transport/driver-pay", icon: Wallet, description: "Per driver and month: trips, km, incentives, helper pay, advances and allowances.", roles: ["Transport", "PlantManager"] },
+      { name: "Reports", href: "/transport/reports", icon: BarChart3, description: "₹/kg per customer, monthly cost per vehicle, mileage, km, tyre life, transporter payable.", roles: ["Transport", "PlantManager", "Accounts"] },
+      { name: "Vehicles & drivers", href: "/masters/transport", icon: Truck, description: "Vehicles, drivers, transporters and fuel stations; documents and tyres per vehicle.", roles: ["Transport", "PlantManager"] },
     ],
   },
   {

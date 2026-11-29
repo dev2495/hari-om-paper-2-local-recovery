@@ -22,6 +22,7 @@ const workspaceGroups = [
       { href: "/masters/contact-directory", title: "Contact Directory", description: "Combined customer and vendor contact lookup from master contact rows." },
       { href: "/masters/packaging", title: "Packaging", description: "Boxes, plastic sheets, fadda, and counts used by packing handoff." },
       { href: "/masters/tools", title: "Tools", description: "Maintain Notch, Blade, Holder, V + Flat, and Punch masters used by spec sheets and job cards." },
+      { href: "/masters/transport", title: "Transport", description: "Vehicles (documents, tyres, service interval), drivers, transporters and fuel stations used on the challan and in trips." },
     ],
   },
   {

@@ -93,6 +93,15 @@ export const INTELLIGENCE_REPORTS: Array<{
     description: "Challan throughput · on-time delivery · vehicle fill rate · customer SLA hit-rate ladder.",
     audience: "dispatch",
   },
+  // Transport (R3, 29 Nov 2026): Transport › Reports, Excel on each.
+  { href: "/transport/reports?report=customer-cost", title: "Transport cost ₹/kg per customer", description: "Each trip's cost shared over its challans by kg: ₹, kg delivered and ₹/kg per customer; running or full cost.", audience: "dispatch" },
+  { href: "/transport/reports?report=vehicle-monthly", title: "Monthly cost per vehicle", description: "Fuel, maintenance, spares, trip expenses and incentives against km, ₹/km, kg carried and ₹/kg.", audience: "dispatch" },
+  { href: "/transport/reports?report=mileage", title: "Vehicle mileage", description: "Month km ÷ fuel filled, in km/L or km/kg, per vehicle and month.", audience: "dispatch" },
+  { href: "/transport/reports?report=km", title: "Km run per vehicle", description: "Trip km, unlogged km between trips, route km and trips over the route.", audience: "dispatch" },
+  { href: "/transport/reports?report=driver-benefit", title: "Driver benefit", description: "Incentives, helper pay and food per vehicle, split by driver.", audience: "dispatch" },
+  { href: "/transport/reports?report=maintenance-history", title: "Vehicle maintenance history", description: "Services, spare changes and other vehicle costs with their parts.", audience: "dispatch" },
+  { href: "/transport/reports?report=tyre-life", title: "Tyre life", description: "Km run per tyre and position, and ₹ per 1,000 km.", audience: "dispatch" },
+  { href: "/transport/reports?report=transporter-payable", title: "Transporter payable", description: "Freight per transporter per month, with the LR and bill numbers.", audience: "dispatch" },
 ]
 
 const AUDIENCE_LABELS: Record<AudienceFilter, string> = {
@@ -102,7 +111,7 @@ const AUDIENCE_LABELS: Record<AudienceFilter, string> = {
   commercial: "Commercial",
   inventory: "Inventory",
   quality: "Quality",
-  dispatch: "Dispatch",
+  dispatch: "Dispatch & transport",
 }
 
 const AUDIENCE_ORDER: Exclude<AudienceFilter, "all">[] = [

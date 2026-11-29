@@ -110,6 +110,11 @@ const LANDING_COPY: Record<LandingRole, LandingCopy> = {
     title: "QR scan work, assigned stages, and simple input actions for the floor",
     description: "A narrow landing for job-card scanning, stage entry, and work that needs operator input.",
   },
+  Transport: {
+    badge: "Transport desk",
+    title: "Trips, fuel, maintenance and the cost of every delivery",
+    description: "Close trips with km and expenses, record fuel and maintenance, and read ₹/kg per customer.",
+  },
   Watchman: {
     badge: "Gate desk",
     title: "Visitors, bills coming in and goods going out",
@@ -132,6 +137,7 @@ const ROLE_ICONS = {
   RMIssue: Warehouse,
   Operator: Wrench,
   Watchman: ShieldAlert,
+  Transport: Truck,
 } satisfies Record<LandingRole, any>
 
 function statusCounts(rows: any[], key: string): CountRow[] {

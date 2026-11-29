@@ -42,6 +42,10 @@ export const MASTER_GROUPS = [
     label: "Quality",
     links: [{ href: "/masters/inward-qc", label: "Inward QC tolerances" }],
   },
+  {
+    label: "Fleet",
+    links: [{ href: "/masters/transport", label: "Transport" }],
+  },
 ] as const
 
 export function MastersNav({ className }: { className?: string }) {

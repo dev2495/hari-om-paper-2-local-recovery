@@ -4,6 +4,7 @@ import { useEffect } from "react"
 import { useParams, useRouter, useSearchParams } from "next/navigation"
 import { useDispatchByJobCard, useDispatch } from "@/hooks/use-dispatch"
 import { DispatchDocument } from "@/components/dispatch/dispatch-document"
+import { TransportLinkRetry } from "@/components/transport/challan-transport"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/context/AuthContext"
 import { errorText } from "@/lib/season-api"
@@ -60,6 +61,7 @@ export default function PrintDispatchPage() {
                         Print
                     </Button>
                 </div>
+                <TransportLinkRetry dispatchId={dispatchRecord.id} snapshot={dispatchRecord.dispatch_snapshot} className="mb-4" />
                 <DispatchDocument dispatchData={dispatchRecord.dispatch_snapshot} printMode={true} />
                 {/* Gate (2026-11-06): the watchman scans this when the truck leaves (Gate › Goods out). */}
                 {gateRef ? (

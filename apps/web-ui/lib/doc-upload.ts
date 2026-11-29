@@ -18,6 +18,8 @@
 
 export type DocKind = "VENDOR_BILL" | "VENDOR_CHALLAN" | "EXPENSE_BILL" | "TALLY_BILL" | "OUR_CHALLAN" | "DEBIT_NOTE" | "VISITOR_PHOTO" | "OTHER"
 export type DocEntityType = "GRN" | "REEL" | "BATCH" | "GATE_ENTRY" | "VISIT" | "DISPATCH" | "DEBIT_NOTE" | "PO" | "WEIGHT_VARIANCE"
+  // Transport (R3, 29 Nov 2026): a vehicle's papers and a maintenance bill photo.
+  | "VEHICLE" | "MAINTENANCE"
 
 export const DOC_KIND_LABELS: Record<DocKind, string> = {
   VENDOR_BILL: "Vendor bill",

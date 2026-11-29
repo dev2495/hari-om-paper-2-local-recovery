@@ -14,6 +14,7 @@ import { usePlants } from "@/hooks/use-system"
 import { useAuth } from "@/context/AuthContext"
 import { DispatchDocument } from "@/components/dispatch/dispatch-document"
 import { CancelShipmentButton } from "@/components/dispatch/CancelShipmentButton"
+import { TransportLinkRetry } from "@/components/transport/challan-transport"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -284,10 +285,12 @@ function NewDispatchForm() {
             job_card_no: jobCardRef(jobCard),
             date: businessDate(),
             customer: customerChallanParty(customerRow),
+            // Transport block (R3, 29 Nov 2026): a company vehicle by default; transporter is kept in step for print and gate.
+            transport: { mode: "COMPANY", vehicle_no: "", trip_action: "JOIN" },
             transporter: {
                 vehicle_no: "",
                 lr_no: "",
-                name: ""
+                name: "Own vehicle"
             },
             items: [
                 {
@@ -649,6 +652,7 @@ function NewDispatchForm() {
                 </div>
             </div>
 
+            {isSealed && existingDispatch?.dispatch_snapshot ? <TransportLinkRetry dispatchId={existingDispatch.id} snapshot={existingDispatch.dispatch_snapshot} /> : null}
             {viewOnly && (
                 <p className="flex items-start gap-2 rounded-xl border border-border bg-muted px-4 py-3 text-sm text-foreground" data-testid="challan-view-only">
                     <Eye className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />

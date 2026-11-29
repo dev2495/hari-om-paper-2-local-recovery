@@ -38,6 +38,8 @@ export type Customer = {
   primary_contact_email?: string | null
   dispatch_contact_name?: string | null
   dispatch_contact_phone?: string | null
+  /** One way, plant → customer (R3 transport): the planned km a trip is compared with. */
+  route_km?: number | null
   category?: string | null
   is_active?: boolean
   credit_limit?: number | null
@@ -64,6 +66,7 @@ export type CustomerForm = {
   primary_contact_email: string
   dispatch_contact_name: string
   dispatch_contact_phone: string
+  route_km: string
   credit_limit: string
   payment_terms: string
 }
@@ -76,7 +79,7 @@ export function emptyCustomerForm(): CustomerForm {
     billing_address: "", billing_city: "", billing_state_code: "", billing_pin_code: "",
     ship_same: true, shipping_address: "", shipping_city: "", shipping_state_code: "", shipping_pin_code: "",
     primary_contact_name: "", primary_contact_phone: "", primary_contact_email: "",
-    dispatch_contact_name: "", dispatch_contact_phone: "", credit_limit: "", payment_terms: "",
+    dispatch_contact_name: "", dispatch_contact_phone: "", route_km: "", credit_limit: "", payment_terms: "",
   }
 }
 
@@ -102,6 +105,7 @@ export function formFromCustomer(customer: Customer): CustomerForm {
     primary_contact_email: text(customer.primary_contact_email),
     dispatch_contact_name: text(customer.dispatch_contact_name),
     dispatch_contact_phone: text(customer.dispatch_contact_phone),
+    route_km: customer.route_km == null ? "" : String(customer.route_km),
     credit_limit: customer.credit_limit == null ? "" : String(customer.credit_limit),
     payment_terms: text(customer.payment_terms),
   }
@@ -135,6 +139,7 @@ export function payloadFromCustomerForm(form: CustomerForm) {
     primary_contact_email: value(form.primary_contact_email),
     dispatch_contact_name: value(form.dispatch_contact_name),
     dispatch_contact_phone: value(form.dispatch_contact_phone),
+    route_km: form.route_km.trim() === "" ? null : Math.round(Number(form.route_km) * 10) / 10,
     credit_limit: form.credit_limit.trim() === "" ? null : Number(form.credit_limit),
     payment_terms: value(form.payment_terms),
   }
@@ -153,6 +158,7 @@ export function customerFormErrors(form: CustomerForm) {
     ["dispatch_contact_phone", phoneError(form.dispatch_contact_phone)],
     ["primary_contact_email", emailError(form.primary_contact_email)],
     ["credit_limit", form.credit_limit.trim() !== "" && !(Number(form.credit_limit) >= 0) ? "Credit limit must be 0 or more" : ""],
+    ["route_km", form.route_km.trim() !== "" && !(Number(form.route_km) > 0 && Number(form.route_km) <= 3000) ? "Route km is more than 0 and at most 3,000 km" : ""],
   ]
   return Object.fromEntries(checks.filter(([, error]) => error)) as Partial<Record<keyof CustomerForm, string>>
 }
@@ -351,6 +357,8 @@ export function CustomerFormFields({ form, setForm, errors, sameGstin }: {
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <Field id="cust-dispatch-name" label="Dispatch contact (stores / gate)" value={form.dispatch_contact_name} onChange={set("dispatch_contact_name")} />
           <Field id="cust-dispatch-phone" label="Dispatch contact phone" value={form.dispatch_contact_phone} onChange={set("dispatch_contact_phone")} inputMode="tel" error={errors.dispatch_contact_phone} />
+          {/* Transport (R3): the planned one-way km; a trip's actual odometer km is compared with 2 × this. */}
+          <Field id="cust-route-km" label="Route km (one way)" value={form.route_km} onChange={set("route_km")} inputMode="decimal" error={errors.route_km} hint="Plant to this customer, in km. Trips compare their odometer km with twice this." placeholder="e.g. 135" testId="customer-route-km" />
         </div>
       </fieldset>
 

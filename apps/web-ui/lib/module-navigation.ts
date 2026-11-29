@@ -143,7 +143,8 @@ export const MODULE_NAVIGATION: Record<string, ModuleLink[]> = {
     {
       "name": "Order close reasons",
       "href": "/masters/order-close-reasons"
-    }
+    },
+    { name: "Transport", href: "/masters/transport" }
   ],
   "/system/users": [
     {
@@ -228,6 +229,13 @@ export const MODULE_NAVIGATION: Record<string, ModuleLink[]> = {
   "/logistics/dispatch": [
     { name: "Dispatch", href: "/logistics/dispatch", roles: ["Dispatch", "Sales", "Store"] },
     { name: "FG in without a job card", href: "/inventory/fg-inward", roles: ["PlantManager"] },
+  ],
+  // Transport masters (R3, 29 Nov 2026): one page, four tabs.
+  "/masters/transport": [
+    { name: "Vehicles", href: "/masters/transport?tab=vehicles", defaultTab: true },
+    { name: "Drivers", href: "/masters/transport?tab=drivers" },
+    { name: "Transporters", href: "/masters/transport?tab=transporters" },
+    { name: "Fuel stations", href: "/masters/transport?tab=stations" },
   ],
   // Gate (2026-11-06): the watchman's desk (its Today tab is their own list), the Accounts bills inbox,
   // the gate register.

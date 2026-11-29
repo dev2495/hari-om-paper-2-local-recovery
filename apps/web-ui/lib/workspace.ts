@@ -15,6 +15,7 @@ export type LandingRole =
   | "RMIssue"
   | "Operator"
   | "Watchman"
+  | "Transport"
 
 type QuickAction = {
   href: string
@@ -37,9 +38,10 @@ export const LANDING_LABELS: Record<LandingRole, string> = {
   RMIssue: "Raw Material Issue",
   Operator: "Operator",
   Watchman: "Watchman (gate)",
+  Transport: "Transport",
 }
 
-export const ROLE_PRIORITY: LandingRole[] = ["Owner", "Admin", "PlantManager", "QC", "Planner", "Store", "Dispatch", "Sales", "InwardQC", "InProcessQC", "GRN", "RMIssue", "Operator", "Watchman"]
+export const ROLE_PRIORITY: LandingRole[] = ["Owner", "Admin", "PlantManager", "QC", "Planner", "Store", "Dispatch", "Transport", "Sales", "InwardQC", "InProcessQC", "GRN", "RMIssue", "Operator", "Watchman"]
 
 // Legacy role aliases are normalized here only so old auth/session rows land on a canonical workspace.
 // User-facing navigation policy should use the condensed role matrix above.
@@ -64,6 +66,7 @@ export const ROLE_TO_LANDING: Record<string, LandingRole> = {
   RMIssue: "RMIssue",
   Operator: "Operator",
   Watchman: "Watchman",
+  Transport: "Transport",
 }
 
 export function resolveLandingRole(roles: string[] = []): LandingRole {
@@ -160,6 +163,13 @@ export const LANDING_QUICK_ACTIONS: Record<LandingRole, QuickAction[]> = {
     { href: "/gate?tab=bill", label: "Bill in", detail: "Photograph a bill or challan and send it to Stores or Accounts." },
     { href: "/gate?tab=out", label: "Goods out", detail: "Challans leaving today: Tally bill and challan photos, then Out." },
     { href: "/gate?tab=today", label: "Today", detail: "Everything you recorded at the gate today." },
+  ],
+  // Transport (R3, 29 Nov 2026): the transport desk.
+  Transport: [
+    { href: "/transport/trips", label: "Trips", detail: "Close open trips with closing km and expenses; start a trip without a challan." },
+    { href: "/transport/fuel", label: "Fuel", detail: "Record a fill: vehicle, quantity, rate, station, odometer." },
+    { href: "/transport/maintenance", label: "Maintenance", detail: "Services, tyres and batteries, breakdowns and other vehicle costs." },
+    { href: "/transport/reports", label: "Reports", detail: "₹/kg per customer, monthly cost per vehicle, mileage." },
   ],
   Operator: [
     { href: "/production/entry", label: "Log output", detail: "Scan or pick a job card and log the run of your stage." },

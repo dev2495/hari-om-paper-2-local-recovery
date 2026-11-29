@@ -15,6 +15,7 @@ import { DocumentDrawer } from "@/components/documents/DocumentDrawer"
 import { DocumentThumb, OutboxStrip } from "@/components/documents/DocumentsPanel"
 import { bigPrimary, bigSecondary, CountTile, input, Label, newGroup, nextOnEnter, orderCodes, PhotoPages, Pill, shrinkPhoto, smallButton, VisitorFormFields, type PhotoGroup } from "@/components/gate/gate-ui"
 import { Chip } from "@/components/inventory/stock-ui"
+import { TripMatch } from "@/components/transport/trip-match"
 import { ReasonPicker, reasonNeedsNote, useReasonChoice, useReasonList } from "@/components/reasons"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { RoleGate } from "@/components/workspace/role-gate"
@@ -438,7 +439,9 @@ function GoodsOut({ gate, onNotice }: { gate: Gate; onNotice: (n: { tone: "ok" |
       </div>
       <PhotoPages title="Tally bill" files={tally} onChange={setTally} required testId="gate-out-tally-photo" />
       <PhotoPages title="Our challan" files={challan} onChange={setChallan} required testId="gate-out-challan-photo" />
-      <div><Label hint="required">Vehicle no.</Label><input className={cn(input, "uppercase")} value={vehicle} onChange={(event) => setVehicle(event.target.value.toUpperCase())} placeholder="GJ 01 AB 1234" autoCapitalize="characters" data-testid="gate-out-vehicle" /></div>
+      <div><Label hint="required">Vehicle no.</Label><input className={cn(input, "uppercase")} value={vehicle} onChange={(event) => setVehicle(event.target.value.toUpperCase())} placeholder="GJ 01 AB 1234" autoCapitalize="characters" data-testid="gate-out-vehicle" />
+        {/* Transport (R3): the vehicle's open trip, or an amber note when none matches. Never holds the truck. */}
+        <TripMatch vehicleNo={vehicle} className="mt-2" /></div>
       {touched && problems.length ? <p role="alert" className="rounded-xl border border-signal-rose-line bg-signal-rose-soft px-3.5 py-2.5 text-[13.5px] text-signal-rose-ink">{problems.join(" ")}</p> : null}
       <button className={bigPrimary} disabled={out.isPending} data-testid="gate-out-submit" onClick={() => { setTouched(true); if (!problems.length) out.mutate() }}><Truck className="h-5 w-5" />{out.isPending ? "Saving…" : "Gone out"}</button>
       <p className="text-center text-[12px] text-muted-foreground">The time is taken now. The truck is never held for the upload.</p>

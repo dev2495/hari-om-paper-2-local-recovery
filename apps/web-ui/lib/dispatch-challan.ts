@@ -7,7 +7,9 @@
  *   It is worked out again when the pcs change and stays editable before sealing.
  * - Every seal refusal says in plain words what is missing and where it is fixed.
  */
+import type { ChallanTransport } from "./api-transport"
 import { fromGstin, stateCodeFor, stateName } from "./party-formats"
+import { legacyTransporterName } from "./transport-format"
 
 const finite = (value: unknown) => {
   if (value === null || value === undefined || value === "") return null
@@ -198,8 +200,12 @@ export function challanGaps(data: any, ids: { plantId?: string | null; customerI
   if (!clean(company.gstin)) gaps.push({ key: "plant_gstin", text: `The GSTIN of ${plantName} is not in the plant master.`, place: "plant", href: plantHref, fixLabel: "Add it in Plants" })
   if (!clean(customer.name)) gaps.push({ key: "customer_name", text: "The customer of this order is not in the customer master for this plant.", place: "customer", href: customerHref, fixLabel: "Open Customers" })
   else if (!clean(customer.address)) gaps.push({ key: "customer_address", text: `The dispatch (ship-to) street address of ${customerName} is not in the customer master.`, place: "customer", href: customerHref, fixLabel: "Add it in Customers" })
-  if (!clean(data?.transporter?.vehicle_no)) gaps.push({ key: "vehicle_no", text: "The vehicle number is empty.", place: "challan", href: "#challan-vehicle", fixLabel: "Type it on the challan" })
-  if (!clean(data?.transporter?.name)) gaps.push({ key: "transporter", text: "The transporter name is empty.", place: "challan", href: "#challan-transporter", fixLabel: "Type it on the challan" })
+  if (data?.transport && typeof data.transport === "object") gaps.push(...transportGaps(data.transport))
+  else {
+    // Challans without the transport block (drafts from before R3) keep the old rule.
+    if (!clean(data?.transporter?.vehicle_no)) gaps.push({ key: "vehicle_no", text: "The vehicle number is empty.", place: "challan", href: "#challan-vehicle", fixLabel: "Type it on the challan" })
+    if (!clean(data?.transporter?.name)) gaps.push({ key: "transporter", text: "The transporter name is empty.", place: "challan", href: "#challan-transporter", fixLabel: "Type it on the challan" })
+  }
   if (!(Number(data?.items?.[0]?.total_pcs) > 0)) gaps.push({ key: "qty", text: "The shipment quantity is empty.", place: "challan", href: "#challan-qty", fixLabel: "Go to the quantity" })
   if (!hasNetWeight(data?.items?.[0]?.net_weight)) gaps.push({ key: "net_weight", text: "The net weight is empty or 0 kg.", place: "challan", href: "#challan-weight", fixLabel: "Go to the net weight" })
   return gaps
@@ -224,6 +230,7 @@ export function gapsFromServerMessage(message: unknown, ids: { plantId?: string 
     const base = { key: `server_${index}`, text: sentence(part) }
     if (lower.includes("plant master")) return { ...base, place: "plant", href: plantMasterHref(ids.plantId), fixLabel: "Fix it in Plants" }
     if (lower.includes("customer master")) return { ...base, place: "customer", href: customerMasterHref(ids.customerId), fixLabel: "Fix it in Customers" }
+    if (lower.includes("driver")) return { ...base, place: "challan", href: "#challan-driver", fixLabel: "Fill it on the challan" }
     if (lower.includes("vehicle")) return { ...base, place: "challan", href: "#challan-vehicle", fixLabel: "Type it on the challan" }
     if (lower.includes("transporter")) return { ...base, place: "challan", href: "#challan-transporter", fixLabel: "Type it on the challan" }
     if (lower.includes("net weight")) return { ...base, place: "challan", href: "#challan-weight", fixLabel: "Go to the net weight" }
@@ -236,4 +243,71 @@ export function challanNotes(data: any): string[] {
   const notes: string[] = []
   if (clean(data?.customer?.name) && !clean(data?.customer?.gstin)) notes.push(`The GSTIN of ${clean(data.customer.name)} is not in the customer master, so the challan prints without it.`)
   return notes
+}
+
+// ── Transport block (R3, 29 Nov 2026) ──────────────────────────────────────────────────────────
+// snapshot.transport says how the goods leave (company vehicle, transporter, 2/4-wheeler, customer pickup).
+// snapshot.transporter {vehicle_no, lr_no, name} stays filled from it, so the print, the old seal rule and
+// the gate keep reading the same three fields.
+
+/** The transport block of a snapshot, or null for a challan from before R3. */
+export function challanTransport(data: any): ChallanTransport | null {
+  const transport = data?.transport
+  return transport && typeof transport === "object" && transport.mode ? (transport as ChallanTransport) : null
+}
+
+/** A pre-R3 challan's three typed fields as a transport block (shown in the editor until it is changed). */
+export function transportFromLegacy(transporter: any): ChallanTransport {
+  const name = clean(transporter?.name)
+  const own = /^own vehicle$/i.test(name)
+  const pickup = /^customer pickup$/i.test(name)
+  return {
+    mode: own ? "COMPANY" : pickup ? "CUSTOMER_PICKUP" : name || clean(transporter?.vehicle_no) ? "TRANSPORTER" : "COMPANY",
+    vehicle_no: clean(transporter?.vehicle_no),
+    transporter_name: own || pickup ? null : name || null,
+    lr_no: clean(transporter?.lr_no) || null,
+    trip_action: "JOIN",
+  }
+}
+
+/** snapshot.transporter for a transport block, exactly as the contract says. */
+export function legacyTransporter(transport: ChallanTransport, previous: any = {}) {
+  return {
+    ...(previous && typeof previous === "object" ? previous : {}),
+    vehicle_no: clean(transport.vehicle_no),
+    lr_no: clean(transport.lr_no),
+    name: legacyTransporterName(transport),
+  }
+}
+
+/** The snapshot with a new transport block and the old transporter fields kept in step. */
+export function withTransport(data: any, transport: ChallanTransport) {
+  return { ...(data || {}), transport, transporter: legacyTransporter(transport, data?.transporter) }
+}
+
+/** What the seal needs per mode (production-service dispatch.py checks the same), in plain words. */
+export function transportGaps(transport: Partial<ChallanTransport>): ChallanGap[] {
+  const gaps: ChallanGap[] = []
+  const add = (key: string, text: string, href: string) => gaps.push({ key, text, place: "challan", href, fixLabel: "Fill it on the challan" })
+  const driver = clean(transport.driver_id) || clean(transport.driver_name)
+  switch (transport.mode) {
+    case "COMPANY":
+      if (!clean(transport.vehicle_id)) add("vehicle_no", "Pick the company vehicle.", "#challan-vehicle")
+      if (!driver) add("driver", "Pick the driver of the company vehicle.", "#challan-driver")
+      break
+    case "TRANSPORTER":
+      if (!clean(transport.transporter_name)) add("transporter", "Pick or add the transporter.", "#challan-transporter")
+      if (!clean(transport.vehicle_no)) add("vehicle_no", "Type the transporter's vehicle number.", "#challan-vehicle")
+      if (!clean(transport.driver_name)) add("driver", "Type the transporter driver's name.", "#challan-driver")
+      break
+    case "TWO_FOUR_WHEELER":
+      if (!clean(transport.vehicle_id) && !clean(transport.vehicle_no)) add("vehicle_no", "Pick the 2/4-wheeler or type its number.", "#challan-vehicle")
+      break
+    case "CUSTOMER_PICKUP":
+      if (!clean(transport.vehicle_no)) add("vehicle_no", "Type the customer's vehicle number.", "#challan-vehicle")
+      break
+    default:
+      add("transport_mode", "Choose how the goods leave: company vehicle, transporter, 2/4-wheeler or customer pickup.", "#challan-transport")
+  }
+  return gaps
 }

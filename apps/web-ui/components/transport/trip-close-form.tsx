@@ -1,0 +1,160 @@
+"use client"
+
+/**
+ * Close a trip (R3, 29 Nov 2026), as the plan's mock: opening km (pre-filled, editable), closing km, actual km
+ * worked out live against the route km, then toll, road tax, unloading, lunch / dinner, misc, driver incentive
+ * (pre-filled from the driver), helper pay and helpers. A transporter trip closes with freight ₹ and the bill no.
+ * Live checks: closing below opening refuses; over 1,500 km needs a tick; over the route by more than 25 % warns.
+ * The same form edits a closed trip (plant head, with a reason).
+ */
+import { AlertTriangle, CheckCircle2 } from "lucide-react"
+import { useMemo, useState } from "react"
+
+import { Field, Notice, NumberInput, apiError, inputClass, primaryButton, secondaryButton, toNumber, toText } from "@/components/transport/transport-ui"
+import { useTripMutations } from "@/hooks/use-transport"
+import type { Trip, TripCloseInput } from "@/lib/api-transport"
+import { checkTripClose, expensesTotal, km, money } from "@/lib/transport-format"
+import { cn } from "@/lib/utils"
+
+type Values = Record<"opening_km" | "closing_km" | "toll" | "road_tax" | "unloading" | "food" | "misc" | "incentive" | "helper_pay" | "helpers" | "freight_amount" | "transporter_bill_no" | "notes", string>
+
+const MONEY_FIELDS: Array<{ key: keyof Values; label: string }> = [
+  { key: "toll", label: "Toll / Fastag" },
+  { key: "road_tax", label: "Road tax" },
+  { key: "unloading", label: "Unloading" },
+  { key: "food", label: "Lunch / dinner" },
+  { key: "misc", label: "Misc" },
+  { key: "incentive", label: "Driver incentive" },
+  { key: "helper_pay", label: "Helper pay" },
+]
+
+function startValues(trip: Trip, defaultIncentive: number | null | undefined): Values {
+  return {
+    opening_km: toText(trip.opening_km), closing_km: toText(trip.closing_km),
+    toll: toText(trip.toll), road_tax: toText(trip.road_tax), unloading: toText(trip.unloading), food: toText(trip.food), misc: toText(trip.misc),
+    // Incentive pre-fills from the driver's default amount (decision 7), typed per trip.
+    incentive: toText(trip.incentive ?? (trip.status === "OPEN" ? defaultIncentive : null)), helper_pay: toText(trip.helper_pay),
+    helpers: toText(trip.helpers), freight_amount: toText(trip.freight_amount), transporter_bill_no: trip.transporter_bill_no || "", notes: trip.notes || "",
+  }
+}
+
+export function TripCloseForm({ trip, defaultIncentive, editReason = false, onDone, onCancel, idPrefix }: {
+  trip: Trip
+  defaultIncentive?: number | null
+  /** Edit a CLOSED trip (PATCH with a reason) instead of closing it. */
+  editReason?: boolean
+  onDone?: (trip: Trip) => void
+  onCancel?: () => void
+  idPrefix?: string
+}) {
+  const prefix = idPrefix || `trip-${trip.id}`
+  const [values, setValues] = useState<Values>(() => startValues(trip, defaultIncentive))
+  const [confirmLong, setConfirmLong] = useState(false)
+  const [reason, setReason] = useState("")
+  const [touched, setTouched] = useState(false)
+  const [showMore, setShowMore] = useState(Boolean(trip.opening_km != null || trip.toll || trip.unloading))
+  const { close, update } = useTripMutations()
+  const mutation = editReason ? update : close
+  const transporter = trip.mode === "TRANSPORTER"
+  const set = (key: keyof Values) => (value: string) => setValues((current) => ({ ...current, [key]: value }))
+
+  const check = useMemo(() => checkTripClose({ opening: values.opening_km, closing: values.closing_km, routeKm: trip.route_km, kmRequired: !transporter, confirmLong }), [values.opening_km, values.closing_km, trip.route_km, transporter, confirmLong])
+  const expenses = expensesTotal(values)
+  const errors: string[] = [...check.errors]
+  if (transporter && (values.freight_amount === "" || !(Number(values.freight_amount) >= 0))) errors.push("Type the freight ₹ (0 or more).")
+  if (MONEY_FIELDS.some(({ key }) => values[key] !== "" && !(Number(values[key]) >= 0))) errors.push("Amounts are ₹0 or more.")
+  if (values.helpers !== "" && !(Number.isInteger(Number(values.helpers)) && Number(values.helpers) >= 0)) errors.push("Helpers is a whole number.")
+  if (editReason && reason.trim().length < 4) errors.push("Write why the closed trip is changed.")
+
+  const submit = () => {
+    setTouched(true)
+    if (errors.length) return
+    const body: TripCloseInput & { reason?: string } = {
+      opening_km: toNumber(values.opening_km) ?? null, closing_km: toNumber(values.closing_km) ?? null,
+      toll: toNumber(values.toll) ?? 0, road_tax: toNumber(values.road_tax) ?? 0, unloading: toNumber(values.unloading) ?? 0, food: toNumber(values.food) ?? 0,
+      misc: toNumber(values.misc) ?? 0, incentive: toNumber(values.incentive) ?? 0, helper_pay: toNumber(values.helper_pay) ?? 0, helpers: toNumber(values.helpers) ?? 0,
+      notes: values.notes.trim() || undefined,
+      ...(transporter ? { freight_amount: toNumber(values.freight_amount) ?? 0, transporter_bill_no: values.transporter_bill_no.trim() || undefined } : {}),
+      ...(check.needsLongConfirm ? { confirm_long: true } : {}),
+    }
+    if (editReason) update.mutate({ id: trip.id, body: { ...body, reason: reason.trim() } }, { onSuccess: (saved) => onDone?.(saved) })
+    else close.mutate({ id: trip.id, body }, { onSuccess: (saved) => onDone?.(saved) })
+  }
+
+  const routeLine = trip.route_km != null ? `route ${km(trip.route_km)}${check.routePct != null ? ` · ${check.routePct >= 0 ? "+" : ""}${check.routePct}%` : ""}` : "route km not in the customer master"
+  const kmFields = (
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+      <Field label="Opening km" htmlFor={`${prefix}-open`} hint={trip.unlogged_km_before ? `${km(trip.unlogged_km_before)} not logged since the last trip` : "From the last closing km"}>
+        <NumberInput id={`${prefix}-open`} value={values.opening_km} onChange={set("opening_km")} suffix="km" step="0.1" invalid={touched && check.errors.some((e) => e.includes("opening"))} testId="trip-opening-km" />
+      </Field>
+      <Field label="Closing km" htmlFor={`${prefix}-close`} required={!transporter}>
+        <NumberInput id={`${prefix}-close`} value={values.closing_km} onChange={set("closing_km")} suffix="km" step="0.1" invalid={check.errors.some((e) => e.startsWith("Closing km"))} testId="trip-closing-km" />
+      </Field>
+      <div className="col-span-2 min-w-0 rounded-lg border border-border bg-card px-3 py-2 sm:col-span-1" aria-live="polite" data-testid="trip-actual-km">
+        <p className="text-[12.5px] font-semibold text-muted-foreground">Actual km</p>
+        <p className={cn("text-[20px] font-bold tabular-nums", check.warnings.length ? "text-signal-amber-ink" : "text-foreground")}>{check.actualKm != null ? km(check.actualKm) : "—"}</p>
+        <p className="text-[12px] text-muted-foreground">{routeLine}</p>
+      </div>
+    </div>
+  )
+  const expenseFields = (
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      {MONEY_FIELDS.map(({ key, label }) => (
+        <Field key={key} label={label} htmlFor={`${prefix}-${key}`} hint={key === "incentive" && defaultIncentive != null && trip.incentive == null ? `Driver's usual ${money(defaultIncentive)}` : undefined}>
+          <NumberInput id={`${prefix}-${key}`} prefix="₹" value={values[key]} onChange={set(key)} step="0.01" placeholder="0" testId={`trip-${key}`} />
+        </Field>
+      ))}
+      <Field label="Helpers" htmlFor={`${prefix}-helpers`}>
+        <NumberInput id={`${prefix}-helpers`} value={values.helpers} onChange={set("helpers")} step="1" inputMode="numeric" placeholder="0" />
+      </Field>
+    </div>
+  )
+
+  return (
+    <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); submit() }} noValidate data-testid="trip-close-form">
+      {transporter ? (
+        <>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <Field label="Freight" htmlFor={`${prefix}-freight`} required><NumberInput id={`${prefix}-freight`} prefix="₹" value={values.freight_amount} onChange={set("freight_amount")} step="0.01" testId="trip-freight" /></Field>
+            <Field label="Transporter's bill no." htmlFor={`${prefix}-bill`}><input id={`${prefix}-bill`} className={inputClass} value={values.transporter_bill_no} onChange={(event) => set("transporter_bill_no")(event.target.value)} autoComplete="off" data-testid="trip-bill-no" /></Field>
+          </div>
+          <button type="button" className="inline-flex min-h-11 items-center text-[12.5px] font-semibold text-signal-teal-ink underline underline-offset-2 sm:min-h-8" aria-expanded={showMore} onClick={() => setShowMore((open) => !open)}>
+            {showMore ? "Hide km and expenses" : "Add km or expenses (optional)"}
+          </button>
+          {showMore ? <>{kmFields}{expenseFields}</> : null}
+        </>
+      ) : (
+        <>{kmFields}{expenseFields}</>
+      )}
+      <Field label="Notes" htmlFor={`${prefix}-notes`}>
+        <input id={`${prefix}-notes`} className={inputClass} value={values.notes} onChange={(event) => set("notes")(event.target.value)} placeholder="Optional" autoComplete="off" />
+      </Field>
+      {editReason ? (
+        <Field label="Reason for the change" htmlFor={`${prefix}-reason`} required>
+          <input id={`${prefix}-reason`} className={inputClass} value={reason} onChange={(event) => setReason(event.target.value)} placeholder="e.g. Closing km typed wrong, checked the odometer" />
+        </Field>
+      ) : null}
+
+      {check.needsLongConfirm ? (
+        <label className="flex min-h-11 items-center gap-3 rounded-lg border border-signal-amber-line bg-signal-amber-soft px-3 py-2 text-[13px] text-signal-amber-ink">
+          <input type="checkbox" className="h-5 w-5 accent-[hsl(var(--primary))]" checked={confirmLong} onChange={(event) => setConfirmLong(event.target.checked)} data-testid="trip-confirm-long" />
+          <span>Yes, {km(check.actualKm)} is right for this trip.</span>
+        </label>
+      ) : null}
+      {check.warnings.map((warning) => <p key={warning} className="flex items-start gap-2 text-[12.5px] text-signal-amber-ink" data-testid="trip-over-route"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />{warning}</p>)}
+      {touched && errors.length ? <Notice tone="error">{errors.join(" ")}</Notice> : null}
+      {!touched && check.errors.some((e) => e.startsWith("Closing km")) ? <Notice tone="error">{check.errors.find((e) => e.startsWith("Closing km"))}</Notice> : null}
+      {mutation.isError ? <Notice tone="error">{apiError(mutation.error)}</Notice> : null}
+
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-[12.5px] text-muted-foreground">Expenses {money(expenses)}{transporter && values.freight_amount ? ` · freight ${money(values.freight_amount)}` : ""}</p>
+        <div className="flex gap-2">
+          {onCancel ? <button type="button" className={secondaryButton} onClick={onCancel}>Cancel</button> : null}
+          <button type="submit" className={cn(primaryButton, "flex-1 sm:flex-none")} disabled={mutation.isPending} data-testid="trip-close-submit">
+            <CheckCircle2 className="h-4 w-4" aria-hidden="true" />{mutation.isPending ? "Saving…" : editReason ? "Save changes" : "Close trip"}
+          </button>
+        </div>
+      </div>
+    </form>
+  )
+}
