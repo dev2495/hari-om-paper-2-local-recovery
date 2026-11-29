@@ -278,10 +278,14 @@ def remember_vendor_names(names: Iterable[Any]) -> None:
 
 # Parchment vendor names per plant, read from masterdata on demand and kept briefly (review 29 Nov 2026): the
 # register and box labels strip the supplier from the first request after a restart, not only once a card was
-# released in this process. A failed read is retried after a short pause and falls back to the names seen so far.
+# released in this process. Only the very first read of a plant waits for masterdata (1 s at most); after that the
+# last good list is served at once and an expired one is refreshed in the background. A failed read keeps the
+# last good list and is retried after a short pause.
 VENDOR_CACHE_SECONDS = 300
 VENDOR_RETRY_SECONDS = 20
+VENDOR_READ_TIMEOUT = 1.0
 _VENDOR_CACHE: dict[str, tuple[float, set[str]]] = {}
+_VENDOR_REFRESHING: set[str] = set()
 _VENDOR_LOCK = threading.Lock()
 
 
@@ -299,7 +303,7 @@ def _read_vendor_names(plant_id: str) -> Optional[set[str]]:
     token = jwt.encode(claims, SECRET_KEY, algorithm="HS256")
     try:
         response = httpx.get(f"{settings.MASTERDATA_SERVICE_URL}/master/parchment/vendors", params={"include_inactive": "true"},
-                             headers={"Authorization": f"Bearer {token}", "X-Plant-ID": plant_id}, timeout=3.0)
+                             headers={"Authorization": f"Bearer {token}", "X-Plant-ID": plant_id}, timeout=VENDOR_READ_TIMEOUT)
     except httpx.HTTPError:
         return None
     if response.status_code != 200:
@@ -311,6 +315,24 @@ def _read_vendor_names(plant_id: str) -> Optional[set[str]]:
     return {_squash(row.get("name")).upper() for row in rows if isinstance(row, dict) and _squash(row.get("name"))}
 
 
+def _load_vendor_names(plant: str) -> set[str]:
+    """Read the plant's list and store it; on failure keep the last good list and try again after a short pause."""
+    try:
+        names = _read_vendor_names(plant)
+    except Exception:  # noqa: BLE001 - a label never fails on the vendor list; the names seen so far apply
+        names = None
+    now = time.monotonic()
+    with _VENDOR_LOCK:
+        _VENDOR_REFRESHING.discard(plant)
+        if names is None:
+            last_good = (_VENDOR_CACHE.get(plant) or (0.0, set()))[1]
+            _VENDOR_CACHE[plant] = (now + VENDOR_RETRY_SECONDS, last_good)
+            return last_good | _KNOWN_VENDORS
+        _KNOWN_VENDORS.update(names)
+        _VENDOR_CACHE[plant] = (now + VENDOR_CACHE_SECONDS, names)
+        return names | _KNOWN_VENDORS
+
+
 def vendor_names_for(plant_id: Any) -> set[str]:
     plant = str(plant_id or "").strip()
     if not plant:
@@ -320,17 +342,13 @@ def vendor_names_for(plant_id: Any) -> set[str]:
         cached = _VENDOR_CACHE.get(plant)
         if cached and cached[0] > now:
             return cached[1] | _KNOWN_VENDORS
-    try:
-        names = _read_vendor_names(plant)
-    except Exception:  # noqa: BLE001 - a label never fails on the vendor list; the names seen so far apply
-        names = None
-    with _VENDOR_LOCK:
-        if names is None:
-            _VENDOR_CACHE[plant] = (now + VENDOR_RETRY_SECONDS, set())
-            return set(_KNOWN_VENDORS)
-        _KNOWN_VENDORS.update(names)
-        _VENDOR_CACHE[plant] = (now + VENDOR_CACHE_SECONDS, names)
-        return names | _KNOWN_VENDORS
+        if cached:
+            # Expired: serve the last good list now and refresh it in the background (one refresh per plant).
+            if plant not in _VENDOR_REFRESHING:
+                _VENDOR_REFRESHING.add(plant)
+                threading.Thread(target=_load_vendor_names, args=(plant,), name="parchment-vendors", daemon=True).start()
+            return cached[1] | _KNOWN_VENDORS
+    return _load_vendor_names(plant)
 
 
 def clean_colour(value: Any, vendor_names: Optional[Iterable[Any]] = None, plant_id: Any = None) -> str:
