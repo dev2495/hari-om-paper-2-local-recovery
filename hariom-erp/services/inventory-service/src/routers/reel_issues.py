@@ -5,7 +5,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from sqlalchemy import text
+from sqlalchemy import case, text
 from sqlalchemy.orm import Session, joinedload
 
 from ..concession_use import guard_concession_stock
@@ -23,7 +23,7 @@ from ..models import (
     ReelStatus,
 )
 from ..services.books import assert_books_open
-from ..services.issue_backdate import IssuedFor, check_reel_ready, ready_by, resolve_issue_moment
+from ..services.issue_backdate import IssuedFor, check_reel_ready, issue_business_moment, ready_by, resolve_issue_moment, shift_rank
 from ..services.shift_rule import floor_shift_now
 from ..utils.audit_client import emit_audit_event
 from ..utils.auth import get_current_plant, get_current_plant_scope, get_current_user, require_role
@@ -275,7 +275,8 @@ def _serialize_issue(issue: ReelIssue, *, idempotent: bool = False) -> ReelIssue
         paper_name=reel.paper.name if reel is not None and getattr(reel, "paper", None) is not None else None,
         gsm=float(reel.gsm) if reel is not None and reel.gsm is not None else None,
         width_mm=float(reel.width_mm) if reel is not None and reel.width_mm is not None else None,
-        issued_at=issue.created_at,
+        # When it counts (a back-dated issue: its shift); entered_at / created_at are when it was typed in.
+        issued_at=issue_business_moment(issue),
         shift_label=shift_words(issue.shift, issue.issue_date),
         issued_by=getattr(issue, "issued_by", None),
         from_location_id=getattr(issue, "from_location_id", None) or (reel.location_id if reel is not None else None),
@@ -284,6 +285,10 @@ def _serialize_issue(issue: ReelIssue, *, idempotent: bool = False) -> ReelIssue
         entered_at=getattr(issue, "entered_at", None) or issue.created_at,
         idempotent=idempotent,
     )
+
+
+# Shift A before Shift B within a business date (SQL), for the issue lists (review M2, 29 Nov 2026).
+_SHIFT_ORDER = case((ReelIssue.shift == "B", 1), else_=0)
 
 
 def _lock_request(db: Session, kind: str, plant_id: str, request_id: Optional[uuid.UUID]) -> None:
@@ -373,7 +378,9 @@ def create_reel_issue(
     if existing_open_issue:
         raise HTTPException(status_code=400, detail=f"{reel.reel_code} is already on the floor (open issue). Nothing is left to issue.")
 
-    now = floor.at_utc
+    # The issue counts on the chosen shift (issue_date / shift); created_at stays the real entry time, so the
+    # "entered after an approved count" checks see a back-dated issue (review M2, 29 Nov 2026).
+    now = moment.entered_at
     is_reel = section == "SLITTING_SECTION"
     issue = ReelIssue(
         plant_id=_to_uuid(plant_id),
@@ -508,7 +515,7 @@ def issue_parchment_by_weight(
         when = f" on {floor.label}" if moment.backdated else ""
         raise HTTPException(status_code=400, detail=f"{item.name}{when}: {exc}") from exc
     by_id = {str(coil.id): coil for coil in coils}
-    now = floor.at_utc
+    now = moment.entered_at  # real entry time; the business day is issue_date / shift (review M2)
     touched = []
     for key, take in plan:
         coil = by_id[key]
@@ -552,7 +559,7 @@ def issue_parchment_by_weight(
     return {
         "item_id": str(item.id), "item_code": item.item_code, "item_name": item.name, "uom": "KG",
         "issued_kg": issued, "available_after_kg": available_after, "shift": floor.shift,
-        "issue_date": floor.business_date.isoformat(), "shift_label": floor.label, "issued_at": now.isoformat(),
+        "issue_date": floor.business_date.isoformat(), "shift_label": floor.label, "issued_at": floor.at_utc.isoformat(),
         "entered_at": moment.entered_at.isoformat(), "backdated": moment.backdated, "backdated_by": moment.backdated_by,
         "coils": touched, "idempotent": False,
         "message": f"{issued:g} kg of {item.name} issued to the floor · {floor.label}. {available_after:g} kg left in stock.",
@@ -573,7 +580,7 @@ def _weight_issue_replay(db: Session, item: ItemMaster, plant_id: str, rows: lis
         "item_id": str(item.id), "item_code": item.item_code, "item_name": item.name, "uom": "KG",
         "issued_kg": issued, "available_after_kg": available_after, "shift": first.shift,
         "issue_date": first.issue_date.isoformat(), "shift_label": label,
-        "issued_at": first.created_at.isoformat() if first.created_at else None,
+        "issued_at": issue_business_moment(first).isoformat() if issue_business_moment(first) else None,
         "entered_at": (first.entered_at or first.created_at).isoformat() if (first.entered_at or first.created_at) else None,
         "backdated": bool(first.backdated), "backdated_by": first.backdated_by,
         "coils": [{"issue_id": str(row.id), "reel_code": row.reel.reel_code if row.reel else None, "issued_kg": float(row.issued_weight_kg or 0.0),
@@ -689,7 +696,8 @@ def list_reel_issues(
     if normalized_status:
         query = query.filter(ReelIssue.status == ReelIssueStatus(normalized_status))
 
-    rows = query.order_by(ReelIssue.issue_date.desc(), ReelIssue.created_at.desc()).offset(offset).limit(limit).all()
+    # Business order (review M2): issue date, then shift (A before B), then when it was typed in.
+    rows = query.order_by(ReelIssue.issue_date.desc(), _SHIFT_ORDER.desc(), ReelIssue.created_at.desc()).offset(offset).limit(limit).all()
     return [_serialize_issue(row) for row in rows]
 
 
@@ -899,7 +907,7 @@ def slitting_report(
             query = query.filter(ReelIssue.plant_id.in_([_to_uuid(value) for value in allowed]))
     else:
         query = query.filter(ReelIssue.plant_id == _to_uuid(plant_scope["selected_plant_id"]))
-    rows = [_serialize_issue(issue).model_dump(mode="json") for issue in query.order_by(ReelIssue.issue_date.asc(), ReelIssue.created_at.asc()).all()]
+    rows = [_serialize_issue(issue).model_dump(mode="json") for issue in query.order_by(ReelIssue.issue_date.asc(), _SHIFT_ORDER.asc(), ReelIssue.created_at.asc()).all()]
     carded = [row for row in rows if row.get("slitting_card")]
     issued_kg = sum(float(row["issued_weight_kg"] or 0) for row in carded)
     wastage_kg = sum(float(row["slitting_card"].get("wastage_kg") or 0) for row in carded)

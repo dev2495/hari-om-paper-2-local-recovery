@@ -13,9 +13,14 @@ Rules (checked here, on every issue endpoint):
 * a closed month is refused by the caller (``assert_books_open`` with the chosen business date);
 * a reel or lot can't be dated before it came in or passed incoming QC (``ready_slot`` / ``not_ready_detail``).
 
-Both times are kept: the issue row is dated to the chosen shift (``issue_date`` / ``shift``, and a moment
-inside that shift as its registration time so every stock reader puts it on that day), and the real entry
-time goes in ``entered_at`` with ``backdated`` and ``backdated_by``.
+Both times are kept, in separate columns (review M2, 29 Nov 2026):
+
+* the business effect is dated by the chosen shift: ``reel_issues.issue_date`` / ``shift``, and on the ledger
+  ``stock_transactions.effective_date`` plus ``effective_at`` (a moment inside that shift, ``shift_slot``);
+* ``created_at`` (reel issue and ledger row) stays the REAL entry time, as ``entered_at`` / the metadata's
+  ``entered_at`` with ``backdated`` and ``backdated_by``. Every "entered after X" check (changes after an
+  approved count, rack done, waiting adjustments) reads ``created_at``, so a back-dated issue typed in after a
+  count is flagged. Readers of the business day use ``issue_date`` / ``effective_date`` / ``business_moment``.
 """
 from __future__ import annotations
 
@@ -89,9 +94,9 @@ def slot_key(floor: FloorShift) -> tuple[date, int]:
 def shift_slot(day: date, shift: str) -> FloorShift:
     """The shift of a business date, with a moment inside it: its last minute (19:59 / 07:59 next day IST).
 
-    The moment is what a back-dated row stores as its registration time, so readers that date by time
-    (stock book, item ledger, history order) put it in that shift. It is always in the past for a shift
-    that has ended.
+    The moment is a back-dated row's business moment (the ledger's ``effective_at``, the issue's
+    ``business_moment``), so readers that date by time put it in that shift. ``created_at`` is never set to
+    it: that stays the real entry time. It is always in the past for a shift that has ended.
     """
     if shift == "A":
         local = datetime.combine(day, time(19, 59), tzinfo=IST)
@@ -99,6 +104,27 @@ def shift_slot(day: date, shift: str) -> FloorShift:
         local = datetime.combine(day + timedelta(days=1), time(7, 59), tzinfo=IST)
     at_utc = local.astimezone(timezone.utc).replace(tzinfo=None)
     return FloorShift(shift=shift, business_date=day, at_utc=at_utc, at_ist=local)
+
+
+SHIFT_ORDER = {"A": 0, "B": 1}
+
+
+def shift_rank(shift: Optional[str]) -> int:
+    """Order of shifts within a business date: Shift A, then Shift B (no shift first)."""
+    return SHIFT_ORDER.get(str(shift or "").strip().upper(), -1) + 1
+
+
+def business_moment(issue_date: Optional[date], shift: Optional[str], created_at: Optional[datetime], backdated: bool) -> Optional[datetime]:
+    """When an issue counts (naive UTC): the chosen shift's moment for a back-dated issue, else when it was entered."""
+    if backdated and issue_date is not None and str(shift or "").upper() in SHIFT_ORDER:
+        return shift_slot(issue_date, str(shift).upper()).at_utc
+    return created_at
+
+
+def issue_business_moment(issue: Any) -> Optional[datetime]:
+    """``business_moment`` of a reel issue row."""
+    return business_moment(getattr(issue, "issue_date", None), getattr(issue, "shift", None), getattr(issue, "created_at", None),
+                           bool(getattr(issue, "backdated", False)))
 
 
 def _roles(current_user: dict) -> set[str]:

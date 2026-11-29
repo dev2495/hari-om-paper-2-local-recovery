@@ -8,6 +8,7 @@ from ..database import get_db
 from ..models import ItemMaster, ReferenceType, StockTransaction, TransactionType
 from ..utils.auth import get_current_user, get_current_plant_scope
 from ..services import get_item_ledger, get_batch_ledger
+from ..services.stock_calc import business_order
 
 router = APIRouter(tags=["ledger"])
 
@@ -92,7 +93,7 @@ def get_ledger(
             query = query.filter(business_date >= date_from)
         if date_to:
             query = query.filter(business_date <= date_to)
-        transactions = query.order_by(StockTransaction.created_at.desc()).offset(offset).limit(limit).all()
+        transactions = query.order_by(*business_order(descending=True)).offset(offset).limit(limit).all()
         return {
             "type": "all",
             "transaction_count": len(transactions),

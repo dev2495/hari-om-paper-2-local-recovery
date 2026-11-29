@@ -154,7 +154,7 @@ def _replayed_issue(db: Session, plant_id: str, external_ref: str, item: ItemMas
         transaction_id=first.id, item_id=first.item_id, batch_id=first.batch_id, qty_issued=qty,
         item_balance=get_item_balance(str(first.item_id), db), batch_balance=get_batch_balance(str(first.batch_id), db),
         message=f"Already issued: {_qty_text(qty, item.uom.value)} of {item.name} went to the floor · {label}. Nothing was issued twice.",
-        shift=meta.get("shift"), effective_date=first.effective_date, shift_label=label, issued_at=first.created_at,
+        shift=meta.get("shift"), effective_date=first.effective_date, shift_label=label, issued_at=first.effective_at or first.created_at,
         backdated=bool(meta.get("backdated")), backdated_by=meta.get("backdated_by"), entered_at=meta.get("entered_at") or first.created_at,
         idempotent=True,
     )
@@ -302,7 +302,10 @@ def create_issue(
             # One request may draw on several lots (oldest first); each part keeps a unique ref.
             external_ref=(external_ref if index == 1 or not external_ref else f"{external_ref[:114]}#{index}"),
             effective_date=effective_date_value,
-            created_at=floor.at_utc,
+            # The business moment (the chosen shift) is effective_at; created_at stays the real entry time, so
+            # the "entered after an approved count" checks see a back-dated issue (review M2, 29 Nov 2026).
+            effective_at=floor.at_utc if effective_date_value == floor.business_date else None,
+            created_at=moment.entered_at,
         ))
     db.add_all(transactions)
     db.commit()

@@ -60,6 +60,16 @@ def ensure_runtime_schema() -> None:
       "ALTER TABLE reel_issues ADD COLUMN IF NOT EXISTS entered_at TIMESTAMP",
       "ALTER TABLE reel_issues ADD COLUMN IF NOT EXISTS backdated BOOLEAN NOT NULL DEFAULT false",
       "ALTER TABLE reel_issues ADD COLUMN IF NOT EXISTS backdated_by VARCHAR(200)",
+      # Review M2 (29 Nov 2026): created_at is the REAL entry time, so "entered after an approved count" sees a
+      # back-dated issue. Rows back-dated before this fix had created_at set to the chosen shift: put the entry
+      # time back (the ledger keeps the shift moment in effective_at). Idempotent: afterwards created_at equals
+      # the stored entry time and nothing matches. Live (7788ca0) has no back-dated rows, so it is a no-op there.
+      "UPDATE reel_issues SET created_at = entered_at WHERE backdated AND entered_at IS NOT NULL AND created_at < entered_at",
+      "UPDATE stock_transaction SET effective_at = COALESCE(effective_at, created_at), "
+      "created_at = CAST(movement_metadata->>'entered_at' AS TIMESTAMP) "
+      "WHERE movement_metadata IS NOT NULL AND movement_metadata->>'backdated' = 'true' "
+      "AND created_at < CASE WHEN (movement_metadata->>'entered_at') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}' "
+      "THEN CAST(movement_metadata->>'entered_at' AS TIMESTAMP) END",
       "ALTER TABLE IF EXISTS inventory_quality_tolerances ADD COLUMN IF NOT EXISTS version INTEGER NOT NULL DEFAULT 1",
       "ALTER TABLE IF EXISTS customer_rejections ADD COLUMN IF NOT EXISTS complaint_batch VARCHAR(120)",
       "ALTER TABLE IF EXISTS customer_rejections ADD COLUMN IF NOT EXISTS size_label VARCHAR(160)",

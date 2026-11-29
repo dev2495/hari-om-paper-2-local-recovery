@@ -116,6 +116,16 @@ def get_batch_weighted_cost(item_id: str, db: Session) -> tuple[float, str]:
     return total_value / total_qty, "AVG_BATCH"
 
 
+def business_order(descending: bool = False) -> list:
+    """Ledger rows in business order (review M2, 29 Nov 2026): business day, the moment it counts (effective_at,
+    a back-dated issue's shift), then when it was entered. created_at alone put a back-dated issue on the day
+    it was typed in."""
+    day = func.coalesce(StockTransaction.effective_date, func.date(StockTransaction.created_at))
+    moment = func.coalesce(StockTransaction.effective_at, StockTransaction.created_at)
+    columns = [day, moment, StockTransaction.created_at]
+    return [column.desc() for column in columns] if descending else [column.asc() for column in columns]
+
+
 def get_item_ledger(item_id: str, db: Session) -> List[Dict]:
     item = db.query(ItemMaster).filter(ItemMaster.id == item_id).first()
     if item and item.tracking_mode == TrackingMode.REEL:
@@ -161,7 +171,14 @@ def get_item_ledger(item_id: str, db: Session) -> List[Dict]:
                 consumed = max(0.0, float(issue.issued_weight_kg or 0.0) - float(issue.remaining_weight_kg or 0.0))
             if consumed <= 0:
                 continue
-            effective_date = getattr(issue, "closed_at", None) or issue.created_at
+            if str(getattr(issue, "issue_mode", "") or "").upper() == "FLOOR":
+                # A floor issue is used in full when it counts: the chosen shift of a back-dated issue, not
+                # when it was typed in (review M2, 29 Nov 2026).
+                from .issue_backdate import issue_business_moment
+
+                effective_date = issue_business_moment(issue) or issue.created_at
+            else:
+                effective_date = getattr(issue, "closed_at", None) or issue.created_at
             events.append(
                 {
                     "transaction_id": str(issue.id),
@@ -194,7 +211,7 @@ def get_item_ledger(item_id: str, db: Session) -> List[Dict]:
 
     transactions = db.query(StockTransaction).filter(
         StockTransaction.item_id == item_id
-    ).order_by(StockTransaction.created_at.asc()).all()
+    ).order_by(*business_order()).all()
 
     running_balance = 0.0
     ledger = []
@@ -230,7 +247,7 @@ def get_item_ledger(item_id: str, db: Session) -> List[Dict]:
 def get_batch_ledger(batch_id: str, db: Session) -> List[Dict]:
     transactions = db.query(StockTransaction).filter(
         StockTransaction.batch_id == batch_id
-    ).order_by(StockTransaction.created_at.asc()).all()
+    ).order_by(*business_order()).all()
 
     running_balance = 0.0
     ledger = []

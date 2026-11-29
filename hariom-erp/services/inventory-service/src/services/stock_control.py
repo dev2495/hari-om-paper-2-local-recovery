@@ -18,6 +18,7 @@ from ..models import (
     TrackingMode,
     TransactionType,
 )
+from .issue_backdate import issue_business_moment, shift_rank
 from .stock_calc import get_batch_balance
 
 
@@ -57,7 +58,8 @@ def _issue_effective_datetime(issue: ReelIssue) -> datetime:
     # A FLOOR issue is consumed in full on its issue date (spec 2.1), even while its slitting card is
     # still open; the card date must never move it into a later month.
     if str(getattr(issue, "issue_mode", "") or "").upper() == "FLOOR" and getattr(issue, "issue_date", None):
-        created_at = _naive_datetime(getattr(issue, "created_at", None))
+        # A back-dated issue counts in its chosen shift; created_at is when it was typed in (review M2).
+        created_at = _naive_datetime(issue_business_moment(issue))
         if created_at and created_at.date() == issue.issue_date:
             return created_at
         return _day_end(issue.issue_date)
@@ -741,10 +743,13 @@ def book_movements(
                 # Every issue mode (FLOOR, WINDER, old LEGACY) is Issued at its full issued weight on its issue
                 # date, open or closed (spec 2.1: nothing comes back from the floor).
                 qty, day = _q3(issue.issued_weight_kg), issue.issue_date
-                where = place_at(reel, _naive_datetime(issue.created_at))
+                # Where the reel was when it went to the floor (the chosen shift of a back-dated issue). ``at``
+                # stays the real entry time: the after-count check compares it with the approval (review M2).
+                where = place_at(reel, _naive_datetime(issue_business_moment(issue)))
                 if qty and day and not (until and day > until):
                     moves.append(_book_move(reel.paper_id, day, "ISSUED", -qty, {
                         "type": "REEL_ISSUE", "id": str(issue.id), "lot": reel.reel_code, "reel_id": str(reel.id),
+                        **({"backdated": True} if getattr(issue, "backdated", False) else {}),
                         "shift": issue.shift, "section": issue.issue_section, "mode": issue.issue_mode,
                         "doc": None, "location_id": where,
                         "at": issue.created_at.isoformat() if issue.created_at else None,
@@ -998,7 +1003,8 @@ def book_item_sources(db: Session, plant_id: str, item_id: str, start: date, end
             "qty": move["qty"],
             **{key: value for key, value in source.items() if value is not None},
         })
-    rows.sort(key=lambda row: (row["day"], row.get("at") or ""))
+    # Business order within a day: Shift A, Shift B, then when it was typed in (a back-dated row in its shift).
+    rows.sort(key=lambda row: (row["day"], shift_rank(row.get("shift")), row.get("at") or ""))
     totals: dict[str, float] = {}
     for row in rows:
         totals[row["kind"]] = _q3(totals.get(row["kind"], 0.0) + row["qty"])

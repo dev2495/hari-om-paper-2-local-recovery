@@ -4,7 +4,8 @@ Reels and coils (whole, to the slitter or the winders), parchment by colour and 
 and the older issue-to-job-card moves, each with its business date, the moment it was registered, its shift,
 the material and reel / lot, the quantity in its own unit, where it went, who issued it and the rack it was
 picked from. Filters: date range (business dates), shift, material, card, person, kind. A back-dated issue (client 29 Nov
-2026) is listed on the shift it was dated to, with ``backdated``, who typed it in and when (``entered_at``). The quantities are
+2026) is listed on the shift it was dated to, with ``backdated``, who typed it in and when (``entered_at``); rows run
+newest first by business date, shift, then entry time. The quantities are
 the ones the stock book counts as Issued on the same business day. Nothing returns from the floor.
 """
 from __future__ import annotations
@@ -19,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import InventoryLocation, ItemMaster, PaperReel, ReelIssue, ReelIssueStatus, StockBatch, StockTransaction, TransactionType
+from ..services.issue_backdate import issue_business_moment, shift_rank
 from ..services.shift_rule import floor_shift_now
 from ..utils.auth import authorized_plant_ids, get_current_plant_scope, get_current_user
 from .reel_issues import shift_words
@@ -108,7 +110,8 @@ def history_rows(
             "source": "REEL_ISSUE",
             "kind": "MATERIAL" if item_type == "PARCHMENT" else "REEL",
             "day": issue.issue_date.isoformat() if issue.issue_date else None,
-            "issued_at": issue.created_at.isoformat() if issue.created_at else None,
+            # When it counts (a back-dated issue: its shift); entered_at is when it was typed in (review M2).
+            "issued_at": issue_business_moment(issue).isoformat() if issue_business_moment(issue) else None,
             "shift": issue.shift,
             "shift_label": shift_words(issue.shift, issue.issue_date),
             "item_id": str(item.id),
@@ -178,7 +181,8 @@ def history_rows(
             "entered_at": meta.get("entered_at") or (txn.created_at.isoformat() if txn.created_at else None),
         })
 
-    rows.sort(key=lambda row: (row["issued_at"] or row["day"] or "", row["id"]), reverse=True)
+    # Newest first in business order (review M2): issue date, shift (B after A), then when it was typed in.
+    rows.sort(key=lambda row: (row["day"] or "", shift_rank(row.get("shift")), row.get("entered_at") or row["issued_at"] or "", row["id"]), reverse=True)
     return rows
 
 
