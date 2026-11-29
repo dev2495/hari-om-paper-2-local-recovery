@@ -71,7 +71,7 @@ export function DataTable<T>({ rows, columns, rowKey, onRowClick, rowLabel, tota
             <tfoot className="border-t-2 border-border bg-[hsl(var(--surface-2))] font-semibold">
               <tr>
                 {columns.map((column, index) => (
-                  <td key={column.key} className={cn("px-2.5 py-2", column.align === "right" ? "text-right tabular-nums" : "")}>{totals[column.key] ?? (index === 0 ? "Total" : null)}</td>
+                  <td key={column.key} className={cn("px-2.5 py-2", column.align === "right" ? "text-right tabular-nums" : "", column.className)}>{totals[column.key] ?? (index === 0 ? "Total" : null)}</td>
                 ))}
               </tr>
             </tfoot>

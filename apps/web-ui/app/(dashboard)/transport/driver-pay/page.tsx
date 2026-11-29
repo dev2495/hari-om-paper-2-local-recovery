@@ -40,6 +40,7 @@ function DriverPayPage() {
 
   const columns: Array<TableColumn<DriverPayRow>> = [
     { key: "name", label: "Driver", value: (row) => row.driver_name, render: (row) => <span className="whitespace-nowrap font-semibold">{row.driver_name}</span> },
+    // A payment is recorded from the top button or the driver's month sheet (click the row); no per-row button, so the money columns fit.
     // Trips and km share a column so Total, Advances and Net payable fit a 1366 px screen.
     { key: "trips", label: "Trips · km", align: "right", value: (row) => row.trips, render: (row) => <span className="whitespace-nowrap">{count(row.trips)} · {km(row.km)}</span> },
     { key: "inc", label: "Incentive", align: "right", value: (row) => row.incentive, render: (row) => money(row.incentive) },
@@ -49,11 +50,8 @@ function DriverPayPage() {
     ...ADDED_KINDS.filter((kind) => rows.some((row) => pay(row, kind))).map((kind): TableColumn<DriverPayRow> => ({ key: kind, label: PAYMENT_KIND_LABEL[kind], align: "right", value: (row) => pay(row, kind), render: (row) => money(pay(row, kind)) })),
     { key: "total", label: "Total", align: "right", value: (row) => row.total, render: (row) => <span className="font-semibold">{money(row.total)}</span> },
     { key: "ADVANCE", label: "Advances", align: "right", value: (row) => pay(row, "ADVANCE"), render: (row) => (pay(row, "ADVANCE") ? `− ${money(pay(row, "ADVANCE"))}` : money(0)) },
-    { key: "net", label: "Net payable", align: "right", value: net, render: (row) => <span className="font-semibold">{money(net(row))}</span> },
-    ...(canWrite ? [{ key: "act", label: "Record payment", plain: true, render: (row: DriverPayRow) => (
-      <button type="button" className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-border px-2.5 text-[12.5px] font-semibold hover:bg-muted sm:min-h-8" aria-label={`Record a payment for ${row.driver_name}`}
-        onClick={(event) => { event.stopPropagation(); setPaying({ driverId: row.driver_id }) }}><Plus className="h-3.5 w-3.5" aria-hidden="true" />Payment</button>
-    ) }] : []),
+    // Kept in view at the right edge while the table scrolls (a month with every payment kind is wider than 1366 px).
+    { key: "net", label: "Net payable", align: "right", className: "sticky right-0 z-[1] bg-[hsl(var(--surface-2))] shadow-[-1px_0_0_hsl(var(--border))]", value: net, render: (row) => <span className="font-semibold">{money(net(row))}</span> },
   ]
   const totals: Record<string, string> = {
     trips: `${count(sum((row) => row.trips))} · ${km(sum((row) => row.km))}`, inc: money(sum((row) => row.incentive)), helper: money(sum((row) => row.helper_pay)),
