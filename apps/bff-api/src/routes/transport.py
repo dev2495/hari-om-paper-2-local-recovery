@@ -25,6 +25,7 @@ ROUTES = (
     ("GET", "/fuel-stations/{station_id}/ledger"), ("POST", "/fuel-stations/{station_id}/payments"),
     # Trips (match and attach-dispatch before /trips/{trip_id})
     ("GET", "/trips"), ("POST", "/trips"), ("GET", "/trips/match"), ("POST", "/trips/attach-dispatch/{dispatch_id}"),
+    ("GET", "/trips/unlinked"), ("GET", "/gate-sightings"),
     ("GET", "/trips/{trip_id}"), ("PATCH", "/trips/{trip_id}"), ("POST", "/trips/{trip_id}/close"), ("POST", "/trips/{trip_id}/void"),
     # Fuel, maintenance, driver pay
     ("GET", "/fuel"), ("POST", "/fuel"), ("PATCH", "/fuel/{entry_id}"), ("POST", "/fuel/{entry_id}/void"),

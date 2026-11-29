@@ -187,8 +187,44 @@ async def gate_passthrough(path: str, request: Request, token: str = Depends(get
     if request.method == "GET":
         headers["Accept"] = "*/*"
     body = await request.body()
-    return _relay(await _call(request.method, f"{INVENTORY_SERVICE_URL}/inventory/gate/{path}", headers=headers,
-                              params=dict(request.query_params), content=body or None))
+    upstream = await _call(request.method, f"{INVENTORY_SERVICE_URL}/inventory/gate/{path}", headers=headers,
+                           params=dict(request.query_params), content=body or None)
+    if request.method == "POST" and path.strip("/") == "goods-out" and upstream.status_code in (200, 201):
+        _note_goods_out(token, request, body, upstream)
+    return _relay(upstream)
+
+
+# Transport (review 29 Nov 2026): goods-out for a vehicle no. with no open trip is recorded by production-service
+# (once per vehicle per day, Transport and the plant head told). In the background, after the save: the truck is
+# never held and a transport hiccup never touches the gate.
+PRODUCTION_SERVICE_URL = os.getenv("PRODUCTION_SERVICE_URL", "http://127.0.0.1:18004")
+_BACKGROUND: set = set()
+
+
+def _note_goods_out(token: str, request: Request, body: bytes, upstream: httpx.Response) -> None:
+    try:
+        import json
+        sent = json.loads(body or b"{}")
+        saved = _json(upstream) or {}
+    except ValueError:
+        return
+    vehicle_no = str((sent or {}).get("vehicle_no") or "").strip() if isinstance(sent, dict) else ""
+    if not vehicle_no or (isinstance(saved, dict) and saved.get("created") is False):
+        return
+    entry_id = ((saved.get("entry") or {}).get("id") if isinstance(saved, dict) else None)
+    headers = _forward_headers(token, request)
+    headers["Content-Type"] = "application/json"
+
+    async def send() -> None:
+        try:
+            await http_client.post(f"{PRODUCTION_SERVICE_URL}/transport/gate-sightings", headers=headers,
+                                   json={"vehicle_no": vehicle_no, "gate_entry_id": str(entry_id) if entry_id else None}, timeout=8.0)
+        except Exception:  # noqa: BLE001 - information only
+            pass
+
+    task = asyncio.get_running_loop().create_task(send())
+    _BACKGROUND.add(task)
+    task.add_done_callback(_BACKGROUND.discard)
 
 
 # ── Public routes (no login) ───────────────────────────────────────────────────────────────────
