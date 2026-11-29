@@ -58,6 +58,9 @@ LINK_ENTITY_TYPES = (
     "DEBIT_NOTE",
     "PO",
     "WEIGHT_VARIANCE",
+    # Transport (R3, 29 Nov 2026): RC / insurance / PUC scans on the vehicle, bill photos on a maintenance entry.
+    "VEHICLE",
+    "MAINTENANCE",
 )
 
 

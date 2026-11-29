@@ -124,6 +124,8 @@ async def one_books_locked_shape(request: Request, call_next):
 # vault itself limits a watchman to their own uploads of the day).
 WATCHMAN_PATHS = (
     "/api/gate/", "/api/auth/", "/api/documents", "/api/master/reason-codes",
+    # Transport (R3, 29 Nov 2026): the goods-out panel looks up the open trip of the vehicle number typed at the gate.
+    "/api/transport/trips/match",
 )
 WATCHMAN_DENIED_AUTH = ("/api/auth/users", "/api/auth/roles", "/api/auth/audit-events", "/api/auth/plants/admin")
 
@@ -258,6 +260,8 @@ app.include_router(_documents.router, prefix="/api/documents", tags=["Doc Vault"
 from src.routes import gate as _gate  # noqa: E402  Gate (2026-11-06)
 app.include_router(_gate.router, prefix="/api/gate", tags=["Gate"])
 app.include_router(_gate.public_router, prefix="/api/public/visit", tags=["Gate public"])
+from src.routes import transport as _transport  # noqa: E402  Transport & vehicle maintenance (R3, 2026-11-29)
+app.include_router(_transport.router, prefix="/api/transport", tags=["Transport"])
 
 
 @app.get("/")

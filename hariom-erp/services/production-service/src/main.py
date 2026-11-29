@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from sqlalchemy import text
 from .database import Base, engine
 from . import entry_models
+from . import models_transport  # noqa: F401  transport tables for create_all (R3, 29 Nov 2026)
 from .routers import packing_refresh
 from .routers import card_history, dispatch, dispatch_surplus, jobs, lifecycle, operations, plan_actual, planning, planning_overview, quality, reconciliation, reel_issue, reports, entries
 from .routers import boxes_api
@@ -299,3 +300,20 @@ def stop_completion_postings():
     stop()
     from .missed_slot_worker import stop as stop_missed_slot_sweep
     stop_missed_slot_sweep()
+
+
+# Transport & vehicle maintenance (R3, 29 Nov 2026): API, and the daily reminder sweep.
+from .routers import transport as _transport  # noqa: E402
+app.include_router(_transport.router)
+
+
+@app.on_event("startup")
+def start_transport_sweep():
+    from .transport_worker import start
+    start()
+
+
+@app.on_event("shutdown")
+def stop_transport_sweep():
+    from .transport_worker import stop
+    stop()

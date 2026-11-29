@@ -1,0 +1,918 @@
+{
+  "about": "Go-live transport masters for one plant, built 29 Nov 2026 from the client's 'Vehicle Record.xlsx' and 'COMPANY VEHICLE FUEL.xlsx'. Every value marked confirm: true needs the client's word before --apply. Odometer readings stay empty until the client gives them on go-live day.",
+  "go_live_date": null,
+  "drivers": [
+    {
+      "name": "Nathulal",
+      "phone": null,
+      "licence_no": null,
+      "licence_valid_till": null,
+      "employee_code": null,
+      "default_incentive": null,
+      "confirm": false,
+      "note": "Driver on GJ-15AV-0569 in Vehicle Record.xlsx."
+    },
+    {
+      "name": "Anil Kumar",
+      "phone": null,
+      "licence_no": null,
+      "licence_valid_till": null,
+      "employee_code": null,
+      "default_incentive": null,
+      "confirm": false,
+      "note": "Driver on GJ-15AV-2011 in Vehicle Record.xlsx."
+    },
+    {
+      "name": "Dharmendra",
+      "phone": null,
+      "licence_no": null,
+      "licence_valid_till": null,
+      "employee_code": null,
+      "default_incentive": null,
+      "confirm": false,
+      "note": "Driver on GJ-15AV-2011 in Vehicle Record.xlsx."
+    },
+    {
+      "name": "Sunil",
+      "phone": null,
+      "licence_no": null,
+      "licence_valid_till": null,
+      "employee_code": null,
+      "default_incentive": null,
+      "confirm": false,
+      "note": "Driver on GJ-15AV-2167 in Vehicle Record.xlsx."
+    },
+    {
+      "name": "Jeevanlal",
+      "phone": null,
+      "licence_no": null,
+      "licence_valid_till": null,
+      "employee_code": null,
+      "default_incentive": null,
+      "confirm": false,
+      "note": "Driver on GJ-15AX-0621 in Vehicle Record.xlsx."
+    },
+    {
+      "name": "Gorelal",
+      "phone": null,
+      "licence_no": null,
+      "licence_valid_till": null,
+      "employee_code": null,
+      "default_incentive": null,
+      "confirm": false,
+      "note": "Driver on GJ-15AX-1877 in Vehicle Record.xlsx."
+    },
+    {
+      "name": "Raj",
+      "phone": null,
+      "licence_no": null,
+      "licence_valid_till": null,
+      "employee_code": null,
+      "default_incentive": null,
+      "confirm": false,
+      "note": "Driver on GJ-15AX-2916 in Vehicle Record.xlsx."
+    }
+  ],
+  "vehicles": [
+    {
+      "vehicle_no": "GJ-15AV-0569",
+      "vehicle_type": "TEMPO",
+      "make": "Tata",
+      "model": null,
+      "body_size": null,
+      "capacity_kg": null,
+      "fuel_type": "DIESEL",
+      "default_driver": "Nathulal",
+      "opening_odometer_km": null,
+      "opening_odometer_date": null,
+      "service_interval_km": null,
+      "service_interval_months": null,
+      "active": true,
+      "documents": [],
+      "confirm": true,
+      "notes": [
+        "Odometer: client to give the reading at go-live.",
+        "Sheet name says GJ-15AV-0569 but cell A1 says GJ-15AX-0569; the fuel workbook uses GJ-15AV-0569. Client to confirm the number.",
+        "History in the sheet (not imported): Date - 02/07/2026 · New Tarpaulin Sheet & Ropes (Talpatri to cover goods for trucks) - 2 Nos (1 Old & 1 New Tarpaulin)",
+        "Make differs: Vehicle Record.xlsx says Tata, the fuel summary says Eicher.",
+        "Last closing km in the fuel summary: 276,401 (an old month, not the go-live reading)."
+      ],
+      "tyres": [
+        {
+          "position": "FL",
+          "serial_no": "70267780625",
+          "make": "Meena Tyre (MRF)",
+          "fitted_on": "2025-07-18",
+          "rate": 15500.0,
+          "confirm": false,
+          "note": null
+        },
+        {
+          "position": "FR",
+          "serial_no": "70268840625",
+          "make": "Om Tyre (MRF)",
+          "fitted_on": "2025-07-20",
+          "rate": 15800.0,
+          "confirm": false,
+          "note": null
+        },
+        {
+          "position": "RLO",
+          "serial_no": "66223513125",
+          "make": "Meena Tyre (MRF)",
+          "fitted_on": "2025-08-28",
+          "rate": 15700.0,
+          "confirm": true,
+          "note": "The sheet's REAR row is taken as rear outer and the unlabelled row under it as rear inner."
+        },
+        {
+          "position": "RRO",
+          "serial_no": "66229323125",
+          "make": "Meena Tyre (MRF)",
+          "fitted_on": "2025-09-18",
+          "rate": 16100.0,
+          "confirm": true,
+          "note": "The sheet's REAR row is taken as rear outer and the unlabelled row under it as rear inner."
+        },
+        {
+          "position": "RLI",
+          "serial_no": "70267850625",
+          "make": "Om Tyre (MRF)",
+          "fitted_on": "2025-07-20",
+          "rate": 15800.0,
+          "confirm": true,
+          "note": "The sheet's REAR row is taken as rear outer and the unlabelled row under it as rear inner."
+        },
+        {
+          "position": "RRI",
+          "serial_no": "66273753125",
+          "make": "Meena Tyre (MRF)",
+          "fitted_on": "2025-09-18",
+          "rate": 16100.0,
+          "confirm": true,
+          "note": "The sheet's REAR row is taken as rear outer and the unlabelled row under it as rear inner."
+        },
+        {
+          "position": "STEPNEY",
+          "serial_no": "66051564925",
+          "make": "MEENA TYRE HOUSE (MRF) (Bill No-1647)",
+          "fitted_on": "2026-06-19",
+          "rate": 15200.0,
+          "confirm": false,
+          "note": "Replaces 66155772623 (left-hand record in the sheet). Fitted date typed as text in the sheet (read as day/month/year)."
+        }
+      ],
+      "battery": null,
+      "sources": [
+        "Vehicle Record.xlsx › GJ15AV0569 TATA DIESEL",
+        "COMPANY VEHICLE FUEL.xlsx › SUMMERY OF ALL TEMPO"
+      ]
+    },
+    {
+      "vehicle_no": "GJ-15AV-2011",
+      "vehicle_type": "TEMPO",
+      "make": "Eicher",
+      "model": null,
+      "body_size": null,
+      "capacity_kg": null,
+      "fuel_type": "DIESEL",
+      "default_driver": "Anil Kumar",
+      "opening_odometer_km": null,
+      "opening_odometer_date": null,
+      "service_interval_km": null,
+      "service_interval_months": null,
+      "active": true,
+      "documents": [],
+      "confirm": true,
+      "notes": [
+        "Odometer: client to give the reading at go-live.",
+        "History in the sheet (not imported): Date - 06/07/2026 · New Tarpaulin Sheet & Ropes (Talpatri to cover goods for trucks) - 2 Nos (1 Old & 1 New Tarpaulin)",
+        "Two drivers on the sheet (Anil Kumar, Dharmendra); Anil Kumar is set as the default driver.",
+        "Last closing km in the fuel summary: 222,777 (an old month, not the go-live reading)."
+      ],
+      "tyres": [
+        {
+          "position": "FL",
+          "serial_no": "6015694424",
+          "make": "Meena Tyre - MRF",
+          "fitted_on": "2024-11-09",
+          "rate": 11050.0,
+          "confirm": false,
+          "note": null
+        },
+        {
+          "position": "FR",
+          "serial_no": "6027514524",
+          "make": "Meena Tyre - MRF",
+          "fitted_on": "2024-11-09",
+          "rate": 11050.0,
+          "confirm": false,
+          "note": null
+        },
+        {
+          "position": "RLO",
+          "serial_no": "57121022123",
+          "make": null,
+          "fitted_on": null,
+          "rate": null,
+          "confirm": true,
+          "note": "The sheet's REAR row is taken as rear outer and the unlabelled row under it as rear inner. Fitted date or rate not in the sheet."
+        },
+        {
+          "position": "RRO",
+          "serial_no": "90123971822",
+          "make": null,
+          "fitted_on": null,
+          "rate": null,
+          "confirm": true,
+          "note": "The sheet's REAR row is taken as rear outer and the unlabelled row under it as rear inner. Fitted date or rate not in the sheet."
+        },
+        {
+          "position": "RLI",
+          "serial_no": "57114172123",
+          "make": null,
+          "fitted_on": null,
+          "rate": null,
+          "confirm": true,
+          "note": "The sheet's REAR row is taken as rear outer and the unlabelled row under it as rear inner. Fitted date or rate not in the sheet."
+        },
+        {
+          "position": "RRI",
+          "serial_no": "57016724524",
+          "make": "Meena tyre (MRF)",
+          "fitted_on": "2024-11-20",
+          "rate": 12650.0,
+          "confirm": true,
+          "note": "The sheet's REAR row is taken as rear outer and the unlabelled row under it as rear inner."
+        },
+        {
+          "position": "STEPNEY",
+          "serial_no": "164754220",
+          "make": null,
+          "fitted_on": null,
+          "rate": null,
+          "confirm": true,
+          "note": "Serial read as a number from the sheet; check the tyre for a lost leading zero. Fitted date or rate not in the sheet."
+        }
+      ],
+      "battery": {
+        "serial_no": null,
+        "make": null,
+        "fitted_on": "2026-10-29",
+        "rate": null,
+        "confirm": true,
+        "note": "Sheet line: 'Date - 29/10/2026 · Battery Exchanged'. No serial number in the sheet; client to read it off the battery."
+      },
+      "sources": [
+        "Vehicle Record.xlsx › GJ15AV2011 EICHER DIESEL",
+        "COMPANY VEHICLE FUEL.xlsx › SUMMERY OF ALL TEMPO"
+      ]
+    },
+    {
+      "vehicle_no": "GJ-15AV-2167",
+      "vehicle_type": "TEMPO",
+      "make": "Eicher",
+      "model": null,
+      "body_size": null,
+      "capacity_kg": null,
+      "fuel_type": "DIESEL",
+      "default_driver": "Sunil",
+      "opening_odometer_km": null,
+      "opening_odometer_date": null,
+      "service_interval_km": null,
+      "service_interval_months": null,
+      "active": true,
+      "documents": [],
+      "confirm": false,
+      "notes": [
+        "Odometer: client to give the reading at go-live.",
+        "Last closing km in the fuel summary: 253,869 (an old month, not the go-live reading)."
+      ],
+      "tyres": [
+        {
+          "position": "FL",
+          "serial_no": "6079660725",
+          "make": "Meena Tyre (MRF)",
+          "fitted_on": "2025-03-04",
+          "rate": 11050.0,
+          "confirm": false,
+          "note": null
+        },
+        {
+          "position": "FR",
+          "serial_no": "9005930823",
+          "make": "Meena Tyre (MRF)",
+          "fitted_on": "2023-03-28",
+          "rate": 11000.0,
+          "confirm": false,
+          "note": null
+        },
+        {
+          "position": "RLO",
+          "serial_no": "57002122722",
+          "make": null,
+          "fitted_on": null,
+          "rate": null,
+          "confirm": true,
+          "note": "The sheet's REAR row is taken as rear outer and the unlabelled row under it as rear inner. Fitted date or rate not in the sheet."
+        },
+        {
+          "position": "RRO",
+          "serial_no": "57112520423",
+          "make": "Meena Tyre (MRF)",
+          "fitted_on": "2023-03-03",
+          "rate": 12800.0,
+          "confirm": true,
+          "note": "The sheet's REAR row is taken as rear outer and the unlabelled row under it as rear inner."
+        },
+        {
+          "position": "RLI",
+          "serial_no": "114204522",
+          "make": null,
+          "fitted_on": null,
+          "rate": null,
+          "confirm": true,
+          "note": "Serial read as a number from the sheet; check the tyre for a lost leading zero. The sheet's REAR row is taken as rear outer and the unlabelled row under it as rear inner. Fitted date or rate not in the sheet."
+        },
+        {
+          "position": "RRI",
+          "serial_no": "57042080523",
+          "make": "Meena Tyre (MRF)",
+          "fitted_on": "2023-03-03",
+          "rate": 12800.0,
+          "confirm": true,
+          "note": "The sheet's REAR row is taken as rear outer and the unlabelled row under it as rear inner."
+        },
+        {
+          "position": "STEPNEY",
+          "serial_no": "57398522722",
+          "make": null,
+          "fitted_on": null,
+          "rate": null,
+          "confirm": false,
+          "note": "Fitted date or rate not in the sheet."
+        }
+      ],
+      "battery": null,
+      "sources": [
+        "Vehicle Record.xlsx › GJ15AV2167 EICHER DIESEL",
+        "COMPANY VEHICLE FUEL.xlsx › SUMMERY OF ALL TEMPO"
+      ]
+    },
+    {
+      "vehicle_no": "GJ-15AV-7527",
+      "vehicle_type": "TEMPO",
+      "make": "Eicher",
+      "model": null,
+      "body_size": null,
+      "capacity_kg": null,
+      "fuel_type": "CNG",
+      "default_driver": null,
+      "opening_odometer_km": null,
+      "opening_odometer_date": null,
+      "service_interval_km": null,
+      "service_interval_months": null,
+      "active": true,
+      "documents": [],
+      "confirm": false,
+      "notes": [
+        "Odometer: client to give the reading at go-live.",
+        "History in the sheet (not imported): Date - 05/07/2026 · New Tarpaulin Sheet & Ropes (Talpatri to cover goods for trucks) - 2 Nos (1 Old & 1 New Tarpaulin)",
+        "Last closing km in the fuel summary: 116,398 (an old month, not the go-live reading)."
+      ],
+      "tyres": [
+        {
+          "position": "FL",
+          "serial_no": "6072273025",
+          "make": "Meena Tyre (MRF)",
+          "fitted_on": "2025-08-11",
+          "rate": 11150.0,
+          "confirm": false,
+          "note": null
+        },
+        {
+          "position": "FR",
+          "serial_no": "6073243125",
+          "make": "Meena Tyre (MRF)",
+          "fitted_on": "2025-08-11",
+          "rate": 11150.0,
+          "confirm": false,
+          "note": null
+        },
+        {
+          "position": "RLO",
+          "serial_no": "1168632326",
+          "make": "UNITED (APOLLO)",
+          "fitted_on": "2026-06-18",
+          "rate": 10170.0,
+          "confirm": true,
+          "note": "Replaces 57148721222 (left-hand record in the sheet). The sheet's REAR row is taken as rear outer and the unlabelled row under it as rear inner."
+        },
+        {
+          "position": "RRO",
+          "serial_no": "1168602326",
+          "make": "UNITED (APOLLO)",
+          "fitted_on": "2026-06-18",
+          "rate": 10170.0,
+          "confirm": true,
+          "note": "Replaces 57148531222 (left-hand record in the sheet). The sheet's REAR row is taken as rear outer and the unlabelled row under it as rear inner."
+        },
+        {
+          "position": "RLI",
+          "serial_no": "2969301726",
+          "make": "UNITED (APOLLO)",
+          "fitted_on": "2026-06-18",
+          "rate": 10170.0,
+          "confirm": true,
+          "note": "Replaces 052932622 (left-hand record in the sheet). The sheet's REAR row is taken as rear outer and the unlabelled row under it as rear inner."
+        },
+        {
+          "position": "RRI",
+          "serial_no": "2990021726",
+          "make": "UNITED (APOLLO)",
+          "fitted_on": "2026-06-18",
+          "rate": 10170.0,
+          "confirm": true,
+          "note": "Replaces 90149391822 (left-hand record in the sheet). The sheet's REAR row is taken as rear outer and the unlabelled row under it as rear inner."
+        },
+        {
+          "position": "STEPNEY",
+          "serial_no": "57112551122",
+          "make": null,
+          "fitted_on": null,
+          "rate": null,
+          "confirm": false,
+          "note": "Fitted date or rate not in the sheet."
+        }
+      ],
+      "battery": {
+        "serial_no": null,
+        "make": "Amaron Black BL 130RMF (N 120)",
+        "fitted_on": "2026-10-28",
+        "rate": 8051.0,
+        "confirm": true,
+        "note": "Sheet line: 'Date - 28/10/2026 · New Battery- Amaron Black BL 130RMF (N 120) · Total Bill - 8051'. No serial number in the sheet; client to read it off the battery."
+      },
+      "sources": [
+        "Vehicle Record.xlsx › GJ15AV7527 EICHER CNG",
+        "COMPANY VEHICLE FUEL.xlsx › SUMMERY OF ALL TEMPO"
+      ]
+    },
+    {
+      "vehicle_no": "GJ-15AX-0621",
+      "vehicle_type": "TEMPO",
+      "make": "SML",
+      "model": null,
+      "body_size": null,
+      "capacity_kg": null,
+      "fuel_type": "CNG",
+      "default_driver": "Jeevanlal",
+      "opening_odometer_km": null,
+      "opening_odometer_date": null,
+      "service_interval_km": null,
+      "service_interval_months": null,
+      "active": true,
+      "documents": [],
+      "confirm": false,
+      "notes": [
+        "Odometer: client to give the reading at go-live.",
+        "History in the sheet (not imported): Date - 06/07/2026 · New Tarpaulin Sheet & Ropes (Talpatri to cover goods for trucks) - 2 Nos (1 Old & 1 New Tarpaulin)",
+        "Last closing km in the fuel summary: 77,777 (an old month, not the go-live reading)."
+      ],
+      "tyres": [
+        {
+          "position": "FL",
+          "serial_no": "602217362",
+          "make": "Meena Tyre (MRF)",
+          "fitted_on": "2025-09-24",
+          "rate": 9300.0,
+          "confirm": true,
+          "note": "Serial read as a number from the sheet; check the tyre for a lost leading zero."
+        },
+        {
+          "position": "FR",
+          "serial_no": "6115323625",
+          "make": "Meena Tyre (MRF)",
+          "fitted_on": "2025-09-24",
+          "rate": 9300.0,
+          "confirm": false,
+          "note": null
+        },
+        {
+          "position": "RLO",
+          "serial_no": "6025042326",
+          "make": "MEENA TYRE HOUSE (MRF) (SUPERMILLER 99)",
+          "fitted_on": "2026-06-11",
+          "rate": 9492.0,
+          "confirm": true,
+          "note": "Replaces 57312773923 (left-hand record in the sheet). The sheet's REAR row is taken as rear outer and the unlabelled row under it as rear inner."
+        },
+        {
+          "position": "RRO",
+          "serial_no": "M6120072826",
+          "make": "MEENA TYRE HOUSE",
+          "fitted_on": "2026-08-17",
+          "rate": 10254.0,
+          "confirm": true,
+          "note": "Replaces 57248244023 (left-hand record in the sheet). The sheet's REAR row is taken as rear outer and the unlabelled row under it as rear inner."
+        },
+        {
+          "position": "RLI",
+          "serial_no": "6062592326",
+          "make": "MEENA TYRE HOUSE (MRF) (SUPERMILLER 99)",
+          "fitted_on": "2026-06-11",
+          "rate": 9492.0,
+          "confirm": true,
+          "note": "Replaces 57274784023 (left-hand record in the sheet). The sheet's REAR row is taken as rear outer and the unlabelled row under it as rear inner."
+        },
+        {
+          "position": "RRI",
+          "serial_no": "M6112683226",
+          "make": "MEENA TYRE HOUSE",
+          "fitted_on": "2026-08-17",
+          "rate": 8813.0,
+          "confirm": true,
+          "note": "Replaces 57076054023 (left-hand record in the sheet). The sheet's REAR row is taken as rear outer and the unlabelled row under it as rear inner."
+        },
+        {
+          "position": "STEPNEY",
+          "serial_no": "90103193823",
+          "make": null,
+          "fitted_on": null,
+          "rate": null,
+          "confirm": false,
+          "note": "Fitted date or rate not in the sheet."
+        }
+      ],
+      "battery": null,
+      "sources": [
+        "Vehicle Record.xlsx › GJ15AX0621 SML GAS",
+        "COMPANY VEHICLE FUEL.xlsx › SUMMERY OF ALL TEMPO"
+      ]
+    },
+    {
+      "vehicle_no": "GJ-15AX-1877",
+      "vehicle_type": "TEMPO",
+      "make": "SML",
+      "model": null,
+      "body_size": null,
+      "capacity_kg": null,
+      "fuel_type": "CNG",
+      "default_driver": "Gorelal",
+      "opening_odometer_km": null,
+      "opening_odometer_date": null,
+      "service_interval_km": null,
+      "service_interval_months": null,
+      "active": true,
+      "documents": [],
+      "confirm": false,
+      "notes": [
+        "Odometer: client to give the reading at go-live.",
+        "History in the sheet (not imported): Date - 07/07/2026 · New Tarpaulin Sheet & Ropes (Talpatri to cover goods for trucks) - 2 Nos (1 Old & 1 New Tarpaulin)",
+        "Last closing km in the fuel summary: 84,625 (an old month, not the go-live reading)."
+      ],
+      "tyres": [
+        {
+          "position": "FL",
+          "serial_no": "57495470326",
+          "make": null,
+          "fitted_on": null,
+          "rate": null,
+          "confirm": false,
+          "note": "Fitted date or rate not in the sheet."
+        },
+        {
+          "position": "FR",
+          "serial_no": "57481130326",
+          "make": null,
+          "fitted_on": null,
+          "rate": null,
+          "confirm": false,
+          "note": "Fitted date or rate not in the sheet."
+        },
+        {
+          "position": "RLO",
+          "serial_no": "57406293426",
+          "make": "Meena Tyre House",
+          "fitted_on": "2026-09-10",
+          "rate": 10550.0,
+          "confirm": true,
+          "note": "Replaces 57442210825 (left-hand record in the sheet). The sheet's REAR row is taken as rear outer and the unlabelled row under it as rear inner."
+        },
+        {
+          "position": "RRO",
+          "serial_no": "57305022825",
+          "make": "Meena Tyre (MRF)",
+          "fitted_on": "2025-07-19",
+          "rate": null,
+          "confirm": true,
+          "note": "The sheet's REAR row is taken as rear outer and the unlabelled row under it as rear inner. Fitted date or rate not in the sheet."
+        },
+        {
+          "position": "RLI",
+          "serial_no": "57474900825",
+          "make": "Meena Tyre (MRF)",
+          "fitted_on": "2025-03-15",
+          "rate": 12650.0,
+          "confirm": true,
+          "note": "Fitted date typed as text in the sheet (read as day/month/year). The sheet's REAR row is taken as rear outer and the unlabelled row under it as rear inner."
+        },
+        {
+          "position": "RRI",
+          "serial_no": "57305062825",
+          "make": "Meena Tyre (MRF)",
+          "fitted_on": "2025-07-19",
+          "rate": 12750.0,
+          "confirm": true,
+          "note": "The sheet's REAR row is taken as rear outer and the unlabelled row under it as rear inner."
+        },
+        {
+          "position": "STEPNEY",
+          "serial_no": "3053622024",
+          "make": "Compeny",
+          "fitted_on": "2024-07-31",
+          "rate": null,
+          "confirm": false,
+          "note": "Fitted date or rate not in the sheet."
+        }
+      ],
+      "battery": null,
+      "sources": [
+        "Vehicle Record.xlsx › GJ15AX1877 SML GAS",
+        "COMPANY VEHICLE FUEL.xlsx › SUMMERY OF ALL TEMPO"
+      ]
+    },
+    {
+      "vehicle_no": "GJ-15AX-2916",
+      "vehicle_type": "TEMPO",
+      "make": "SML",
+      "model": null,
+      "body_size": null,
+      "capacity_kg": null,
+      "fuel_type": "CNG",
+      "default_driver": "Raj",
+      "opening_odometer_km": null,
+      "opening_odometer_date": null,
+      "service_interval_km": null,
+      "service_interval_months": null,
+      "active": true,
+      "documents": [],
+      "confirm": false,
+      "notes": [
+        "Odometer: client to give the reading at go-live.",
+        "History in the sheet (not imported): Date - 08/07/2026 · New Tarpaulin Sheet & Ropes (Talpatri to cover goods for trucks)",
+        "Last closing km in the fuel summary: 66,898 (an old month, not the go-live reading)."
+      ],
+      "tyres": [
+        {
+          "position": "FL",
+          "serial_no": "3087252124",
+          "make": "Company",
+          "fitted_on": "2024-10-31",
+          "rate": null,
+          "confirm": false,
+          "note": "Fitted date or rate not in the sheet."
+        },
+        {
+          "position": "FR",
+          "serial_no": "158790226",
+          "make": "UNITED (CEAT)",
+          "fitted_on": "2026-06-17",
+          "rate": 8898.0,
+          "confirm": true,
+          "note": "Replaces 3050792024 (left-hand record in the sheet). Serial read as a number from the sheet; check the tyre for a lost leading zero."
+        },
+        {
+          "position": "RLO",
+          "serial_no": "2692722126",
+          "make": "UNITED (APOLLO)",
+          "fitted_on": "2026-06-17",
+          "rate": 10170.0,
+          "confirm": true,
+          "note": "Replaces 3052552024 (left-hand record in the sheet). The sheet's REAR row is taken as rear outer and the unlabelled row under it as rear inner."
+        },
+        {
+          "position": "RRO",
+          "serial_no": "3080471726",
+          "make": "UNITED (APOLLO)",
+          "fitted_on": "2026-06-17",
+          "rate": 10170.0,
+          "confirm": true,
+          "note": "Replaces 3155262224 (left-hand record in the sheet). The sheet's REAR row is taken as rear outer and the unlabelled row under it as rear inner."
+        },
+        {
+          "position": "RLI",
+          "serial_no": "2878131726",
+          "make": "UNITED (APOLLO)",
+          "fitted_on": "2026-06-17",
+          "rate": 10170.0,
+          "confirm": true,
+          "note": "Replaces 3181342324 (left-hand record in the sheet). The sheet's REAR row is taken as rear outer and the unlabelled row under it as rear inner."
+        },
+        {
+          "position": "RRI",
+          "serial_no": "0590282226",
+          "make": "UNITED (APOLLO)",
+          "fitted_on": "2026-06-17",
+          "rate": 10170.0,
+          "confirm": true,
+          "note": "Replaces 3030492524 (left-hand record in the sheet). The sheet's REAR row is taken as rear outer and the unlabelled row under it as rear inner."
+        },
+        {
+          "position": "STEPNEY",
+          "serial_no": "3172962424",
+          "make": "Company",
+          "fitted_on": "2024-10-31",
+          "rate": null,
+          "confirm": false,
+          "note": "Fitted date typed as text in the sheet (read as day/month/year). Fitted date or rate not in the sheet."
+        }
+      ],
+      "battery": null,
+      "sources": [
+        "Vehicle Record.xlsx › GJ15AX2916 SML GAS",
+        "COMPANY VEHICLE FUEL.xlsx › SUMMERY OF ALL TEMPO"
+      ]
+    },
+    {
+      "vehicle_no": "FORKLIFT-1",
+      "vehicle_type": "FORKLIFT",
+      "make": null,
+      "model": null,
+      "body_size": null,
+      "capacity_kg": null,
+      "fuel_type": "DIESEL",
+      "default_driver": null,
+      "opening_odometer_km": null,
+      "opening_odometer_date": null,
+      "service_interval_km": null,
+      "service_interval_months": null,
+      "active": true,
+      "documents": [],
+      "confirm": true,
+      "notes": [
+        "Odometer: client to give the reading at go-live.",
+        "The forklift has no registration number in the sheet; FORKLIFT-1 is a placeholder. Client to confirm the number, make and fuel (diesel assumed).",
+        "The forklift has an hour meter, not an odometer: odometer stays empty."
+      ],
+      "tyres": [
+        {
+          "position": "FL",
+          "serial_no": "HP000058741",
+          "make": "HP",
+          "fitted_on": "2026-10-31",
+          "rate": 10889.83,
+          "confirm": true,
+          "note": "Forklift sheet lists 4 tyres changed on 31 Oct 2026 with no positions; positions are assumed in sheet order (HP pair front, SP pair rear)."
+        },
+        {
+          "position": "FR",
+          "serial_no": "ST000132748",
+          "make": "ST",
+          "fitted_on": "2026-10-31",
+          "rate": 10889.83,
+          "confirm": true,
+          "note": "Forklift sheet lists 4 tyres changed on 31 Oct 2026 with no positions; positions are assumed in sheet order (HP pair front, SP pair rear)."
+        },
+        {
+          "position": "RL",
+          "serial_no": "SP000078806",
+          "make": "SP",
+          "fitted_on": "2026-10-31",
+          "rate": 14406.78,
+          "confirm": true,
+          "note": "Forklift sheet lists 4 tyres changed on 31 Oct 2026 with no positions; positions are assumed in sheet order (HP pair front, SP pair rear)."
+        },
+        {
+          "position": "RR",
+          "serial_no": "SP000043754",
+          "make": "SP",
+          "fitted_on": "2026-10-31",
+          "rate": 14406.78,
+          "confirm": true,
+          "note": "Forklift sheet lists 4 tyres changed on 31 Oct 2026 with no positions; positions are assumed in sheet order (HP pair front, SP pair rear)."
+        }
+      ],
+      "battery": null,
+      "sources": [
+        "Vehicle Record.xlsx › Forklift"
+      ]
+    },
+    {
+      "vehicle_no": "GJ-06Z-6070",
+      "vehicle_type": "TEMPO",
+      "make": null,
+      "model": null,
+      "body_size": null,
+      "capacity_kg": null,
+      "fuel_type": "DIESEL",
+      "default_driver": null,
+      "opening_odometer_km": null,
+      "opening_odometer_date": null,
+      "service_interval_km": null,
+      "service_interval_months": null,
+      "active": false,
+      "documents": [],
+      "confirm": true,
+      "notes": [
+        "Odometer: client to give the reading at go-live.",
+        "Only an old trip sheet (GJ06Z6070, 2020–2022) in the fuel workbook; loaded as inactive. Client to confirm or drop it."
+      ],
+      "tyres": [],
+      "battery": null,
+      "sources": [
+        "COMPANY VEHICLE FUEL.xlsx › GJ06Z6070"
+      ]
+    },
+    {
+      "vehicle_no": "GJ-15AT-1296",
+      "vehicle_type": "TEMPO",
+      "make": null,
+      "model": null,
+      "body_size": null,
+      "capacity_kg": null,
+      "fuel_type": "DIESEL",
+      "default_driver": null,
+      "opening_odometer_km": null,
+      "opening_odometer_date": null,
+      "service_interval_km": null,
+      "service_interval_months": null,
+      "active": false,
+      "documents": [],
+      "confirm": true,
+      "notes": [
+        "Odometer: client to give the reading at go-live.",
+        "Only an old trip sheet (GJ15AT1296, 2020–2022) in the fuel workbook; loaded as inactive. Client to confirm or drop it."
+      ],
+      "tyres": [],
+      "battery": null,
+      "sources": [
+        "COMPANY VEHICLE FUEL.xlsx › GJ15AT1296"
+      ]
+    },
+    {
+      "vehicle_no": "GJ-15AV-3657",
+      "vehicle_type": "TEMPO",
+      "make": "SML",
+      "model": null,
+      "body_size": null,
+      "capacity_kg": null,
+      "fuel_type": "CNG",
+      "default_driver": null,
+      "opening_odometer_km": null,
+      "opening_odometer_date": null,
+      "service_interval_km": null,
+      "service_interval_months": null,
+      "active": false,
+      "documents": [],
+      "confirm": true,
+      "notes": [
+        "Odometer: client to give the reading at go-live.",
+        "In the fuel summary but not in Vehicle Record.xlsx, and not in its latest months; loaded as inactive. Client to confirm whether it still runs.",
+        "Last closing km in the fuel summary: 172,535 (an old month, not the go-live reading).",
+        "The 2022 summary sheets write it GJ-15AV-3567; its own sheet and later summaries say GJ-15AV-3657."
+      ],
+      "tyres": [],
+      "battery": null,
+      "sources": [
+        "COMPANY VEHICLE FUEL.xlsx › SUMMERY OF ALL TEMPO"
+      ]
+    },
+    {
+      "vehicle_no": "GJ-15AV-7865",
+      "vehicle_type": "TEMPO",
+      "make": "Eicher",
+      "model": null,
+      "body_size": null,
+      "capacity_kg": null,
+      "fuel_type": "CNG",
+      "default_driver": null,
+      "opening_odometer_km": null,
+      "opening_odometer_date": null,
+      "service_interval_km": null,
+      "service_interval_months": null,
+      "active": false,
+      "documents": [],
+      "confirm": true,
+      "notes": [
+        "Odometer: client to give the reading at go-live.",
+        "In the fuel summary but not in Vehicle Record.xlsx, and not in its latest months; loaded as inactive. Client to confirm whether it still runs.",
+        "Last closing km in the fuel summary: 89,769 (an old month, not the go-live reading)."
+      ],
+      "tyres": [],
+      "battery": null,
+      "sources": [
+        "COMPANY VEHICLE FUEL.xlsx › SUMMERY OF ALL TEMPO"
+      ]
+    }
+  ],
+  "fuel_stations": [
+    {
+      "name": "Tanu Motors",
+      "has_account": true,
+      "opening_balance": null,
+      "confirm": true,
+      "note": "CNG credit account ('ACCOUNT OF TANU MOTORS' in the GAS REFELING TEMPO sheet). Client to give the balance owed on go-live day."
+    }
+  ]
+}

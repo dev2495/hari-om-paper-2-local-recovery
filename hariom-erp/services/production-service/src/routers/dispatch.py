@@ -48,6 +48,7 @@ ORCHESTRATION_SNAPSHOT_KEYS = {
     "seal_request",
     "sales_dispatch_ref",
     "box_ref_scope",
+    "transport_link",
 }
 
 
@@ -381,6 +382,8 @@ def _customer_challan_party(customer: Optional[dict]) -> dict[str, Any]:
         "billing_address": billing, "address": shipping, "ship_state": ship_state, "ship_state_code": ship_code,
         "contact_name": _clean(customer.get("dispatch_contact_name") or customer.get("primary_contact_name")),
         "contact_phone": _clean(customer.get("dispatch_contact_phone") or customer.get("primary_contact_phone")),
+        # One-way route km from the customer master (transport R3): the trip's planned km. Not printed.
+        "route_km": _number(customer.get("route_km")),
     })
 
 
@@ -432,11 +435,10 @@ def _require_challan_document(*, db: Session, job_card: JobCard, snapshot: dict[
         gaps.append("the customer of this order is not in the customer master for this plant (Masters › Customers)")
     elif not customer.get("address"):
         gaps.append(f"the dispatch (ship-to) street address of {customer_name} is not in the customer master (Masters › Customers)")
-    transporter = snapshot.get("transporter") if isinstance(snapshot.get("transporter"), dict) else {}
-    if not _clean(transporter.get("vehicle_no")):
-        gaps.append("the vehicle number is empty")
-    if not _clean(transporter.get("name")):
-        gaps.append("the transporter name is empty")
+    # Transport (R3, 29 Nov 2026): a challan with snapshot.transport follows its mode's rule; older snapshots keep
+    # the old one (vehicle number + transporter name in snapshot.transporter).
+    from ..services.transport import transport_seal_gaps
+    gaps.extend(transport_seal_gaps(snapshot))
     items = snapshot.get("items") if isinstance(snapshot.get("items"), list) else []
     first = items[0] if items and isinstance(items[0], dict) else {}
     net_weight = _number(first.get("net_weight"))
@@ -525,6 +527,21 @@ def _post_sales_request(*, path: str, token: str, plant_id: str, payload: dict[s
     except ValueError as exc:
         raise HTTPException(status_code=502, detail=f"{action} returned malformed JSON") from exc
     return result if isinstance(result, dict) else {}
+
+
+def _attach_transport(db: Session, dispatch: Dispatch, job_card: JobCard, snapshot: dict[str, Any], current_user: dict) -> dict[str, Any]:
+    """Put the challan on its trip in the seal's own transaction (transport R3, 29 Nov 2026).
+
+    A savepoint keeps a transport problem out of the seal: the challan seals anyway with
+    ``transport_link = {status: FAILED, error}``, and Transport › Trips can retry it
+    (POST /transport/trips/attach-dispatch/{id}). A challan already on a trip (Resume shipment) is left as it is.
+    """
+    try:
+        from ..services.transport import attach_safely
+        return attach_safely(db, dispatch=dispatch, job_card=job_card, snapshot=snapshot, user=current_user)
+    except Exception as exc:  # noqa: BLE001 - never fail a seal on transport
+        return {**snapshot, "transport_link": {"status": "FAILED", "error": str(exc)[:500] or exc.__class__.__name__,
+                                               "retry": f"/transport/trips/attach-dispatch/{dispatch.id}"}}
 
 
 def _persist_dispatch_failure(
@@ -810,6 +827,7 @@ def _create_or_update_dispatch(payload,db,plant_id,current_user):
 
         dispatch_snapshot["orchestration_state"] = "SUCCESS"
         dispatch_snapshot["orchestration_error"] = None
+        dispatch_snapshot = _attach_transport(db, dispatch, job_card, dispatch_snapshot, current_user)
         dispatch.dispatch_snapshot = dict(dispatch_snapshot)
         _safe_flag_modified(dispatch, "dispatch_snapshot")
         dispatch.status = "SEALED"
@@ -903,6 +921,7 @@ def _seal_box_challan(*, db, job_card, dispatch, idem, payload, plant_id, plant_
             dispatch_snapshot["sales_dispatch_status"] = "POSTED"
         dispatch_snapshot["orchestration_state"] = "SUCCESS"
         dispatch_snapshot["orchestration_error"] = None
+        dispatch_snapshot = _attach_transport(db, dispatch, job_card, dispatch_snapshot, current_user)
         dispatch.dispatch_snapshot = dict(dispatch_snapshot)
         _safe_flag_modified(dispatch, "dispatch_snapshot")
         dispatch.status = "SEALED"

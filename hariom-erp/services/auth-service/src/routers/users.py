@@ -103,7 +103,7 @@ GATE_DEPARTMENTS = [
     ("STORES", "Stores", ("Store", "GRN", "RMIssue")),
     ("QUALITY", "Quality", ("QC", "InwardQC", "InProcessQC")),
     ("PLANNING", "Planning", ("Planner",)),
-    ("DISPATCH", "Dispatch", ("Dispatch",)),
+    ("DISPATCH", "Dispatch", ("Dispatch", "Transport")),
     ("SALES", "Sales", ("Sales",)),
     ("ADMIN", "Office / admin", ("Admin",)),
     ("PRODUCTION", "Production floor", ("Operator",)),
