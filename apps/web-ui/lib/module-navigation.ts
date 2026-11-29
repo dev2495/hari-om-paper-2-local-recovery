@@ -182,6 +182,14 @@ export const MODULE_NAVIGATION: Record<string, ModuleLink[]> = {
       "href": "/production/reconciliation/limits"
     }
   ],
+  // Purchase planner (R2, 29 Nov 2026): the planner, open POs, the RM inward calendar (propose and approve)
+  // and expected arrivals as tabs of one purchase-planning place.
+  "/purchase/scheduler": [
+    { name: "Purchase planner", href: "/purchase/scheduler", roles: ["Store", "Planner", "PlantManager", "GRN"] },
+    { name: "Open POs", href: "/purchase/open-orders", roles: ["Store", "Planner", "PlantManager", "GRN"] },
+    { name: "RM inward calendar", href: "/purchase/scheduler/calendar", roles: ["Store", "Planner", "PlantManager", "GRN"] },
+    { name: "Expected arrivals", href: "/purchase/supplier-deliveries", roles: ["Store", "Planner", "PlantManager", "GRN"] },
+  ],
   // Stores & inventory, one entry per job with its pages as tabs (review 3 Nov 2026). A tab carries the
   // roles of its page, so nobody loses a page they could open before.
   "/purchase/inward": [

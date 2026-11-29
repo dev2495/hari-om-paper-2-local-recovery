@@ -7,7 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Ban, CheckCircle2, ChevronDown, Clock3, IndianRupee, PackageCheck, PencilLine, Printer, Send, XCircle } from "lucide-react"
 
 import { DeliveryDates, ScheduledBanner, SendSheet, SendStateWords, SentChip, SourceBadge, deliveryRows, rateNames } from "@/components/procurement/rm-calendar/desk"
-import { CHANNEL_LABEL, istDateTime, istDay, longDate, personName, qty as qtyText, rateText } from "@/components/procurement/rm-calendar/format"
+import { CHANNEL_LABEL, dayLabel, istDateTime, istDay, longDate, personName, qty as qtyText, rateText } from "@/components/procurement/rm-calendar/format"
 import type { DeskOrder } from "@/lib/api-rm-calendar"
 
 import { EmptyState } from "@/components/erp/shell"
@@ -18,6 +18,8 @@ import { useVendors } from "@/hooks/use-master-data"
 import { purchaseApi } from "@/lib/api"
 import { ReasonPicker, useReasonChoice } from "@/components/reasons"
 import type { PurchaseOrder } from "@/lib/procurement-types"
+import { PoDocumentView } from "@/components/procurement/open-orders/po-document"
+import { useOrderDocument } from "@/hooks/use-open-orders"
 
 // Drafts made before 28 Oct 2026 say "the dated schedule below", but the dates print above the terms.
 const deliveryTerms = (value?: string | null) => (value && value.includes("dated schedule below") ? "Delivery on the dates in the delivery schedule above." : value || "As agreed")
@@ -59,6 +61,8 @@ export default function PurchaseOrderDetailPage() {
   const orderQuery = useQuery({ queryKey: ["purchase-v2", "order", activePlant, params.id], queryFn: () => purchaseApi.getOrder(params.id), enabled: Boolean(activePlant && activePlant !== "ALL") && Boolean(params.id) })
   const order = orderQuery.data?.data as (PurchaseOrder & DeskOrder) | undefined
   const vendorsQuery = useVendors({ include_inactive: true })
+  // R2: the saved document in the client's format (letterhead, two-row descriptions, numbered terms).
+  const orderDocument = useOrderDocument(order?.id)
   const history = useQuery({ queryKey: ["purchase-v2", "history", params.id, activePlant], queryFn: () => purchaseApi.getOrderHistory(params.id), enabled: Boolean(activePlant && activePlant !== "ALL") && Boolean(order) })
 
   const refresh = () => { queryClient.invalidateQueries({ queryKey: ["purchase-v2"] }); queryClient.invalidateQueries({ queryKey: ["purchase"] }) }
@@ -141,6 +145,11 @@ export default function PurchaseOrderDetailPage() {
         <SendStateWords order={order} />
       </div>
       <ScheduledBanner order={order} />
+      {order.open_order_id ? (
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-signal-cyan-line bg-signal-cyan-soft px-4 py-2.5 text-[13px] text-signal-cyan-ink" data-testid="po-against-open-po">
+          <span>Against open P.O. <Link href={`/purchase/open-orders/${order.open_order_id}`} className="font-semibold underline underline-offset-2">{order.open_order_no || "open PO"}</Link>{order.delivery_date ? <> · Delivery <span className="font-semibold">{dayLabel(order.delivery_date)} {order.delivery_date.slice(0, 4)}</span></> : null}{order.unscheduled ? " · unscheduled (made at the gate)" : ""}</span>
+        </p>
+      ) : null}
       {order.metadata_json?.resend_reason && !order.sent_at ? <MessageBar tone="info">{order.metadata_json.resend_reason}. Revision {order.current_revision_no} has to go to the vendor again.</MessageBar> : null}
       <QuantityLotStrip ordered={quantityByUnit("ordered")} received={quantityByUnit("received")} open={quantityByUnit("open")}
         lots={order.lines.reduce((sum, line) => sum + Number(line.received_unit_count || 0), 0)}
@@ -149,6 +158,7 @@ export default function PurchaseOrderDetailPage() {
         <DeliveryDates order={order} canConfirm={canSend} onNotice={(tone, text) => { setNotice({ tone, text }); refresh() }} />
       </WorkPanel>
       <WorkPanel title="Saved purchase document" description="This is what the vendor sees and what prints." action={<StateBadge value={order.status} />}>
+        {orderDocument.data ? <PoDocumentView doc={orderDocument.data} /> : (
         <section className="po-print rounded-xl border border-border p-5">
           <div className="flex flex-wrap justify-between gap-4 border-b border-border pb-5"><div><p className="text-[12px] font-semibold text-signal-cyan-ink">Amigo Industries Unit-2</p><h2 className="mt-2 text-2xl font-semibold text-foreground">Purchase Order</h2></div><div className="text-right text-sm"><p className="font-semibold text-foreground">{order.po_no}</p><p className="mt-1 text-muted-foreground">Date {indianDate(order.po_date) || "-"} · Revision {order.current_revision_no}</p></div></div>
           <div className="grid gap-4 border-b border-border py-4 text-sm md:grid-cols-2"><div data-testid="po-supplier-block"><p className="text-[12px] font-semibold text-muted-foreground">Supplier</p><p className="mt-1 font-semibold text-foreground">{order.supplier_name}</p>{saved.supplier_legal_name && saved.supplier_legal_name !== order.supplier_name ? <p className="text-xs text-muted-foreground">{saved.supplier_legal_name}</p> : null}<p className="mt-1 max-w-xl text-xs leading-5 text-muted-foreground">{saved.supplier_address || "Address as per vendor master"}</p><dl className="mt-2 grid max-w-xl grid-cols-[64px_minmax(0,1fr)] gap-x-2 gap-y-0.5 text-xs">{supplierFacts.map(([label, value]) => <div key={label} className="contents"><dt className="text-muted-foreground">{label}</dt><dd className={label === "GSTIN" || label === "PAN" ? "font-mono font-semibold text-foreground" : "text-foreground"}>{value}</dd></div>)}</dl>{masterGstMissing ? <p className="no-print mt-2 text-xs text-signal-amber-ink">This revision was saved without a GSTIN. The vendor master now has {masterVendor.gst_no}: make a new revision (Edit / vendor change) to print it.</p> : null}</div><div className="md:text-right"><p className="text-[12px] font-semibold text-muted-foreground">Delivery</p><p className="mt-1 font-semibold text-foreground">Expected {indianDate(order.expected_date as any) || "As agreed"}</p><p className="mt-1 text-xs text-muted-foreground">Status {stateWord(order.status)} · Category {order.category.replaceAll("_", "/")}</p></div></div>
@@ -159,6 +169,7 @@ export default function PurchaseOrderDetailPage() {
           <div className="mt-5 grid gap-2 border-t border-border pt-4 text-xs leading-5 text-muted-foreground"><p><strong>Payment:</strong> {(order as any).payment_terms || "As agreed"}</p><p><strong>Freight:</strong> {(order as any).freight_terms || "As agreed"}</p><p><strong>Tax:</strong> {(order as any).tax_terms || "As applicable"}</p><p><strong>Delivery:</strong> {deliveryTerms((order as any).delivery_terms)}</p><p><strong>Test report:</strong> {(order as any).test_report_terms || "Attach with delivery"}</p><p><strong>Special instruction:</strong> {(order as any).special_instruction || "—"}</p></div>
           <div className="mt-10 grid grid-cols-2 gap-10 pt-8 text-xs text-muted-foreground"><div className="border-t border-input pt-2">Prepared / checked by<p className="mt-1 text-[13px] font-medium text-foreground" data-testid="po-prepared-by">{preparedBy || (history.isLoading ? "…" : "—")}</p></div><div className="border-t border-input pt-2 text-right">For Amigo Industries Unit-2<p className="mt-1 text-[12px]">{history.isLoading ? "…" : approvedBy}</p></div></div>
         </section>
+        )}
       </WorkPanel>
 
 

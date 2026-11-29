@@ -9,6 +9,8 @@ import { RoleGate } from "@/components/workspace/role-gate"
 const DESK_ROUTES: Array<{ prefix: string; roles: string[] }> = [
   { prefix: "/purchase/inward", roles: ["GRN"] },
   { prefix: "/purchase/scheduler", roles: ["GRN"] },
+  // GRN reads open POs (and makes an unscheduled dated PO from one on Goods inward).
+  { prefix: "/purchase/open-orders", roles: ["GRN"] },
   // QC (the Quality role) reads receipts too, so Inspect from a GRN reaches the main QC user.
   { prefix: "/purchase/receipts", roles: ["GRN", "InwardQC", "QC"] },
   { prefix: "/purchase/supplier-deliveries", roles: ["GRN"] },

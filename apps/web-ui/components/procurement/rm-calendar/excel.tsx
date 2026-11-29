@@ -6,6 +6,7 @@ import { Download, FileSpreadsheet, Upload } from "lucide-react"
 import { Field, MessageBar, fieldClass, primaryButton, secondaryButton } from "@/components/procurement/procurement-shell"
 import { useProposeArrivals } from "@/hooks/use-rm-calendar"
 import { apiErrorText, type ArrivalInput, type CalendarData, type CalendarMaterial } from "@/lib/api-rm-calendar"
+import type { OpenOrderExcelRow } from "@/lib/api-open-orders"
 import { scheduleImportFactor } from "@/lib/material-schedule"
 import { parseScheduleSheet, type ScheduleSourceCell } from "@/lib/schedule-workbook"
 import { cn } from "@/lib/utils"
@@ -46,7 +47,7 @@ function save(blob: Blob, name: string) {
  * the client's workbook layout. Import: the client's schedule workbook (first dated block, one
  * column per material) becomes proposals for the Owner, never approved arrivals.
  */
-export function ExcelSheet({ open, onOpenChange, data, materials, classLabel, canImport, vendors, onDone }: {
+export function ExcelSheet({ open, onOpenChange, data, materials, classLabel, canImport, vendors, onDone, openOrders }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   data: CalendarData
@@ -55,6 +56,8 @@ export function ExcelSheet({ open, onOpenChange, data, materials, classLabel, ca
   canImport: boolean
   vendors: Vendor[]
   onDone: (notice: Notice) => void
+  /** Purchase planner: open PO balances per grade, as an extra sheet. */
+  openOrders?: OpenOrderExcelRow[]
 }) {
   const [sheets, setSheets] = useState<ParsedSheet[]>([])
   const [sheetName, setSheetName] = useState("")
@@ -173,6 +176,15 @@ export function ExcelSheet({ open, onOpenChange, data, materials, classLabel, ca
     }
     grid.getColumn(1).numFmt = "dd mmm yyyy"
     grid.getColumn(1).width = 14
+    if (openOrders) {
+      const balances = workbook.addWorksheet("Open PO balances")
+      balances.addRow(["Open PO", "Vendor", "Material code", "Material", "Rate (₹/kg)", "Qty (kg)", "Called off (kg)", "Received (kg)", "Balance (kg)"]).font = { bold: true }
+      for (const row of openOrders) {
+        balances.addRow([row.open_po_no, row.supplier_name, row.item_code, row.item_name, row.rate ?? null, row.qty_kg ?? null, row.called_off_kg, row.received_kg, row.balance_kg ?? null])
+      }
+      balances.columns.forEach((column, index) => { column.width = [14, 28, 16, 32, 12, 12, 14, 14, 14][index] || 14 })
+      balances.views = [{ state: "frozen", ySplit: 1 }]
+    }
     const buffer = await workbook.xlsx.writeBuffer()
     save(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `rm-inward-calendar-${classLabel.toLowerCase()}-${data.days[0]}.xlsx`)
   }
@@ -193,7 +205,7 @@ export function ExcelSheet({ open, onOpenChange, data, materials, classLabel, ca
       <div className="space-y-5">
         <section className="space-y-2 rounded-xl border border-border bg-[hsl(var(--surface-2))] p-3.5">
           <p className="text-[13.5px] font-semibold text-foreground">Download this view</p>
-          <p className="text-[12.5px] leading-5 text-muted-foreground">{materials.length} material{materials.length === 1 ? "" : "s"} ({classLabel}), {data.days.length} days: need, counted arrivals, QC stock, proposals and the balance per day, every arrival, and an arrivals grid in the workbook layout.</p>
+          <p className="text-[12.5px] leading-5 text-muted-foreground">{materials.length} material{materials.length === 1 ? "" : "s"} ({classLabel}), {data.days.length} days: need, counted arrivals, QC stock, proposals and the balance per day, every arrival, and an arrivals grid in the workbook layout.{openOrders ? ` Plus the open PO balances (${openOrders.length} line${openOrders.length === 1 ? "" : "s"}).` : ""}</p>
           <button type="button" className={secondaryButton} disabled={!materials.length} onClick={download}><Download className="h-4 w-4" aria-hidden="true" />Download Excel</button>
         </section>
 

@@ -76,6 +76,12 @@ export const INTELLIGENCE_REPORTS: Array<{
     audience: "inventory",
   },
   {
+    href: "/purchase/reports/vendor-on-time",
+    title: "Vendor on-time deliveries",
+    description: "Per vendor and month: dated POs due, received on time and in full (OTIF), late, short or still open; gate-made POs counted apart.",
+    audience: "inventory",
+  },
+  {
     href: "/reports/loss",
     title: "Supplier & Reel Performance",
     description: "Vendor lead time, reel weight variance, GSM/BF compliance, supplier-side defect Pareto.",
