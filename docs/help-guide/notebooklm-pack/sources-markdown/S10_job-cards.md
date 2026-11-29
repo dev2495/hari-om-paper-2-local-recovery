@@ -142,7 +142,7 @@ What you see:
 
 1. **Page list**: **Page 1 · front** (header, then winding, oven, process line, dispatch and tolerances one below the other), **Page 2 · back** (the order's spec sheet, turned to fit the portrait page), and a tick box for **Page 3** (production and QC log: every run and every reading; ticked by default once the card has runs).
 2. Print hint: "A4 portrait · two-sided, flip on long edge · scale 100%" and the **Print Job Card** button.
-3. **Front header**: plant logo, "JOB CARD" (with Hindi), JC No., SO number, colour, and a **QR code**. Scanning the QR with a phone opens this card's floor entry page.
+3. **Front header**: plant logo, "JOB CARD" (with Hindi), JC No., SO number, colour, and a **QR code**. The colour is the parchment colour exactly as saved in the master (for example "RED / WHITE STRIPE" prints in full). Only the parchment supplier is left out, and only when the text after the last " / " is the name of a vendor in Masters › Parchment. Scanning the QR with a phone opens this card's floor entry page.
 4. **Header grid**: Date, Customer, Mandrel, Lot Number, Size, Colour, Order Qty, Denier, Weight / Pc, Required C.S, Pcs / Bamboo, Remarks.
 5. **Stage blocks** (Winder, Oven, Process line, Dispatch, Stage QC): shift, operator, supervisor sign, output, reject and accepted qty, start and end time, cycle time, and reading rows with the allowed band printed above each column.
 6. **Footnotes**: "†" marks a run entered before the planner placed the stage, on another machine, or before the slitting record; "✗" marks a reading outside its limit, "saved and flagged for QC, not held".
@@ -218,6 +218,17 @@ Roles: everyone who can open the card.
 4. Click **Print N labels**. The print is counted on each box; stock never changes. Reprint any time.
 5. Stick each label on its box. Mark nothing by hand: the part box label already says **PART BOX**.
 
+### How to print box stickers before packing (Box labels page)
+Roles: Store, Planner, Plant Manager, Owner, Admin. Where: Sidebar > Production > **Box labels** (/production/box-labels).
+
+1. Open **Box labels**. The list **Open job cards** shows every released card that is not completed, with the boxes its release needs (released pcs divided by the spec's pcs per box, rounded up) plus 5 spare labels. Find a card with **Find a job card**, and filter **Not printed** or **All open**. A card whose spec has no pcs per box says **No qty per box on spec**; set it in Specifications › Packing setup.
+2. Click the card. The page shows its labels, the serials already printed and the **Print record**. Pick the **Label size** (A4 sheet of 6 labels, 2 x 3, and others) and the range (**From label no.** to **To label no.**).
+3. Print. Each label has the plant heading, customer, size, colour (the full parchment colour as in the master), qty, **LOT NO.** (the job card number), the box serial and a QR with the box code. A part box label says PART BOX.
+4. Every print is recorded first (who, when, which serials). Printing a serial that was printed before is a **reprint** and needs a **Reprint reason** (list **Label reprint**). Printing never makes boxes or stock.
+
+[Screenshot "box-labels-queue": Box labels queue of open job cards]
+*Figure: Box labels: the list of open job cards with the boxes each needs, how many labels are printed, a find box and the Not printed / All open switch.*
+
 ### How to open a box by its QR
 1. Point any phone camera at the box label's QR, or open **Scan** in the app and scan it. Typing the box code (for example B2610315-001) in Scan works too.
 2. The box page opens (log in if asked; the plant at the top must be the box's plant).
@@ -250,6 +261,7 @@ Roles: Owner, Admin, Plant Manager, Planner, Operator.
 - **Reopen** gives the returned pcs back to the card only if the order still has them unreleased and is not short-closed or cancelled; otherwise it is refused with the reason. (BLOCKS.)
 - **Who closes**: Plant Manager, Owner or Admin. **Who reopens**: Owner or Admin, with an **Entry correction** reason code.
 - **Boxes**: full boxes of the spec's qty per box from QC-cleared Process good pcs; the remainder at Process close is a part box. A Process run whose pcs are already in a box cannot be voided. (AUTOMATIC; BLOCKS the void.)
+- **Colour on the card and labels (29 Nov 2026).** The job card (front and back) and the box label print the full parchment colour name as it is in the master. The supplier name is dropped only when the text after the last " / " matches a vendor in Masters › Parchment, never by cutting at the first slash. (AUTOMATIC.)
 - **Box labels** count prints only and never change stock. (AUTOMATIC.)
 - **Only holds placed on purpose stop a card.** A hold placed by the plant head, QC, Owner or Admin on the Quality pages stops the next stage and dispatch, and its box postings wait. Holds are released only by the plant head, Owner or Admin. (BLOCKS.)
 - **Card done** when Process is closed and no box is left packed (all shipped or kept as surplus). (AUTOMATIC.)
@@ -292,9 +304,13 @@ The totals reconcile: 100 + 5 returned to the order + 295 pcs in 7 boxes = 400 p
 
 **Q: Why has no box been packed yet, although Process logged pcs?** A: The run's QC readings are not done (2 per required check), or the spec has no qty per box. Log the readings, or ask the Owner or Admin to set the packing on **Packing setup**.
 
+**Q: Why does the card show "No qty per box on spec" on the Box labels page?** A: The spec has no pieces per box, so the number of stickers cannot be worked out. Fill it in Specifications › Packing setup.
+
 **Q: I printed a box label twice. Is there extra stock now?** A: No. A print is only counted on the box. Stock comes only from packing.
 
 **Q: Why can't I void this Process run?** A: Its pcs are already in a box. Correct it another way with the supervisor; the box and its stock stay as they are.
+
+**Q: The colour on the card is longer than before (for example "RED / WHITE STRIPE").** A: Since 29 Nov the card prints the colour exactly as in the parchment master. Before, anything after a slash was cut off. If a supplier name still shows, check that the vendor is spelled the same in Masters › Parchment and in the colour.
 
 **Q: Why can't I close the stage?** A: The close dialog says why. Usually QC readings are short ("I.D. 1/2"), runs are still with the supervisor, or no reason was chosen for a short close. Only Plant Manager, Owner or Admin can confirm a close.
 

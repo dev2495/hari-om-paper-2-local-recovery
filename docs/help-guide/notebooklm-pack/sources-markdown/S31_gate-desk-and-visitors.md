@@ -1,5 +1,5 @@
 HARI OM TUBEOS HELP GUIDE - Chapter 31: Gate desk and visitors
-Section: Gate and documents. Accurate as of 8 November 2026. Hari Om TubeOS is the ERP for a paper tube plant (sales orders, planning, shop floor, quality, purchasing, stores, reports).
+Section: Gate, documents and transport. Accurate as of 8 November 2026. Hari Om TubeOS is the ERP for a paper tube plant (sales orders, planning, shop floor, quality, purchasing, stores, reports).
 Screenshots named in this file are in the visual handbook (Hari-Om-TubeOS-Help-Guide.html or .pdf), chapter 31.
 
 # Gate desk and visitors
@@ -162,6 +162,8 @@ Roles: Watchman (also Plant Manager, Owner, Admin).
 1. Open **Goods out** (**+ Goods out**).
 2. Photograph the **Tally bill** and **Our challan** (tap **Add page** for more pages or a second challan).
 3. Type the **Vehicle no.** and tap **Gone out**. The time is taken at that moment. Do not wait for the upload; the truck can leave.
+3a. While you type the vehicle number, a line under it shows the trip: green "Trip TR/26/0412 · 2 challans · SO/26/11/14 Sharma Tubes Pvt Ltd, … · 2,000 kg · Anil Kumar" when the number matches a company vehicle's open trip, or amber "No open trip for this vehicle. Let it go; Transport checks it." It is information only. The truck is never held, and you type nothing more.
+
 4. Store and Dispatch get "Goods out at the gate · GE-…". Store (or Dispatch, or the plant head) links the photos to the challan(s) on the dispatch register (**Gone out at the gate**, button **Link challan**) and types or confirms the Tally bill number. See the Dispatch chapter.
 
 ### How to file an expense bill (Bills inbox)
@@ -200,6 +202,7 @@ Roles: Plant Manager, Owner, Admin.
 - **BLOCKS:** a watchman login opens only the gate desk; the server refuses every other page. A watchman sees only the entries they made today.
 - **BLOCKS:** a bill in needs at least one photo and a kind; **Other** needs a few words. A bill cannot be saved on an **Out only** gate.
 - **BLOCKS:** goods out needs the Tally bill photo, the challan photo and the vehicle number.
+- **NEVER BLOCKS (trip match):** the goods-out entry and the **Gone out at the gate** cards on the dispatch register show the vehicle's open trip and its challans when the number matches, and an amber note when it does not. A mismatch is flagged for Transport; the truck goes anyway. A failed lookup shows nothing rather than a false "no trip".
 - **BLOCKS:** a visitor needs a 10-digit Indian mobile, a name of at least 2 letters, a purpose (Other needs a note) and whom to meet. People 1 to 50. One mobile number can have at most 3 open visits; the 4th self check-in is refused ("Please speak to the watchman at the gate").
 - **BLOCKS:** only a visitor waiting at the gate can be let in or denied; only a visitor inside can be marked out. Deny needs a **Gate entry denied** reason.
 - **BLOCKS:** only the host (the person, their department, the plant head, Owner or Admin) can reply to a visitor notification.
@@ -230,6 +233,8 @@ Saturday, Main gate, watchman Ramesh.
 | GE-2611-030 | Goods out, GJ 06 TT 4410 | Linked to challan DC/26/V-1189 |
 
 ## Common questions
+**Q: The gate screen says "No open trip for this vehicle". Do I stop the truck?** A: No. Let it go. It means no company trip is open for that number (the challan may be a transporter's vehicle or a customer pickup, or the number was typed differently). Transport checks it later.
+
 **Q: Do I have to type the bill number or the Tally bill number at the gate?** A: No. The watchman only takes photos, taps the kind and (for goods out) types the vehicle number. Store reads the numbers from the photo later.
 
 **Q: The network is down. Can the truck go?** A: Yes. Save the entry; the photos stay on the phone and upload when the network is back. Keep the phone on and on the network. The desk shows what is still to upload.

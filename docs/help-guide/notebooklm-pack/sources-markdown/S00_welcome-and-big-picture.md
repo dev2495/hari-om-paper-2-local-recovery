@@ -16,6 +16,7 @@ Screenshots named in this file are in the visual handbook (Hari-Om-TubeOS-Help-G
 - **Any stage can close short.** The pcs not made go back to the sales order at once; Sales releases them again or short closes the order.
 - **Every "why" is a reason code** picked from Masters › Reason codes, with an optional note.
 - **The gate photographs, the office links.** The watchman photographs every bill coming in and the papers of every truck going out; Store links them to the GRN or the challan. Every bill, challan and photo is kept in the **Doc Vault** and never deleted.
+- **Buying is open PO first, dated PO second** (29 Nov 2026), and **every dispatch records how the goods left** (company vehicle, transporter, 2/4-wheeler or customer pickup), so trips, fuel and maintenance give the transport cost per kg.
 - Numbers are made by the system: SO numbers, job card numbers, PO numbers, GRN (inward) numbers and reel labels. You never type them.
 - Every page shows plain status words (for example **Ready to release**, **Running**, **Waiting for QC**). The cheat sheet below lists them.
 
@@ -33,12 +34,12 @@ The customer's PO becomes a **sales order**. A second person approves it (the Ow
 
 
 Flow diagram: BUY → STORE → FEED
-Steps: 1. RM inward calendar (done by Planner/Store) -> 2. Owner approves arrivals (done by Owner) - draft PO -> 3. Purchase order (done by Store) -> 4. PO approval (done by Owner/Admin) -> 5. Bill photographed at the gate (done by Watchman) -> 6. Goods inward / GRN (done by GRN/Store) - one label per reel -> 7. Incoming QC, weigh every reel (done by Inward QC) -> 8. Stock - usable -> 9. Reel and material issue (done by RM issue)
+Steps: 1. Open PO (done by Owner) -> 2. Book deliveries on the Purchase planner (done by Planner/Store/Owner) - dated PO -> 3. Owner approves (done by Owner) - if booked by the desk -> 4. Purchase order (done by Store) -> 5. PO approval (done by Owner/Admin) -> 6. Bill photographed at the gate (done by Watchman) -> 7. Goods inward / GRN (done by GRN/Store) - one label per reel -> 8. Incoming QC, weigh every reel (done by Inward QC) -> 9. Stock - usable -> 10. Reel and material issue (done by RM issue)
 If it goes wrong after 'Incoming QC, weigh every reel': 1. Reading out of band, Hold or Reject -> 2. Lot held -> 3. Re-inspect, concession or return to supplier (done by QC/Plant Manager)
 If it goes wrong after 'Incoming QC, weigh every reel': 1. Bill weighed short -> 2. Owner decides or debit note drafted (done by Owner)
 
 
-Raw material demand from orders and planned job cards is compared with stock day by day on the **RM inward calendar**. Arrivals the Owner approves become draft POs. Stores receive goods against the approved PO, every reel or coil gets its own label, and the lot waits for incoming QC. Only QC-cleared stock can be issued. Issue is to the floor by shift (never to a machine or a job card) and everything issued is used in full; nothing returns from the floor.
+The Owner raises an **open PO** with a vendor (grades, rates, total kg). Raw material demand from orders and planned job cards is compared with stock on the **Purchase planner**, and the desk books dated deliveries from the open PO; each becomes a normal PO that prints in the client's format. (Grades with no open PO still use the **RM inward calendar**, where arrivals the Owner approves become draft POs.) Stores receive goods against the approved PO, every reel or coil gets its own label, and the lot waits for incoming QC. Only QC-cleared stock can be issued. Issue is to the floor by shift (never to a machine or a job card) and everything issued is used in full; nothing returns from the floor.
 
 
 Flow diagram: Where the two loops meet
@@ -152,8 +153,9 @@ What you see:
 | Overview | Dashboard, Inbox, Guide | Every other page; handoffs arrive in the Inbox. |
 | Operations | Orders, Job Cards, Job card manager, Planner, Log output, Log QC, Month-end close | Orders release job cards; Planner places them; Log output and Log QC fill them. |
 | Quality | QC desk, Incoming QC, In-process QC, Holds & inspections, Customer complaints, Material standards, Process stage rules, Production season | Incoming QC clears stock for issue; stage rules set floor tolerances. |
-| Purchasing | Purchase orders, RM inward calendar, Expected arrivals, Create purchase order, Purchase requisitions, PO approvals, Invoice differences, Debit notes, Purchase reports | Approved POs are received in Goods inward. |
+| Purchasing | Purchase orders, Purchase planner, Open POs, RM inward calendar, Expected arrivals, Create purchase order, Purchase requisitions, PO approvals, Invoice differences, Debit notes, Purchase reports | Approved POs are received in Goods inward. |
 | Stores & inventory | Goods inward (with At the gate), GRN register & labels, Doc Vault, Reel & coil issue, Material issue, Issue history, Stock counts & book, Opening stock, Inventory, Genealogy, Manual FG, Stock alerts, RM Costing, Dispatch | Issue feeds the floor; Dispatch ships finished job cards. |
+| Transport | Trips, Fuel, Maintenance, Driver pay, Reports, Vehicles & drivers (Masters › Transport) | Challans join trips; trips, fuel and maintenance feed the ₹/kg, mileage and vehicle cost reports. |
 | Gate | Gate desk, Bills inbox, Gate register, Gates & QR posters | Gate bills go to Goods inward (Store) or the Bills inbox; goods-out photos go to the dispatch register. |
 | Design | Specifications | Specs feed sales order lines, job cards and month-end use. |
 | Reports | Intelligence and role reports | Read only. |
@@ -208,8 +210,9 @@ Sharma Tubes Pvt Ltd sends PO GOLIVE-PO-118 for 5,000 pcs of 76.4 x 81 x 150 at 
 - Log output and QC entry
 - Quality
 - Purchase orders, PO approvals and requisitions
-- RM inward calendar and expected arrivals
+- Purchase planner, RM inward calendar and expected arrivals
 - Goods inward, GRN register and labels
 - Issue to the floor: reels, coils and materials
 - Stock counts, stock book, locations and opening stock
+- Transport and vehicles
 - A day in the life

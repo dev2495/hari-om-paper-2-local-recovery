@@ -179,6 +179,9 @@ For each vendor and month: dated POs due, **On time in full** (the share receive
 | **Tyre life** | Km run per tyre and position since fitting, and ₹ per 1,000 km. |
 | **Transporter payable** | Freight per transporter per month with trip, LR and bill numbers. |
 
+![Alt: Vendor on-time deliveries report](../screens/vendor-on-time.jpg)
+*Figure: Vendor on-time deliveries: From month, To month (hint: this month, so far) and Vendor, six tiles (Due, On time in full, Late, Short, Still open, Unscheduled), the OTIF line labelled for the current month so far, and the definitions at the bottom. This copy shows the empty state when no dated PO is due.*
+
 ### Tooling ledger (/reports/tooling)
 ![Tooling ledger with definitions, available assets, grinding cycles and output](../screens/report-tooling.jpg)
 *Figure: The Tooling Ledger. Tiles: Active definitions 16 (visible in spec dropdowns), Available assets 1 (ready for issue), Grinding cycles 0 (blade assets outside), Actual output 0 (recorded against QR assets). A Category Status Matrix (Blade 8, Holder 2, Notch 4, V + Flat 2, all ACTIVE) and a Top Usage panel are shown.*

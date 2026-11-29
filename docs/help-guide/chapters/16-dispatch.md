@@ -171,6 +171,9 @@ Roles: Dispatch, Owner, Admin (plant head too). Masters for vehicles, drivers an
 3. If the trip link fails, the challan is still sealed and the Transport section shows **Transport not linked — Retry**. Press **Retry**. Nothing is held back.
 4. The trip is then closed by the transport desk with km and expenses (Transport chapter).
 
+![Alt: Challan Transport section](../screens/dispatch-challan-transport.jpg)
+*Figure: the challan's Transport section with the four choices and the company vehicle fields, and the line "Starts a new trip · opening km 1,350 km (last reading)".*
+
 ### How to print or reprint a challan
 1. On the register, click **Challan 1: … pcs** or **View challan**.
 2. Use the print button on the challan page. Sales can print sealed challans too.

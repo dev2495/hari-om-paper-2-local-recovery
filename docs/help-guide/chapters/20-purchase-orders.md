@@ -99,6 +99,15 @@ Roles: Store, Plant Manager, Owner, Admin. (A Planner who opens the page is told
 6. Click **Add line** for each further material. The **Draft total** updates.
 7. Check the terms, then click **Save PO draft**. The system checks every line has a material, a quantity above 0 and a rate of 0 or more; otherwise you see "Select a vendor and complete every material, quantity and rate before saving." The PO opens with its new number, status **Draft**, and one dated delivery row per line.
 
+![Alt: Open POs list](../screens/open-orders.jpg)
+*Figure: Open POs: one row per open PO with vendor, grades, total, called off, received, balance and next delivery.*
+
+![Alt: New open PO form](../screens/open-order-new.jpg)
+*Figure: New open PO: Vendor and quantity, Materials with Rate, Quantity, Width, Diameter and COBB per grade, terms, and Save and activate (Owner).*
+
+![Alt: An open PO page with grades and balances](../screens/open-order-detail.jpg)
+*Figure: an open PO page: Status, vendor, made by and approved by (by name), the Total, Called off, Received and Balance tiles with a bar, and the Grades table with each grade's rate, quantity and called off, received, balance. Buttons: Schedule delivery, Amend, Print PDF, Short close.*
+
 ### How to raise an open PO
 Roles: Store, Planner, Plant Manager, Owner, Admin (GRN and others only read).
 1. Open **Purchasing › Open POs** and click **New open PO**.

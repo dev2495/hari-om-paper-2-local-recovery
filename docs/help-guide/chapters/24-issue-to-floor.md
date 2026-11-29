@@ -79,6 +79,12 @@ What you see:
 
 ## Step by step
 
+![Alt: Reel and coil issue with the Issued on picker](../screens/reel-issue-issued-on.jpg)
+*Figure: Reel & coil issue with the Issued on strip: a date box, Shift A 08-20 and Shift B 20-08 buttons, a Now clock, and the line "Now — Shift A · 29 Nov … Issued late? Pick the date and shift it really went to the floor."*
+
+![Alt: Material issue with the Issued on picker](../screens/material-issue-issued-on.jpg)
+*Figure: Material issue desk with the same Issued on strip.*
+
 ### How to issue reels and coils to the floor
 Roles: RMIssue, Store, Plant Manager, Owner, Admin.
 1. Open **Reel & coil issue**.

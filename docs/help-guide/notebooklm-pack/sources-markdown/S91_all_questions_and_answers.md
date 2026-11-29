@@ -163,9 +163,13 @@ Accurate as of 8 November 2026.
 
 **Q: Why has no box been packed yet, although Process logged pcs?** A: The run's QC readings are not done (2 per required check), or the spec has no qty per box. Log the readings, or ask the Owner or Admin to set the packing on **Packing setup**.
 
+**Q: Why does the card show "No qty per box on spec" on the Box labels page?** A: The spec has no pieces per box, so the number of stickers cannot be worked out. Fill it in Specifications › Packing setup.
+
 **Q: I printed a box label twice. Is there extra stock now?** A: No. A print is only counted on the box. Stock comes only from packing.
 
 **Q: Why can't I void this Process run?** A: Its pcs are already in a box. Correct it another way with the supervisor; the box and its stock stay as they are.
+
+**Q: The colour on the card is longer than before (for example "RED / WHITE STRIPE").** A: Since 29 Nov the card prints the colour exactly as in the parchment master. Before, anything after a slash was cut off. If a supplier name still shows, check that the vendor is spelled the same in Masters › Parchment and in the colour.
 
 **Q: Why can't I close the stage?** A: The close dialog says why. Usually QC readings are short ("I.D. 1/2"), runs are still with the supervisor, or no reason was chosen for a short close. Only Plant Manager, Owner or Admin can confirm a close.
 
@@ -243,6 +247,10 @@ Accurate as of 8 November 2026.
 
 **Q: Why can't Store issue this reel?** A: Either QC has not weighed and accepted it yet, or it is held (Hold, Reject, or a reading out of band). QC must weigh and accept it, re-check it, the plant head concede it, or Store return it.
 
+**Q: COBB was set in the master but the checks page says "No rule for every line". Is it lost?** A: No. The band is on one paper line (for example KRAFT-230-18BF, 105–125 s) and is used for that line. The text only says there is no rule for all lines. A KRAFT-230 lot read at 130 s is flagged. Click **Set one rule for every line** if you want COBB checked on every paper.
+
+**Q: I pressed Accept by mistake and saved. Can I undo it?** A: Use **Change decision** (QC, Plant Manager or Owner) with a reason, to move it to Hold or Reject, as long as the reel is not issued. Store and Inward QC cannot.
+
 **Q: Do I have to enter GSM, moisture and the other checks?** A: No. Every check is optional now. Only the actual weight is needed, and only to Accept. If you do enter a reading and it is out of band, the reel is held.
 
 **Q: I typed 11750 instead of 1175 and saved.** A: Click the pencil (**Re-weigh**), type 1175, pick WC-TYPO and save. The bill's weight check is worked out again.
@@ -313,6 +321,12 @@ Accurate as of 8 November 2026.
 
 **Q: I sealed the wrong boxes.** A: A sealed challan cannot be changed. Speak to the Owner or Admin about a correction; do not make a second challan for the same boxes.
 
+**Q: The challan says "Transport not linked — Retry".** A: The challan is sealed and the truck can go. Only the link to the trip failed. Press **Retry**; if it keeps failing tell the plant head. Until it links, the trip and cost reports will not show this challan.
+
+**Q: The vehicle I need is not in the list.** A: Vehicles are added in Masters › Transport (plant head or Transport role). For a one-off hired vehicle choose **Transporter** and type its number.
+
+**Q: Two customers on one run. What do I do?** A: Make each challan with the same company vehicle. The second one joins the first one's open trip, and the trip's cost is shared by kg.
+
 **Q: Why can only 300 pcs ship when the order released 400?** A: Winding closed short and gave 100 pcs back to the order. The card may ship only what is still released on it; Sales handles the 100 pcs on the order.
 
 **Q: The net weight is empty.** A: The spec has no tube weight. Type the net weight in kg.
@@ -321,6 +335,14 @@ Accurate as of 8 November 2026.
 ## From chapter 20: Purchase orders, PO approvals and requisitions
 
 **Q: Why can't I see the New purchase order button?** A: Only Store, Plant Manager, Owner and Admin make POs. A Planner proposes arrivals on the RM inward calendar; when the Owner approves them, the draft PO is made automatically.
+
+**Q: What is the difference between an open PO and a dated PO?** A: The open PO is the agreement (grades, rates, total kg). A dated PO is one delivery called off from it, with exact kg and a date, and it is what the vendor receives and the GRN uses. See the Purchase planner chapter.
+
+**Q: The Owner has not approved my open PO. Can I still book a delivery?** A: No. It is "Waiting for the Owner" in PO approvals. Ask him to approve it first.
+
+**Q: The PO will not approve and says to fill the rate.** A: A line has no rate or a rate of 0. Use **Edit / vendor change** and fill it.
+
+**Q: Where do I change the PO terms or the letterhead on the print?** A: System › Plants › **Purchase order print** (Owner or Admin).
 
 **Q: Where do I type the PO number?** A: You don't. The system gives the next RP-PM or OT number when you save the draft, and it never changes, even after revisions.
 
@@ -339,7 +361,21 @@ Accurate as of 8 November 2026.
 **Q: I changed a sent PO. Does the vendor get it automatically?** A: No. The PO shows "Revision 2 approved; send it again". Use **Send again**.
 
 
-## From chapter 21: RM inward calendar and expected arrivals
+## From chapter 21: Purchase planner, RM inward calendar and expected arrivals
+
+**Q: Where did the RM inward calendar go?** A: It is still there: the tab **RM inward calendar** on the planner, or /purchase/scheduler/calendar. It is for proposing arrivals of grades that no open PO carries. Old links with the review view open it directly.
+
+**Q: Schedule says "No open PO carries this grade".** A: Raise an open PO that includes the grade, or make a one-off PO from **Create purchase order**, or propose an arrival on the RM inward calendar.
+
+**Q: I booked a delivery but cannot send it to the vendor.** A: You are not the Owner, so it waits in PO approvals. Once approved, send it from the PO page.
+
+**Q: The drawer says "Rate needed".** A: The open PO has no rate for that grade. The Owner amends the open PO and adds the rate; no PO is approved with a zero rate.
+
+**Q: Can I drag a delivery that already arrived?** A: No. Received or closed deliveries cannot be moved.
+
+**Q: A truck brought the next delivery too.** A: Use **Pull next delivery into this PO** on the goods inward screen (Goods inward chapter).
+
+**Q: The vendor on-time report shows "Unscheduled".** A: Those are dated POs made at the gate with **Make dated PO from open PO** for material nobody booked.
 
 **Q: I proposed 500 kg but the balance did not change. Why?** A: A proposal is not counted until the Owner approves it. Look at **If proposals approved** in the material sheet to see the effect.
 
@@ -387,6 +423,10 @@ Accurate as of 8 November 2026.
 
 **Q: The vendor sent only the challan. Can I still receive?** A: Yes. Tick **Challan received · invoice pending**, type the challan rate if you have it, and attach the invoice later in the GRN register. The reels are not held for the invoice.
 
+**Q: One truck has the next delivery's paper too. Do I make two GRNs?** A: No. Use **Pull next delivery into this PO**, then receive everything on one GRN.
+
+**Q: The vendor sent paper nobody booked.** A: Use **Make dated PO from open PO**. It is dated today and counted as unscheduled in the vendor report. If you are not the Owner it waits for his approval before you can receive.
+
 **Q: Why doesn't my PO appear in Approved purchase order?** A: Only approved POs of that vendor with an open quantity are listed. It may still be waiting approval, fully received or closed.
 
 **Q: Do I enter gross weight and tare?** A: No. Enter only the net kg of each reel or coil (paper alone).
@@ -420,7 +460,9 @@ Accurate as of 8 November 2026.
 
 **Q: The label says AIT 06281 but the desk asks for an AT number. Which do I type?** A: Type what is on the label. New labels carry the AIT serial; older ones the AT number. Both are found.
 
-**Q: Why isn't there a shift or date box?** A: The shift and date come from the clock when you press Issue. An issue at 01:30 on 7 Nov is Shift B of 6 Nov.
+**Q: How do I log an issue I forgot yesterday?** A: Use **Issued on** at the top of the desk: pick yesterday's date and the shift, then issue. Store may go back 3 days; the Plant Manager or Owner further. Nothing future, nothing in a closed month, nothing before the reel passed QC. If you leave **Issued on** alone, the shift and date come from the clock: an issue at 01:30 on 7 Nov is Shift B of 6 Nov.
+
+**Q: Issue history says Back-dated. Is something wrong?** A: No. It only shows the issue was dated by hand, and who typed it in and when.
 
 **Q: A reel is in the store but not in Ready for the floor. Why?** A: It has not passed incoming QC. It is under **Not cleared yet** with the reason. Ask QC to inspect it, or use **Inspect now** if you have QC access.
 
@@ -491,6 +533,10 @@ Accurate as of 8 November 2026.
 
 ## From chapter 27: Reports
 
+**Q: The transport cost per customer looks low for a customer who collects the goods.** A: A customer pickup is a trip at ₹0 by design; its kg appear in the report at ₹0.
+
+**Q: Mileage is blank for a vehicle.** A: No fuel was entered for it in that month. Record the fills on Transport › Fuel.
+
 **Q: Why does a tile say "Not reported"?** A: Either your role cannot read that source (pack figures need Owner, Admin, Planner or Plant Manager), or the source did not answer. Refresh after a minute; it never shows a false zero.
 
 **Q: Why is machine utilization above 100%?** A: The load assigned to the machines is larger than the capacity set for them, often because capacity is entered in a different or smaller unit. Check the machine's capacity in System > Machines.
@@ -516,6 +562,10 @@ Accurate as of 8 November 2026.
 
 ## From chapter 28: Masters
 
+**Q: What is Route km on the customer?** A: The one-way distance plant to customer, in km. Transport uses 2 x it as the planned km of a trip (the largest of the customers on the trip) and flags trips that run more than 25% longer. It never blocks anything.
+
+**Q: Where are vehicles and drivers?** A: Masters › **Transport** (a tab at the end of the Masters strip). The plant head, the Transport role and the Owner or Admin add them. See the Transport and vehicles chapter.
+
 **Q: I deleted a customer by mistake. Is it gone?** A: No. Delete only deactivates it. Set Status to Inactive, find it and click **Activate**.
 
 **Q: Why can't I change an order close reason's code?** A: Closed orders keep that code. Rename it instead, or deactivate it and add a new one.
@@ -540,6 +590,10 @@ Accurate as of 8 November 2026.
 
 
 ## From chapter 29: System, audit, production season and the guide
+
+**Q: Where do I change the terms printed on the PO?** A: System › Plants › **Purchase order print** (Owner or Admin).
+
+**Q: What can the Accounts role do?** A: Open the transport reports and read them, with Excel. It cannot write anything, and it does not see the other modules.
 
 **Q: I changed a person's role but they still see the old screens.** A: Saving signs them out. Ask them to sign in again.
 
@@ -569,6 +623,8 @@ Accurate as of 8 November 2026.
 
 
 ## From chapter 31: Gate desk and visitors
+
+**Q: The gate screen says "No open trip for this vehicle". Do I stop the truck?** A: No. Let it go. It means no company trip is open for that number (the challan may be a transporter's vehicle or a customer pickup, or the number was typed differently). Transport checks it later.
 
 **Q: Do I have to type the bill number or the Tally bill number at the gate?** A: No. The watchman only takes photos, taps the kind and (for goods out) types the vehicle number. Store reads the numbers from the photo later.
 
@@ -604,3 +660,26 @@ Accurate as of 8 November 2026.
 **Q: What is the Unlinked tab?** A: Vendor bills and challans not tied to a GRN yet. Link each one to its GRN.
 
 **Q: Where are the debit note PDFs?** A: Each issued debit note's PDF is saved in the vault automatically and shows under **Documents** on the note.
+
+
+## From chapter 33: Transport and vehicles
+
+**Q: The vehicle I need is not on the challan list.** A: Add it in Masters › Transport (plant head or Transport). For a hired vehicle use the **Transporter** mode and type its number.
+
+**Q: Two challans left on one vehicle. Is that one trip or two?** A: One trip. The second challan joins the open trip. If it is really a separate run, tick **Start a new trip instead** on the challan.
+
+**Q: A trip says "Previous day open". What do I do?** A: The vehicle's earlier trip was never closed. Close it with its closing km (the challan can also ask for it). The dispatch was never stopped; the flag is only information.
+
+**Q: The closing km is refused.** A: It is below the opening km. Check the odometer. If the opening km itself is wrong, the plant head can correct the earlier trip, or the vehicle's opening reading.
+
+**Q: What is "unlogged km"?** A: A gap between one trip's closing km and the next trip's opening km: the vehicle ran without a trip. Log pickups, returns and service runs with **New trip** so the gap does not appear. The Km run report shows it apart.
+
+**Q: Why is a customer pickup in the report at ₹0?** A: The customer collected the goods, so we spent nothing. The kg are still counted for that customer.
+
+**Q: The mileage report is blank for a vehicle.** A: No fuel was entered for it that month. Enter the fills on **Fuel**.
+
+**Q: Can I change a closed trip?** A: Only the plant head, with a reason, which stays in the trip history.
+
+**Q: Why is the driver's Total not what he takes home?** A: Advances are taken off in **Net payable**, not in Total. Salary is not included unless entered as fixed pay.
+
+**Q: What does the gate see for a transporter's truck?** A: Transporter trips are made per challan, and the match works on the vehicle number. If the watchman spells the number differently, the screen says "No open trip for this vehicle". Let the truck go; Transport checks it.

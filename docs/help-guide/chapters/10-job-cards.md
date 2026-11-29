@@ -209,6 +209,9 @@ Roles: Store, Planner, Plant Manager, Owner, Admin. Where: Sidebar > Production 
 3. Print. Each label has the plant heading, customer, size, colour (the full parchment colour as in the master), qty, **LOT NO.** (the job card number), the box serial and a QR with the box code. A part box label says PART BOX.
 4. Every print is recorded first (who, when, which serials). Printing a serial that was printed before is a **reprint** and needs a **Reprint reason** (list **Label reprint**). Printing never makes boxes or stock.
 
+![Alt: Box labels queue of open job cards](../screens/box-labels-queue.jpg)
+*Figure: Box labels: the list of open job cards with the boxes each needs, how many labels are printed, a find box and the Not printed / All open switch.*
+
 ### How to open a box by its QR
 1. Point any phone camera at the box label's QR, or open **Scan** in the app and scan it. Typing the box code (for example B2610315-001) in Scan works too.
 2. The box page opens (log in if asked; the plant at the top must be the box's plant).

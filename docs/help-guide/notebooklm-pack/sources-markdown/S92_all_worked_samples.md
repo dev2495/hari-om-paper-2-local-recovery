@@ -206,8 +206,11 @@ Store makes a PO for Bharat Paper Mills on 31 Oct 2026.
 **Save PO draft** gives **RP-PM/54**, Draft, total "2 lines · 3,500 kg · ₹1,58,000". Store clicks **Submit for approval**. The Owner approves it with the note "Rates as agreed on call". Store clicks **Send to vendor** › **WhatsApp**; the chip reads "Sent on WhatsApp · 31 Oct". Bharat Paper Mills confirms 6 Nov for line 1 and 10 Nov for line 2; Store records both. On 6 Nov the truck brings 2,012 kg of Kraft 230 GSM, which Store receives with **Make GRN** (see the Goods inward chapter).
 
 
-## From chapter 21: RM inward calendar and expected arrivals
+## From chapter 21: Purchase planner, RM inward calendar and expected arrivals
 
+**Planner.** On 1 Dec 2026 the Owner has open PO **OPO/17** with Bharat Paper Mills: 6 grades, total 1,50,000 kg, called off 64,000, received 40,000, balance 86,000 kg. The right panel shows **Kraft 350 GSM 400+ PB**: need 38.0 t, in stock 14.1 t, QC pending 2.0 t, coming 20.0 t, short 1.9 t from 3 Dec, cheapest open PO OPO/17 @ ₹35.35. Store presses **Schedule**, picks Thu 4 Dec, and books 12,000 kg of that grade and 8,000 kg of Kraft 350 GSM 300 PB (₹31.85). The drawer reads "Within the open PO." Store presses **Send to the Owner**. The Owner approves; the dated PO is **OPO/17/03** (its badge reads "From open PO OPO/17"), total 20,000 kg, ₹6,79,000 (12,000 x 35.35 = ₹4,24,200 plus 8,000 x 31.85 = ₹2,54,800). The truck brings 9,000 kg on 4 Dec; the line goes Partial. The vendor will not send the rest: the plant head short closes OPO/17/03 and the 11,000 kg go back to the OPO/17 balance to be booked again.
+
+**Older calendar.**
 On 31 Oct the Planner opens **Paper** on the calendar. **Kraft 350 GSM** shows 0 kg usable, need 317 kg on today (all of it late) and **Short from 31 Oct**. She clicks **Suggest arrivals**; the suggestion is 450 kg on 3 Nov from Bharat Paper Mills (rounded up to the 50 kg order multiple). She adds it as a proposal. The **Waiting for you** tile on the Owner's screen goes to 1.
 
 The Owner clicks **Review** and **Approve all**: "1 arrival approved. 1 PO draft ready to send: RP-PM/55 (Bharat Paper Mills)." The rate comes from the last approved PO, ₹47.25 / kg. Store opens **Scheduled drafts to send**, clicks **Check & send** › **WhatsApp**. Bharat Paper Mills says 4 Nov; Store records it with **Confirm**. On 4 Nov the row is under **Today** in Expected arrivals; GRN clicks **Make GRN**.
@@ -352,3 +355,29 @@ Saturday, Main gate, watchman Ramesh.
 Store wants the invoice of reel AIT 06283. In **Doc Vault** she types "AIT 06283". One card shows: Vendor bill DV-2611-0012, Bharat Paper Mills, linked to GRN P/26/021 and to reels AIT 06283 and AIT 06284. She opens it, zooms into the reel list on page 2 and downloads the page for the vendor.
 
 Later the plant head sees two identical photos of one challan in **Unlinked**. He asks the Admin, who voids the second with **DV-DUPLICATE**. The first is linked to GRN P/26/021 with **Link to a GRN**.
+
+
+## From chapter 33: Transport and vehicles
+
+**Fuel rate per km.** GJ-15AV-7527 (a CNG tempo) ran 4,221 km in the month and took 707.87 kg of CNG at ₹82.16 per kg.
+
+| Step | Working | Result |
+|---|---|---|
+| Fuel cost of the month | 707.87 kg x ₹82.16 | ₹58,159 |
+| Fuel rate per km | ₹58,159 / 4,221 km | ₹13.78 per km |
+| Mileage | 4,221 km / 707.87 kg | 5.96 km per kg |
+
+**One trip, two customers.** Trip TR/26/0412, vehicle GJ-15AV-7527, driver Anil Kumar, carries SO/26/11/14 for Sharma Tubes Pvt Ltd (1,200 kg) and a second challan for Bharat Paper Mills (800 kg). Opening km 67,971, closing km 68,246, so the actual km is 275 (the route is 2 x 135 = 270, so +2%, no flag). Expenses: ₹200 unloading and ₹200 lunch / dinner (₹400) and ₹150 driver incentive.
+
+| Step | Working | Result |
+|---|---|---|
+| Fuel part | 275 km x ₹13.78 | ₹3,790 |
+| Trip expenses and incentive | ₹400 + ₹150 | ₹550 |
+| Trip cost | ₹3,790 + ₹550 | ₹4,340 |
+| Cost per kg | ₹4,340 / 2,000 kg | ₹2.17 per kg |
+| Sharma Tubes Pvt Ltd | 1,200 kg of 2,000 kg | ₹2,604 |
+| Bharat Paper Mills | 800 kg of 2,000 kg | ₹1,736 |
+
+**Mileage check.** A vehicle with 120 km of closed trips in a month and 12 L of fuel shows a mileage of 10 km/L.
+
+**Spare change.** On 31 Oct the forklift gets 4 new tyres: one **Spare change** entry, four spares (positions FL, FR, RL, RR, serials typed as printed, such as 00B17), total ₹48,000. The tyre register shows each tyre with its serial and, later, its km run.

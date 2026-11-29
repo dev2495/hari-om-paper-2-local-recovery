@@ -9,13 +9,15 @@ Screenshots named in this file are in the visual handbook (Hari-Om-TubeOS-Help-G
 > **Where:** Sidebar > Stores & inventory > Reel & coil issue (/inventory/reels/issue), Material issue (/inventory/production-issue), Issue history (/inventory/issue-history), Genealogy (/inventory/genealogy)
 
 ## At a glance
-- **Issue to the floor, never to a machine or job card.** You pick only what goes out. The shift and date come from the clock when you press Issue: **Shift A** 08:00–20:00, **Shift B** 20:00–08:00 next morning, dated on the day the shift started.
+- **Issue to the floor, never to a machine or job card.** You pick only what goes out. The shift and date start from the clock (**Shift A** 08:00–20:00, **Shift B** 20:00–08:00 next morning, dated on the day the shift started). If the issue was typed in late, pick an earlier date and shift in **Issued on** at the top of the desk (see below).
 - **Everything issued is used in full. Nothing comes back from the floor.** A reel or coil goes out whole (its full current weight). The job card records production and the stock count settles consumption.
 - **Only stock that passed incoming QC can go.** Reels and lots waiting for QC, failed or rejected are listed separately with the reason. Invoice or rate questions never hold stock back.
 - **A reel goes to the slitter and gets a slitting card; a coil goes straight to the winders.** The slitting card records coils made and wastage and feeds the slitting report.
 - **Reel numbers.** New reels carry the plant's serial, for example **AIT 06281**; coils made from a reel carry the reel's serial plus -1, -2 (AIT 06281-1). Older reels keep AT-… numbers. The desk finds both: scan the QR, or type the serial in any form ("ait 6281", "AIT-06281-1").
 - **Boxes for finished goods** are issued here by pieces like any packing. The month's packing theory comes from the boxes packed on job cards (1 box plus the spec's plastic and fadda per box), so the stock count compares what was issued with what the boxes used.
 - **Parchment is issued by colour and kg**, oldest cleared coil first, on the material desk, not by coil number. Plastic is issued in kg, boxes in pieces.
+
+- **Issued on (new, 29 Nov 2026).** Both desks have an **Issued on** date and **Shift** picker. It starts on the running shift, so live issuing needs no extra typing. One choice covers every reel or material in the batch. Store can go back up to 3 days; the Plant Manager and Owner can go further. Issue history marks such rows **Back-dated**.
 
 ## The flow
 
@@ -47,7 +49,7 @@ What you see:
 1. **Desk tabs**: **Reels & coils → floor**, **Adhesive / parchment / packing → floor**, **Issue history**. Under them: "Issued material is consumed in full on the floor; the job card records production and the stock count settles consumption."
 2. **Tiles**: **Ready for the floor** (count and kg), **Not cleared yet** (QC decides), **Slitting cards to write** and **Issued · date** (today's count and kg).
 3. **Ready for the floor** panel: a scan box "Scan QR or type AT / vendor reel no." with **Add** and **Camera**, a search box (paper, AT or AIT number, vendor reel), the filter **All**, **Reels → slitter**, **Coils → winders**, and the list. Each row shows a tick circle, the reel number (AIT serial on new reels, AT number on older ones), material, **Pick from** rack, GSM, width, vendor reel or old mark, weight and a chip saying where it goes.
-4. **Shift strip**: "Shift A · 31 Oct (now 11:50) · Shift and date are taken from the clock when you press Issue."
+4. **Shift strip / Issued on**: "Shift A · 31 Oct (now 11:50)" in the 31 Oct screenshot. Since 29 Nov this strip is the **Issued on** picker: a **Business date** box, **Shift A** and **Shift B** buttons, and a **Now** reset. It starts on the running shift and turns amber when you pick an earlier one.
 5. **Issue button**: "Pick reels or coils to issue" until something is picked, then **Issue 3 to floor · 1,960 kg**.
 6. **Not cleared yet** (right): reels in stock but not passed by incoming QC, each with its reason (**Waiting for incoming QC**, **Failed incoming QC**, **Rejected by QC**) and **Inspect now** (QC, Store, Plant Manager, Owner, Admin) or **Ask QC to inspect**.
 7. Further down: **Slitting cards to write** (each issued reel with **Write card**), **Issued today** (columns **Reel / coil**, **Went to** (Slitter or Winders), **Shift · time**, **Weight**, **Slitting card**), **Stock on hand** by paper (**Paper**, **Ready**, **Ready kg**, **Not cleared kg**) and, only if any exist, **Older open issues** from before floor issue started.
@@ -85,6 +87,12 @@ What you see:
 
 ## Step by step
 
+[Screenshot "reel-issue-issued-on": Reel and coil issue with the Issued on picker]
+*Figure: Reel & coil issue with the Issued on strip: a date box, Shift A 08-20 and Shift B 20-08 buttons, a Now clock, and the line "Now — Shift A · 29 Nov … Issued late? Pick the date and shift it really went to the floor."*
+
+[Screenshot "material-issue-issued-on": Material issue with the Issued on picker]
+*Figure: Material issue desk with the same Issued on strip.*
+
 ### How to issue reels and coils to the floor
 Roles: RMIssue, Store, Plant Manager, Owner, Admin.
 
@@ -92,8 +100,16 @@ Roles: RMIssue, Store, Plant Manager, Owner, Admin.
 2. Scan the reel's QR label with the scanner or **Camera**, or type its AIT serial (or older AT number), vendor reel number or old mark in the scan box and press **Add**. Case, spaces and dashes do not matter; "ait 6281" finds AIT 06281. You can also tap rows in the **Ready for the floor** list.
 3. The message confirms: "AIT 06281 added · reel → slitter." If the number fits several reels, a short list appears; tap the one in your hand.
 4. Repeat for every reel and coil going out. A reel scanned twice stays picked once.
-5. Check the shift strip, then click **Issue 3 to floor · 2,012 kg**. Each reel goes out at its full weight.
+5. Check **Issued on** at the top. It shows the running shift (for example Shift A, 29 Nov) unless you changed it. Then click **Issue 3 to floor · 2,012 kg**. Each reel goes out at its full weight.
 6. The message says "3 issued to the floor · Shift A · 6 Nov. Write the slitting card for the 3 reels once slit." with an **Issue history** link. Reels move to **Issued today**; reels sent to the slitter appear under **Slitting cards to write**.
+
+### How to issue for an earlier date or shift (back-dated issue)
+Roles: Store (up to 3 days back), Plant Manager and Owner (further back). Admin as Owner.
+
+1. On **Reel & coil issue** or **Material issue**, look at **Issued on** above the scan box. It says it is the running shift ("Now").
+2. Pick the **Business date** and click **Shift A** or **Shift B** for the shift in which the material really went to the floor. The strip turns amber and says the issue is back-dated. **Now** or the reset link puts it back to the running shift.
+3. Scan or pick the reels or lots as usual and press **Issue**. Every reel or lot in this batch gets the same date and shift.
+4. The stock book moves on the chosen day and the slitting card of a back-dated reel inherits that shift. Issue history shows the row with a **Back-dated** tag, "typed" with the date, time and name of the person who typed it in. Both times are kept. The CSV has the columns **Back-dated** and **Typed in (IST)**.
 
 ### How to write a slitting card
 Roles: RMIssue, Store, Plant Manager (Owner and Admin too).
@@ -141,6 +157,9 @@ There is no undo: an issue to the floor is final and the reel counts as used.
 - **BLOCKS:** a quantity above the cleared stock is refused ("Only 40 kg of … is in stock and cleared for issue. You asked for 50 kg."; "Not enough cleared stock of … to issue …"). A chosen lot cannot give more than it holds.
 - **BLOCKS:** labels from another plant ask you to switch plant; a rack, tool or job card label is refused with what it is.
 - **BLOCKS:** no issue can be dated inside a month that has been closed.
+- **BLOCKS:** an issue cannot be dated in the future ("… has not started yet. An issue can't be dated in a future shift."), nor before the reel or lot came in or passed incoming QC (the message names the reel and the shift it was ready from).
+- **BLOCKS:** Store cannot go back more than 3 days ("… is 5 days back. Store can date an issue up to 3 days back; …"). The Plant Manager and Owner can. The server checks every date again, so a stale screen cannot get round it.
+- **AUTOMATIC:** a back-dated issue is tagged **Back-dated** in Issue history with who typed it and when; for a back-dated batch, first-in-first-out takes only the lots that were already in and cleared on the chosen shift.
 - **BLOCKS:** a slitting card needs coils made above 0 and wastage between 0 and the reel weight; a written card is corrected only by the Plant Manager, Owner or Admin with a reason.
 - **BLOCKS:** material issued to the floor cannot be returned ("Material issued to the floor is consumed in full; nothing comes back. Record the slitting card instead.").
 - **AUTOMATIC:** shift and business date from the clock; reel → slitter and coil → winders; oldest cleared lot or coil first unless a lot is chosen; each issue saved once even if the button is pressed twice; the issue counts as **Issued** in the stock book.
@@ -161,7 +180,9 @@ He clicks **Issue 4 to floor · 2,110 kg**. At 13:00 Ramesh writes the slitting 
 ## Common questions
 **Q: The label says AIT 06281 but the desk asks for an AT number. Which do I type?** A: Type what is on the label. New labels carry the AIT serial; older ones the AT number. Both are found.
 
-**Q: Why isn't there a shift or date box?** A: The shift and date come from the clock when you press Issue. An issue at 01:30 on 7 Nov is Shift B of 6 Nov.
+**Q: How do I log an issue I forgot yesterday?** A: Use **Issued on** at the top of the desk: pick yesterday's date and the shift, then issue. Store may go back 3 days; the Plant Manager or Owner further. Nothing future, nothing in a closed month, nothing before the reel passed QC. If you leave **Issued on** alone, the shift and date come from the clock: an issue at 01:30 on 7 Nov is Shift B of 6 Nov.
+
+**Q: Issue history says Back-dated. Is something wrong?** A: No. It only shows the issue was dated by hand, and who typed it in and when.
 
 **Q: A reel is in the store but not in Ready for the floor. Why?** A: It has not passed incoming QC. It is under **Not cleared yet** with the reason. Ask QC to inspect it, or use **Inspect now** if you have QC access.
 

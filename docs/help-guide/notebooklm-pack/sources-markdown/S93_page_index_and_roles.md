@@ -14,6 +14,7 @@ Owner and Admin can open every page. A page with no roles listed is open to all 
 - **Orders** (address /sales-orders): Every sales order by status: fulfilment, job cards, deliveries and one history. Replaces the order tracker. Roles that see it: Owner, Admin, Sales, Planner, PlantManager, Dispatch (plus Owner and Admin).
 - **Job Cards** (address /production/job-cards): Track every card: status, stage, plan, QC flags; open a card for its runs, QC, plan and history. Roles that see it: Owner, Admin, Planner, PlantManager, QC, InProcessQC, Operator, Sales, Dispatch (plus Owner and Admin).
 - **Job card manager** (address /production/job-cards/manage): Split into a new card, edit qty / colour, force close, emergency insert, cancel — with a preview and a reason. Roles that see it: Owner, Admin, Planner, PlantManager (plus Owner and Admin).
+- **Box labels** (address /production/box-labels): Print every open job card's box stickers before packing: series 1..N + 5 spare, lot = job card, QR per box; every print recorded. Roles that see it: Owner, Admin, Store, Planner, PlantManager (plus Owner and Admin).
 - **Planner** (address /planning/board): Planning overview, machine queues, shift scheduling and Split plan. Roles that see it: Owner, Admin, Planner, PlantManager (plus Owner and Admin).
 - **Log output** (address /production/entry): Scan or pick a card, choose the stage and log the run (phone or PC). Roles that see it: Owner, Admin, PlantManager, Operator, Planner (plus Owner and Admin).
 - **Log QC** (address /production/entry?mode=qc): Scan or pick a card, choose the stage and enter the QC readings (operators log QC too). Roles that see it: Owner, Admin, PlantManager, Operator, QC, InProcessQC (plus Owner and Admin).
@@ -32,8 +33,9 @@ Owner and Admin can open every page. A page with no roles listed is open to all 
 
 ## Sidebar group: Purchasing
 
+- **Purchase planner** (address /purchase/scheduler): Open PO balances, 30-day need per grade and dated deliveries on a calendar; book a dated PO from an open PO. The RM inward calendar is a tab here. Roles that see it: Owner, Admin, Store, Planner, PlantManager, GRN (plus Owner and Admin).
+- **Open POs** (address /purchase/open-orders): Open POs per vendor: rates, total kg, called off, received and balance; the Owner approves and amends. Roles that see it: Owner, Admin, Store, Planner, PlantManager, GRN (plus Owner and Admin).
 - **Purchase orders** (address /purchase): Scheduled drafts to send, POs waiting approval, sent and waiting delivery, and every PO. Roles that see it: Owner, Admin, Store, Planner, PlantManager (plus Owner and Admin).
-- **RM inward calendar** (address /purchase/scheduler): Forward RM demand against stock and arrivals, day by day. Propose arrivals; the Owner approves them into draft POs. Roles that see it: Owner, Admin, Store, Planner, PlantManager, GRN (plus Owner and Admin).
 - **Expected arrivals** (address /purchase/supplier-deliveries): What vendors should deliver: overdue, today, this week and later, each with Make GRN. Roles that see it: Owner, Admin, Store, Planner, PlantManager, GRN (plus Owner and Admin).
 - **Create purchase order** (address /purchase/new): Multi-item PO with automatic numbering and vendor terms. Roles that see it: Owner, Admin, Store, Planner, PlantManager (plus Owner and Admin).
 - **Purchase requisitions** (address /purchase/requisitions): Request a tool or material for Owner approval. Roles that see it: all signed-in users (plus Owner and Admin).

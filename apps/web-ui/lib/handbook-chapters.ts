@@ -16,7 +16,7 @@ export const HANDBOOK_CHAPTERS: HandbookChapter[] = [
   { id: "ch-15", num: 15, title: "Month-end close", group: "Production, quality and dispatch", file: "S15_month-end-close" },
   { id: "ch-16", num: 16, title: "Dispatch", group: "Production, quality and dispatch", file: "S16_dispatch" },
   { id: "ch-20", num: 20, title: "Purchase orders, PO approvals and requisitions", group: "Purchasing, stores and inward", file: "S20_purchase-orders" },
-  { id: "ch-21", num: 21, title: "RM inward calendar and expected arrivals", group: "Purchasing, stores and inward", file: "S21_rm-calendar-and-arrivals" },
+  { id: "ch-21", num: 21, title: "Purchase planner, RM inward calendar and expected arrivals", group: "Purchasing, stores and inward", file: "S21_rm-calendar-and-arrivals" },
   { id: "ch-22", num: 22, title: "Invoice differences, debit notes and purchase reports", group: "Purchasing, stores and inward", file: "S22_invoice-differences-and-purchase-reports" },
   { id: "ch-23", num: 23, title: "Goods inward, GRN register and labels", group: "Purchasing, stores and inward", file: "S23_goods-inward-and-grn" },
   { id: "ch-24", num: 24, title: "Issue to the floor: reels, coils and materials", group: "Purchasing, stores and inward", file: "S24_issue-to-floor" },
@@ -25,8 +25,9 @@ export const HANDBOOK_CHAPTERS: HandbookChapter[] = [
   { id: "ch-27", num: 27, title: "Reports", group: "Stock control, reports and setup", file: "S27_reports" },
   { id: "ch-28", num: 28, title: "Masters", group: "Stock control, reports and setup", file: "S28_masters" },
   { id: "ch-29", num: 29, title: "System, audit, production season and the guide", group: "Stock control, reports and setup", file: "S29_system-and-audit" },
-  { id: "ch-31", num: 31, title: "Gate desk and visitors", group: "Gate and documents", file: "S31_gate-desk-and-visitors" },
-  { id: "ch-32", num: 32, title: "Doc Vault", group: "Gate and documents", file: "S32_doc-vault" },
+  { id: "ch-31", num: 31, title: "Gate desk and visitors", group: "Gate, documents and transport", file: "S31_gate-desk-and-visitors" },
+  { id: "ch-32", num: 32, title: "Doc Vault", group: "Gate, documents and transport", file: "S32_doc-vault" },
+  { id: "ch-33", num: 33, title: "Transport and vehicles", group: "Gate, documents and transport", file: "S33_transport-and-vehicles" },
 ]
 export const HANDBOOK_EXTRAS: { file: string; title: string }[] = [
   { file: "S90_glossary_statuses_and_numbering", title: "Hari Om TubeOS glossary: words you will see in the system" },

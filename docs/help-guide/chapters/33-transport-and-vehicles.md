@@ -36,7 +36,11 @@ A trip is the unit of cost. Everything else (fuel, maintenance, other costs) is 
 ## Screen tour
 
 ### Trips (/transport/trips)
+![Alt: Transport Trips page with four tiles, filters and an open trip with its close form](../screens/transport-trips.jpg)
 *Figure: Trips. At the top the page says "A challan sealed on a company vehicle joins its open trip. When the vehicle is back, type the closing km and the expenses to close the trip." Four tiles: Open (vehicles out), Awaiting km (back, closing km to type), Over 24 h (open more than a day, in red) and Closed this month. Filters: search "Trip no., vehicle, driver, customer, challan", From and To dates, All vehicles, Any mode, Any purpose. A **New trip** button makes a trip without a challan. Below, the trip table.*
+
+![Alt: Trips on a phone](../screens/m-transport-trips.jpg)
+*Figure: Trips on a 390 px phone: the same tiles and the trip cards stacked.*
 
 What you see:
 1. **Tiles**: click one to filter the list. **Awaiting km** is the working queue.
@@ -48,24 +52,44 @@ The **trip page** shows **Challans on this trip**, the opening and closing km, *
 The **close form** has: **Opening km** (from the last closing km), **Closing km**, **Actual km** (worked out), **Toll / Fastag**, **Unloading**, **Lunch / dinner**, **Misc**, **Driver incentive** (starts at the driver's usual amount), **Helper pay**, helpers, notes and the button **Close trip**. A transporter trip shows **Freight** and **Transporter's bill no.** instead, and km is optional.
 
 ### Challan Transport section
+![Alt: The Transport section of a delivery challan with a company vehicle picked](../screens/dispatch-challan-transport.jpg)
 *Figure: the Transport section of the challan. A heading "How the goods leave" with four choices: Company vehicle, Transporter, 2/4-wheeler, Customer pickup. For Company vehicle: Vehicle (search the vehicle number), Driver, Driver phone, Helpers, and a line "Joins open trip TR/26/0412 · left 09:40 · carries SO/26/11/12 Dodhia (800 kg) · opening km 67,971" with Start a new trip instead.*
 
 See the Dispatch chapter, **How to fill the Transport section of the challan**.
 
 ### Fuel (/transport/fuel)
+![Alt: Transport Fuel page](../screens/transport-fuel.jpg)
 *Figure: Fuel. Header text "Every fill: vehicle, quantity (L or kg, as the vehicle's fuel), rate, station, bill no. and the odometer. Mileage and ₹/km in the reports come from here." A **Record a fill** form (Date, Vehicle, Quantity, Rate, Amount "Qty x rate; type to change", Station, Bill no., Odometer "Recommended", Paid by Cash / Station account / Other), the list of fills with Edit and Void, **Totals per vehicle**, and a **Station ledger** with **Record payment** and the running balance "We owe".*
 
 ### Maintenance (/transport/maintenance)
+![Alt: Transport Maintenance page](../screens/transport-maintenance.jpg)
 *Figure: Maintenance. A form **Record maintenance or a vehicle cost**: Date, Vehicle, Driver, **Maintenance type** (Regular service, Spare change, Breakdown, Other, or an expense such as Fastag), Garage / dealer, Bill no., Odometer, Description ("What failed and what was done"), Total ₹, **Days off-road** (for a breakdown), **Add spare** rows (Spare type Tyre / Battery / Other, Position, Serial no., Make / dealer, Qty, Rate, Serial removed), and **Add bill photo (optional)**. Below, the **Maintenance history** with filters and Void entry.*
 
 ### Driver pay (/transport/driver-pay)
-*Figure: Driver pay for a month. One row per driver: Trips · km, Incentive, Helper pay, Food, **Extra pay** (allowance, fixed pay and other in one column; hover or open the driver's month sheet for the split), Total, Advances and **Net payable** (pinned at the right). A hint line reads "Total = incentive + helper pay + food + allowance + fixed pay + other; advances are taken off in Net payable." Click a driver to open his month sheet with his trips and payments. The top **Record payment** button opens "Record a driver payment" (Driver, Date, Payment kind, Amount, Note).*
+![Alt: Driver pay for a month with Net payable pinned at the right](../screens/transport-driver-pay.jpg)
+*Figure: Driver pay for a month. One row per driver: Trips · km, Incentive, Helper pay, Food, **Extra pay** (allowance, fixed pay and other in one column; hover or open the driver's month sheet for the split), Total, Advances and **Net payable** (pinned at the right). A hint line reads "Total = incentive + helper pay + food + allowance + fixed pay + other; advances are taken off in Net payable." (In the screenshot the month has only allowances, so that column is named Allowance instead of Extra pay.) Click a driver to open his month sheet with his trips and payments. The top **Record payment** button opens "Record a driver payment" (Driver, Date, Payment kind, Amount, Note).*
+
+![Alt: Vehicles list on a phone](../screens/m-masters-transport-vehicles.jpg)
+*Figure: Masters › Transport on a phone: the vehicle list as cards.*
+
+![Alt: Fuel on a phone](../screens/m-transport-fuel.jpg)
+*Figure: Fuel on a phone.*
 
 ### Reports (/transport/reports)
+![Alt: Transport Reports page](../screens/transport-reports.jpg)
+*Figure: Transport reports with the list of eight reports, the period and vehicle filters and Download Excel.*
+
 Eight reports, each with **Download Excel** (see the Reports chapter for the list). Filters: period, vehicle and, on the customer report, **Cost basis** (Running cost or Full cost). A box **Read with these notes** explains caveats.
 
 ### Vehicles & drivers (Masters › Transport, /masters/transport)
+![Alt: Masters Transport, Vehicles tab](../screens/masters-transport-vehicles.jpg)
 *Figure: four tabs: Vehicles, Drivers, Transporters, Fuel stations. The vehicle list shows number, make and size, fuel, last odometer, next service and whether the vehicle is active. A vehicle page shows the documents with expiry, **Tyres and battery** (what is fitted where, since when, km run), maintenance history, last trips, mileage and km this month, and **Scans of the papers** (kept in the Doc Vault).*
+
+![Alt: Add vehicle form with tyre presets](../screens/masters-transport-vehicle-form.jpg)
+*Figure: the Add vehicle form: Vehicle no., Type, Make, Model, Body size, Capacity, Fuel, Default driver, Odometer at go-live with its reading date, Service every km or months, and Tyre positions with the presets Tempo / truck (6 + stepney), 4-wheeler / single rear (4 + stepney), Forklift (4) and 2-wheeler.*
+
+![Alt: A vehicle page with documents, tyres and battery](../screens/masters-transport-vehicle-detail.jpg)
+*Figure: a vehicle page: tiles Last odometer, Open trip, Km this month, Mileage this month and Next service; Documents with days left; Scans of the papers; and Tyres and battery drawn by position with serial, make, fitted date and km run.*
 
 ## Step by step
 

@@ -105,6 +105,9 @@ Roles: GRN, Store, Plant Manager, Owner, Admin.
 11. Click **Post goods inward**. The message gives the inward number: "Inward P/26/021 saved (challan BPM/2231). 12 lots recorded. Incoming QC decides when the lots can be issued." Each reel gets the next AIT serial of the year (for example AIT 06281, AIT 06282…).
 12. Print the labels (next task), then click **Start next receipt**.
 
+![Alt: Goods inward with the open PO actions box](../screens/goods-inward-open-po-actions.jpg)
+*Figure: Receive materials on a dated PO: a box says the PO is a delivery of an open PO, with Pull next delivery into this PO, and Make dated PO from open PO below it.*
+
 ### How to pull the next delivery into this PO (one truck, two deliveries)
 Roles: GRN, Store, Plant Manager, Owner, Admin. Shown only when the PO is a dated PO of an open PO.
 1. On **Goods inward**, with the PO picked, find the box **Open PO actions**: "One truck brought the next delivery too? Pull it into this PO, then receive both together."

@@ -145,6 +145,9 @@ Roles: Owner, Admin.
 3. Edit **Terms and conditions**: **Add term**, move a term up or down, or remove it. The terms print numbered on every PO and start every new open PO. Fill the **letterhead tagline** (for example MFG. PAPER TUBES & CORES), **email** and **phone**. The legal name, address and GSTIN come from the plant above.
 4. Click **Save print settings**. The card says "Saved" and who last set it. Until you save, the standard terms are used.
 
+![Alt: System Plants with the Purchase order print card](../screens/system-plants-po-print.jpg)
+*Figure: System › Plants with the Purchase order print card: open PO prefix, numbered terms with Add term and move up or down, letterhead tagline, email and phone, and Save print settings.*
+
 ### How to add or edit a plant
 1. Open **System** > **Plants** and click **Add plant** (or **Edit plant**).
 2. Fill **Plant code** and **Plant name**, then **Legal name**, **Address** and **GSTIN**. The card turns **Ready for challan** when all three are filled.

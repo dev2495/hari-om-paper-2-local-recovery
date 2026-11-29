@@ -63,7 +63,14 @@ Accurate as of 8 November 2026. Hari Om TubeOS is the ERP of a paper tube plant.
 
 - **Purchase order (PO)**: an order to a vendor. Number formats RP-PM/NN (raw and packing material) or OT/NN (other items).
 - **Requisition**: a request for a tool or material that the Owner approves.
-- **RM inward calendar**: the day-by-day view of raw material demand against stock and arrivals. Arrivals the Owner approves become draft POs.
+- **Open PO**: the agreement with a vendor: paper grades, rates and a total in kg. Dated POs are booked from it. Number from the plant's open PO series, for example OPO/17.
+- **Dated PO**: one delivery called off from an open PO, with exact kg and a date. Its number continues the open PO's, for example OPO/17/03.
+- **Purchase planner**: the purchase desk's home page: open POs, a Week or Month calendar of booked deliveries and the 30-day need per grade. Book a delivery from it.
+- **Issued on**: the date and shift picker on both issue desks. It starts on the running shift; pick an earlier one to back-date.
+- **Trip**: one run of a vehicle, from the challan(s) it carries to the closing km. A vehicle has at most one open trip. Number TR/YY/NNNN.
+- **Route km**: the one-way distance from the plant to a customer, set on the customer. A trip is compared with twice it.
+- **Unlogged km**: a gap between one trip's closing km and the next trip's opening km.
+- **RM inward calendar**: (the older proposal flow, now at /purchase/scheduler/calendar) the day-by-day view of raw material demand against stock and arrivals. Arrivals the Owner approves become draft POs.
 - **Expected arrivals**: what vendors should deliver, grouped overdue, today, this week and later, each with a Make GRN button.
 - **GRN (goods received note)**: the inward receipt made in Goods inward. Number formats P/YY/NNN (paper), A/YY/NNN (adhesive) and IN/YY/NNN (everything else), by financial year starting 1 April.
 - **Invoice difference**: the vendor invoice differs from the PO in rate, quantity or specification. It goes to Accounts.

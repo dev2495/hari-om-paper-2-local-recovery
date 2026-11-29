@@ -1,14 +1,23 @@
-HARI OM TUBEOS HELP GUIDE - Chapter 21: RM inward calendar and expected arrivals
+HARI OM TUBEOS HELP GUIDE - Chapter 21: Purchase planner, RM inward calendar and expected arrivals
 Section: Purchasing, stores and inward. Accurate as of 8 November 2026. Hari Om TubeOS is the ERP for a paper tube plant (sales orders, planning, shop floor, quality, purchasing, stores, reports).
 Screenshots named in this file are in the visual handbook (Hari-Om-TubeOS-Help-Guide.html or .pdf), chapter 21.
 
-# RM inward calendar and expected arrivals
+# Purchase planner, RM inward calendar and expected arrivals
 
-> **What it is:** the RM inward calendar shows, for every raw and packing material, what the plant needs day by day, what is in stock and what is arriving. The desk proposes arrivals, and the Owner approves them into draft POs. Expected arrivals is the daily list of what vendors should deliver, with **Make GRN** on each row.
-> **Who uses it:** Planner, Store and Plant Manager propose arrivals. Only the Owner approves them. The purchase desk (Store, Planner, Plant Manager, Owner) records the dates vendors promise. GRN reads both pages and makes the GRN.
-> **Where:** Sidebar > Purchasing > RM inward calendar (/purchase/scheduler) and Sidebar > Purchasing > Expected arrivals (/purchase/supplier-deliveries)
+> **What it is:** the **Purchase planner** is the purchase desk's home: open POs with their balances on the left, a Week or Month calendar of booked deliveries in the centre, and what each paper grade needs over the next 30 days on the right. You book a delivery (a dated PO) from an open PO on it. The older **RM inward calendar** (propose an arrival, the Owner approves it into a draft PO) is kept at its own address, and **Expected arrivals** is the list of what vendors should deliver today and later.
+> **Who uses it:** Planner, Store and Plant Manager book deliveries and propose arrivals; the Owner's own booking is approved at once and only the Owner approves proposed arrivals. The purchase desk records the dates vendors promise. GRN reads the pages and makes the GRN. GRN can also make a dated PO at the gate (Goods inward chapter).
+> **Where:** Sidebar > Purchasing > Purchase planner (/purchase/scheduler), RM inward calendar (/purchase/scheduler/calendar), Open POs (/purchase/open-orders), Expected arrivals (/purchase/supplier-deliveries), Purchase reports > Vendor on-time (/purchase/reports/vendor-on-time)
 
 ## At a glance
+- **Open PO first, dated PO second.** The Owner (or the desk, with the Owner's approval) raises an **open PO**: vendor, grades, rates, total kg. The planner then books **dated deliveries** from it. Each delivery becomes a normal, fully specified PO numbered after the open PO (OPO/17/03) that prints in the client's format. Gate bill, QC, GRN, partial inward and short close are unchanged.
+- **Three panels on one page.** Left **Open POs** (total, called off, received, balance). Centre **Deliveries** (Week or Month). Right **Need · next 30 days** per grade: need, in stock, QC pending, coming, short, and the cheapest open PO that carries the grade.
+- **Three ways to book:** click a day on the calendar, press **Schedule** on a grade, or drag a red shortage chip onto a day. All three open the **New delivery** drawer with the lines filled in.
+- **Who approves a booking.** A dated PO booked by the Owner is approved at once; one booked by Planner, Store or Plant Manager goes to the Owner's PO approvals.
+- **Over-release warns, then blocks.** Booking past an open PO line or its total warns. The Owner can go up to +10% with a reason. Beyond that, amend the open PO.
+- **The older proposal flow is still there.** Grades with no open PO keep using the RM inward calendar, or a one-off PO.
+
+The rest of this chapter first covers the planner, then the RM inward calendar and Expected arrivals as they were.
+
 - **Need, stock and arrivals in one grid.** Each day's balance = the previous day's balance + counted arrivals − need, starting from usable stock now. A day below zero (or below the minimum stock) shows **Short**.
 - **A proposal is not cover.** A **Proposed** arrival is not counted until the Owner approves it. After approval it counts as arriving, and it goes onto a draft PO, one PO per vendor per week, tagged **Scheduled by Owner**.
 - **Stock waiting for incoming QC is not an arrival.** It is already in the store, so it counts as stock from tomorrow, never twice.
@@ -16,6 +25,13 @@ Screenshots named in this file are in the visual handbook (Hari-Om-TubeOS-Help-G
 - **Vendor dates are recorded, not guessed.** **Confirm** records the date the vendor gives. **Change date** needs a reason code from **Supplier schedule change**. A date can only be today or later.
 
 ## The flow
+
+Flow diagram: Open PO to goods in the store
+Steps: 1. Raise open PO (done by Owner/Purchase desk) -> 2. Approve (done by Owner) -> 3. Book delivery on the planner (done by Planner/Store/Owner) -> 4. Dated PO made - OPO/17/03 -> 5. Send to vendor (done by Purchase desk) -> 6. Gate bill, QC, GRN (done by Gate/QC/Store)
+If it goes wrong after 'Book delivery on the planner': 1. Booked by the desk -> 2. Owner approves the dated PO (done by Owner) -> 3. Send to vendor
+If it goes wrong after 'Gate bill, QC, GRN': 1. Part delivery -> 2. Dated PO stays Partial -> 3. Short close returns the kg to the open PO balance
+
+
 
 Flow diagram: From shortage to goods in the store
 Steps: 1. See short day (done by Planner/Store) -> 2. Add or suggest arrival (done by Planner/Store/Plant Manager) - Proposed -> 3. Approve (done by Owner) -> 4. Draft PO, Scheduled by Owner -> 5. Check & send (done by Purchase desk) -> 6. Vendor confirms date -> 7. Make GRN (done by GRN/Store)
@@ -26,6 +42,28 @@ If it goes wrong after 'Vendor confirms date': 1. Overdue - date passed -> 2. Ch
 The calendar is where buying is decided; the purchase orders page is where the drafts are sent (see the Purchase orders chapter); Expected arrivals is where the store watches the trucks.
 
 ## Screen tour
+
+### The Purchase planner (/purchase/scheduler)
+[Screenshot "purchase-planner": Purchase planner with open POs, the Week calendar and the need panel]
+*Figure: the Purchase planner for 29 Nov – 5 Dec 2026: open PO cards on the left with total, called off, received and balance; booked deliveries as chips on the days; and, below or beside them, the 30-day need per grade. The tab strip shows Purchase planner and RM inward calendar.*
+
+[Screenshot "purchase-planner-month": Purchase planner in Month view]
+*Figure: the Month view.*
+
+[Screenshot "m-purchase-planner": Purchase planner on a phone]
+*Figure: the planner on a phone: buttons, Week | Month, and the need cards with Schedule.*
+
+What you see:
+
+1. **Header buttons**: **Excel** (the month as a workbook), **RM inward calendar · propose and approve** (the older page), and **New open PO** (Planner, Store, Plant Manager, Owner).
+2. **Controls strip**: **Week | Month** switch. **Week** is a rolling 7 days from today (for example "29 Nov – 5 Dec 2026"), with arrows **Previous 7 days** and **Next 7 days**; **Month** opens on the current month. **Today** brings you back, **Need window** (4, 8 or 12 weeks) and a search box "Grade, vendor or PO". The tab strip on the page has two tabs: **Purchase planner** and **RM inward calendar**; Open POs and Expected arrivals are in the sidebar.
+3. **Open POs** (left): one card per active open PO with vendor, number, number of grades, valid-till date, **Total**, **called off**, **received** and **Balance** with a bar. Click a card for its page. **New open PO** at the bottom. A line shows the ones waiting for the Owner.
+4. **Deliveries** (centre): a Week or Month grid. A green chip is a booked dated PO (vendor, PO number, kg, state: Approved, Confirmed, Partly received, Received, or Waiting for the Owner). A red chip with a heavy border sits on the day a grade first runs short ("Kraft 300 GSM short 3 t"). Click an empty day to book. **New delivery** at the top. **What the chips mean** explains the colours.
+5. **Need · next 30 days** (right): one card per grade, short grades first. It shows need, in stock, QC pending, coming and the short kg with the date it starts. Under it: "Cheapest open PO: OPO/17 @ ₹35.35" with a **Schedule** button, or "No open PO carries this grade" with links to **New PO** (a one-off PO) and the **RM inward calendar**. "Covered for 30 days" in green when nothing is short. An amber note counts order lines with no approved spec; their paper is not counted.
+6. **Delivery sheet** (click a green chip): the PO, vendor, open PO, **Ordered**, **Received**, **Still to come**, its lines and a **Move this delivery** box (**New date**, **Move…**).
+7. **New delivery drawer**: **Open PO** pick (only open POs that carry the grade), **Delivery date**, **Grades on this open PO** with a tick, **Quantity · kg**, **Rate · ₹ / kg** (from the open PO), **Slitted width**, **Reel diameter**, COBB and a **Note for the vendor**; the bottom says "Within the open PO." or the over-release warning, and the button is **Book and approve** (Owner) or **Send to the Owner**.
+
+### The RM inward calendar (/purchase/scheduler/calendar)
 
 [Screenshot "rm-calendar": RM inward calendar with four summary tiles, view controls, colour legend and the week grid]
 *Figure: The RM inward calendar on 31 Oct. Buttons: Excel, Suggest arrivals, Add arrival. Tiles: Short materials · Paper 8 (first: Kraft 350 GSM on 31 Oct, 10 in all classes), Waiting for you 2 (35 kg proposed), Drafts to send 13, Arriving in 7 days 3,096.5 kg. Below: window and view switches, class tabs with short counts, the colour legend, an amber "Need is not fully known" bar, and the week grid starting Today 31 Oct. A floating bar says "2 arrivals waiting for your approval" with a Review button.*
@@ -56,6 +94,39 @@ What you see:
 6. **Add a delivery date to a PO** (folded panel at the bottom, desk roles): for hand-made POs and split deliveries. Fields **Purchase order**, **Material** (shows the open quantity), **Quantity**, **Arrives on**, **Vendor confirmation** (Not confirmed yet / Vendor confirmed) and **Save delivery date**.
 
 ## Step by step
+
+### How to see what to buy (planner)
+1. Open **Purchase planner**. Look at **Need · next 30 days** on the right. Short grades are first, with the date they run short.
+2. Read **Open POs** on the left: a grade can be booked only from an open PO that carries it. The card under a short grade names the cheapest one.
+3. Use the search box to narrow to one grade, vendor or PO, and **Week** or **Month** to see booked deliveries.
+
+### How to book a delivery from an open PO
+Roles: Planner, Store, Plant Manager, Owner, Admin.
+
+1. Start in one of three ways: click a day on the calendar (or **New delivery**); press **Schedule** on a grade; or drag a red shortage chip onto the day you want. If no open PO carries the grade, the page says so and offers a one-off PO or the RM inward calendar.
+2. In the **New delivery** drawer pick the **Open PO** (if more than one carries the grade), check the **Delivery date**, tick the grades for this delivery and type the **Quantity · kg** for each ticked grade. The **Rate · ₹ / kg** comes from the open PO; **Slitted width**, **Reel diameter** and COBB come from the paper master and can be edited for this delivery.
+3. Add a **Note for the vendor** if needed. Read the line at the bottom: "Within the open PO." or a warning.
+4. Owner: press **Book and approve**. The dated PO is made and approved at once ("Approved; send it to the vendor."); send it from the PO page. Anyone else: press **Send to the Owner**. It waits in PO approvals and is sent to the vendor once he approves it.
+5. If a grade has no rate on the open PO, the drawer says **Rate needed**; the Owner must amend the open PO before the PO can be approved.
+
+### How to book past the open PO (over-release)
+1. When the kg are more than an open PO line or its total, the drawer shows a warning with the numbers (for example "Kraft 350 GSM: 2,000 kg over the open PO line …; +10% allows …").
+2. The Owner picks **Why call off more than the open PO** (reason list **Open PO amend / extra call-off**, for example OA-EXTRA-NEED) and presses **Book and approve**. This works up to +10%.
+3. Beyond +10%, or for anyone but the Owner, the drawer says "Only the Owner can call off more than the open PO. Ask him, or amend the open PO first." Amend the open PO (Purchase orders chapter), then book.
+
+### How to move a booked delivery
+Roles: Planner, Store, Plant Manager, Owner.
+
+1. Drag the green chip to another day, or click it and use **Move this delivery** with **New date** and **Move…**.
+2. A box **Move this delivery?** asks why. Pick the reason from **Supplier schedule change** and press **Move…** (or **Keep the date** to cancel).
+3. The PO gets a new revision with the new date. If it had been sent to the vendor, send it again. A delivery that is received or closed cannot be moved.
+
+### How to see vendor on-time performance
+1. Open **Purchase reports › Vendor on-time deliveries**. Pick **From month**, **To month** and optionally one vendor.
+2. Per vendor and month the table gives the dated POs due, how many came on time and in full (**On time in full**), late, short, and **Still open**. **Unscheduled** counts the dated POs made at the gate for material that came unbooked. The top shows the **OTIF over the range**. The current month's row reads "<Mon YYYY> so far".
+
+### How to use the RM inward calendar (older proposal flow)
+The tasks below this heading belong to the RM inward calendar at /purchase/scheduler/calendar. Use it for grades that no open PO carries, to propose an arrival and have the Owner approve it into a draft PO.
 
 ### How to read whether a material is short
 1. Open **RM inward calendar**, pick the class tab (for example **Paper**) and the window.
@@ -108,6 +179,13 @@ Roles: GRN, Store, Plant Manager, Owner, Admin.
 2. Goods inward opens with the vendor, the PO and the material line already filled. Continue as in the Goods inward chapter. The received quantity fills the oldest open date first.
 
 ## Rules the system enforces
+- **BLOCKS:** a delivery can only be booked from an **active** open PO that carries the grade; kg must be entered for every ticked grade; a delivery date is required; the date cannot be in the past.
+- **WARNS / BLOCKS:** booking past an open PO line or its total warns. The Owner may go up to +10% with a reason from **Open PO amend / extra call-off**; beyond +10%, or for anyone else, it is refused until the open PO is amended.
+- **AUTOMATIC:** an Owner's booking is approved at once; a booking by anyone else is a draft in the Owner's PO approvals. A dated PO takes its rate from the open PO; no dated PO is approved with a zero rate.
+- **AUTOMATIC:** a moved delivery makes a new PO revision and records the reason; a sent PO must be sent again. Received or closed deliveries cannot be moved.
+- **AUTOMATIC:** called off, received and balance on the open PO update from its dated POs; a short closed dated PO gives its unreceived kg back to the balance.
+- **WARNS:** the planner warns when a PO line's COBB differs from the master band, and counts order lines with no approved spec (their paper is not in the need).
+- The next rules belong to the RM inward calendar and Expected arrivals.
 - **BLOCKS:** only the Owner approves arrivals (an Admin alone cannot). Proposing is for Planner, Store, Plant Manager and Owner.
 - **BLOCKS:** an arrival needs a quantity above 0 and a date of today or later ("Arrival 1: pick today or a later day"). Arrivals without a vendor are skipped at approval ("… needs a vendor").
 - **BLOCKS:** "Only the Owner can change an approved arrival." "An approved arrival keeps its vendor. Cancel it and propose a new one for the other vendor."
@@ -119,6 +197,9 @@ Roles: GRN, Store, Plant Manager, Owner, Admin.
 - **AUTOMATIC:** approval places arrivals on one draft PO per vendor per week and fills the rate as described above. A rejected PO's arrivals stop counting as cover until it is revised and approved.
 
 ## Sample
+**Planner.** On 1 Dec 2026 the Owner has open PO **OPO/17** with Bharat Paper Mills: 6 grades, total 1,50,000 kg, called off 64,000, received 40,000, balance 86,000 kg. The right panel shows **Kraft 350 GSM 400+ PB**: need 38.0 t, in stock 14.1 t, QC pending 2.0 t, coming 20.0 t, short 1.9 t from 3 Dec, cheapest open PO OPO/17 @ ₹35.35. Store presses **Schedule**, picks Thu 4 Dec, and books 12,000 kg of that grade and 8,000 kg of Kraft 350 GSM 300 PB (₹31.85). The drawer reads "Within the open PO." Store presses **Send to the Owner**. The Owner approves; the dated PO is **OPO/17/03** (its badge reads "From open PO OPO/17"), total 20,000 kg, ₹6,79,000 (12,000 x 35.35 = ₹4,24,200 plus 8,000 x 31.85 = ₹2,54,800). The truck brings 9,000 kg on 4 Dec; the line goes Partial. The vendor will not send the rest: the plant head short closes OPO/17/03 and the 11,000 kg go back to the OPO/17 balance to be booked again.
+
+**Older calendar.**
 On 31 Oct the Planner opens **Paper** on the calendar. **Kraft 350 GSM** shows 0 kg usable, need 317 kg on today (all of it late) and **Short from 31 Oct**. She clicks **Suggest arrivals**; the suggestion is 450 kg on 3 Nov from Bharat Paper Mills (rounded up to the 50 kg order multiple). She adds it as a proposal. The **Waiting for you** tile on the Owner's screen goes to 1.
 
 The Owner clicks **Review** and **Approve all**: "1 arrival approved. 1 PO draft ready to send: RP-PM/55 (Bharat Paper Mills)." The rate comes from the last approved PO, ₹47.25 / kg. Store opens **Scheduled drafts to send**, clicks **Check & send** › **WhatsApp**. Bharat Paper Mills says 4 Nov; Store records it with **Confirm**. On 4 Nov the row is under **Today** in Expected arrivals; GRN clicks **Make GRN**.
@@ -129,6 +210,20 @@ The Owner clicks **Review** and **Approve all**: "1 arrival approved. 1 PO draft
 | Wed 4 Nov | 120 kg | 450 kg | 13 kg |
 
 ## Common questions
+**Q: Where did the RM inward calendar go?** A: It is still there: the tab **RM inward calendar** on the planner, or /purchase/scheduler/calendar. It is for proposing arrivals of grades that no open PO carries. Old links with the review view open it directly.
+
+**Q: Schedule says "No open PO carries this grade".** A: Raise an open PO that includes the grade, or make a one-off PO from **Create purchase order**, or propose an arrival on the RM inward calendar.
+
+**Q: I booked a delivery but cannot send it to the vendor.** A: You are not the Owner, so it waits in PO approvals. Once approved, send it from the PO page.
+
+**Q: The drawer says "Rate needed".** A: The open PO has no rate for that grade. The Owner amends the open PO and adds the rate; no PO is approved with a zero rate.
+
+**Q: Can I drag a delivery that already arrived?** A: No. Received or closed deliveries cannot be moved.
+
+**Q: A truck brought the next delivery too.** A: Use **Pull next delivery into this PO** on the goods inward screen (Goods inward chapter).
+
+**Q: The vendor on-time report shows "Unscheduled".** A: Those are dated POs made at the gate with **Make dated PO from open PO** for material nobody booked.
+
 **Q: I proposed 500 kg but the balance did not change. Why?** A: A proposal is not counted until the Owner approves it. Look at **If proposals approved** in the material sheet to see the effect.
 
 **Q: Reels are in the store but the calendar still says short. Why?** A: Reels waiting for incoming QC count from tomorrow, not today. If QC rejects them they never count. Ask QC to inspect them.

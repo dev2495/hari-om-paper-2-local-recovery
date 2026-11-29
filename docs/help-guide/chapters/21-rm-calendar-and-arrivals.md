@@ -40,6 +40,15 @@ The calendar is where buying is decided; the purchase orders page is where the d
 ## Screen tour
 
 ### The Purchase planner (/purchase/scheduler)
+![Alt: Purchase planner with open POs, the Week calendar and the need panel](../screens/purchase-planner.jpg)
+*Figure: the Purchase planner for 29 Nov – 5 Dec 2026: open PO cards on the left with total, called off, received and balance; booked deliveries as chips on the days; and, below or beside them, the 30-day need per grade. The tab strip shows Purchase planner and RM inward calendar.*
+
+![Alt: Purchase planner in Month view](../screens/purchase-planner-month.jpg)
+*Figure: the Month view.*
+
+![Alt: Purchase planner on a phone](../screens/m-purchase-planner.jpg)
+*Figure: the planner on a phone: buttons, Week | Month, and the need cards with Schedule.*
+
 What you see:
 1. **Header buttons**: **Excel** (the month as a workbook), **RM inward calendar · propose and approve** (the older page), and **New open PO** (Planner, Store, Plant Manager, Owner).
 2. **Controls strip**: **Week | Month** switch. **Week** is a rolling 7 days from today (for example "29 Nov – 5 Dec 2026"), with arrows **Previous 7 days** and **Next 7 days**; **Month** opens on the current month. **Today** brings you back, **Need window** (4, 8 or 12 weeks) and a search box "Grade, vendor or PO". The tab strip on the page has two tabs: **Purchase planner** and **RM inward calendar**; Open POs and Expected arrivals are in the sidebar.

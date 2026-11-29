@@ -182,6 +182,9 @@ Roles: QC, In-process QC, Plant Manager, Owner, Admin.
 3. Decide: Owner, Admin, Plant Manager, QC or Store. Select the complaint, **Record the next decision**: **Rework**, **Sort / segregate**, **Keep on hold**, **Block**, **Accept to stock**, or **Scrap**. Fill **What QC found and why**, **Root-cause department**, **Action owner**, **Corrective action**, **Corrective action due**, and rework or scrap cost in ₹.
 4. Rework and sort keep the complaint open until re-inspection. **Accept to stock** and **Scrap** close it. Accepting held goods needs an Owner or Admin who did not record the complaint.
 
+![Alt: Material standards with the No rule for every line text](../screens/qc-material-standards-no-rule.jpg)
+*Figure: Material standards for paper showing a check with no rule for every line, the lines that have their own band, and the Set one rule for every line link.*
+
 ### How to change the checks for a material
 Roles: QC, Inward QC, Owner, Admin.
 1. **Material standards**, pick the material tab.

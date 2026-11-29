@@ -70,7 +70,7 @@ What you see (box card):
 
 1. **Title**: **Delivery challan (draft)** or **Sealed delivery challan**; "Job card 26/10/315. Plant and customer details come from their masters." Buttons **Save draft** and **Seal & print challan**.
 2. **Role note**: "You can save this as a draft. Dispatch, Owner or Admin seal it." Sales sees "View only…".
-3. **Cannot be sealed yet** box (red) when something is missing, each line with where to fix it: plant legal name, plant address, plant GSTIN (fix in **Plants**), customer ship-to address (fix in **Customers**), vehicle number, transporter name, at least one box, net weight.
+3. **Cannot be sealed yet** box (red) when something is missing, each line with where to fix it: plant legal name, plant address, plant GSTIN (fix in **Plants**), customer ship-to address (fix in **Customers**), the transport details for the chosen mode (a company vehicle and its driver; or a transporter, its vehicle number and driver name; a 2/4-wheeler or its number; the customer's vehicle number), at least one box, net weight.
 4. **Details from the masters**: a **Plant** card (Legal name, Address, GSTIN) and a **Customer** card (GSTIN and Billing optional, **Dispatch to**), each marked **Ready** or **Details missing**, with **Edit in Plants / Fill in Plants** and **Edit in Customers / Fill in Customers** (Owner and Admin), and **Reload**.
 5. **Boxes on this challan**:
    - The top line: "Up to 300 pcs can ship now · 4 boxes in stock" (the released quantity still to ship on this card).
@@ -86,7 +86,7 @@ What you see (box card):
 What you see on the challan:
 
 1. **Header**: plant name, address and GSTIN; customer; **Challan No** ("Given on sealing"), **Challan Date**, **Job Card Ref**.
-2. **Transport Details**: **Vehicle No** (for example GJ15AB1234), **LR No**, **Transporter**.
+2. **Transport** section (replaces the three typed boxes since 29 Nov 2026): **How the goods leave** with four choices, **Company vehicle**, **Transporter**, **2/4-wheeler** and **Customer pickup**, and the fields of the chosen one (see **How to fill the Transport section**). On the printed challan the same three facts still show as **Vehicle No**, **LR No** and **Transporter** (the transporter's name, "Own vehicle" for a company vehicle or 2/4-wheeler, or "Customer pickup").
 3. **Goods table**: **Packing** (the spec's box, for example "Box R-150"), **Boxes** (the box count), **Pieces / box** (the spec's qty per box), **Total pieces** (the pcs in the ticked boxes) and **Net weight (kg)**. The total line reads for example "Total: 192 pcs · 4 boxes · 6.486 kg".
 4. **Boxes on this challan (N)**: the "Packed as" line (for example "6 boxes × 48 + part box 7 = 295 pcs") and every box code with its pcs; a part box carries a small **part** mark.
 5. **Packing block**: **Box**, **Qty per box** ("48 pcs"), **Plastic per box** (for example "1 × PL-SHEET-24"), **Fadda per box** (for example "2 × FADDA-A4"), or "Not in the spec" where the spec has none; and **Packed as**.
@@ -154,7 +154,7 @@ Roles: drafts by Dispatch, Store, Plant Manager, Supervisor, Logistics, Owner, A
    - tick the boxes in the grid, or
    - press **Select all ready** to tick every box in stock that fits in what can ship now (in box order; a line says how many did not fit).
 5. Check the total line: box count and pcs. Untick a box if it says more than can ship now.
-6. Check **Net weight (kg)**. Type **Vehicle No**, **Transporter** and, if you have it, **LR No**. Add **Dispatch Notes** if needed.
+6. Check **Net weight (kg)**. Fill the **Transport** section (next task). Add **Dispatch Notes** if needed.
 7. Click **Save draft** to keep it for later, or **Seal & print challan**.
 8. The dialog **Seal this challan?** repeats Quantity, Customer, Dispatch to, Vehicle and Job card, and says "Sealing locks the challan and records stock going out and the sales order delivery for this shipment." Click **Confirm and seal** (or **Keep editing**).
 9. "Sealed and locked. Opening the challan to print…". The challan gets its number, each box goes out of stock, the boxes show **Dispatched** with the challan number, and the sales order counts the pcs as delivered.
@@ -174,6 +174,21 @@ Roles: Dispatch, Owner, Admin.
 4. Click **Confirm retention and close** (or **Keep card open**).
 5. The leftover boxes show **Kept as surplus**, the card closes, and the register shows "N boxes kept as surplus". Any draft challan is discarded (kept in the audit).
 
+### How to fill the Transport section of the challan
+Roles: Dispatch, Owner, Admin (plant head too). Masters for vehicles, drivers and transporters are in **Masters › Transport**; see the Transport chapter.
+
+1. On the challan find **How the goods leave** and pick one:
+   - **Company vehicle**: search **Vehicle no.** and pick the plant's vehicle (the **Driver** fills from the vehicle's default driver; change it if another man is driving; **Driver phone** fills from the driver master). Type **Helpers** (a count). The line under it says what will happen: "Joins open trip TR/26/0412 · left 09:40 · carries SO/26/11/12 Dodhia (800 kg) · opening km 67,971", or "Starts a new trip." Tick **Start a new trip instead** if this load is a separate run.
+   - **Transporter**: pick the transporter from the list or **Add transporter** (name, phone) on the spot. Then type **Vehicle no.**, **Driver name**, **Driver phone** and **Lorry receipt no.** (LR). **Freight** can be filled now or later, when the trip is closed.
+   - **2/4-wheeler**: pick the company's own bike or car, or type its number and press **Use number**.
+   - **Customer pickup**: type **Customer's vehicle no.** Our cost is nothing.
+2. Seal the challan as usual. In the same step the system attaches the challan to a trip: a company vehicle joins its open trip (or opens a new one), a transporter vehicle makes a trip for that challan, and a customer pickup makes a trip that is closed at once at ₹0 so the kg still count in the reports.
+3. If the trip link fails, the challan is still sealed and the Transport section shows **Transport not linked — Retry**. Press **Retry**. Nothing is held back.
+4. The trip is then closed by the transport desk with km and expenses (Transport chapter).
+
+[Screenshot "dispatch-challan-transport": Challan Transport section]
+*Figure: the challan's Transport section with the four choices and the company vehicle fields, and the line "Starts a new trip · opening km 1,350 km (last reading)".*
+
 ### How to print or reprint a challan
 1. On the register, click **Challan 1: … pcs** or **View challan**.
 2. Use the print button on the challan page. Sales can print sealed challans too.
@@ -191,7 +206,7 @@ If the connection dropped while sealing, the challan shows "This shipment was in
 - **At least one box**: "Tick or scan the boxes going on this challan." (BLOCKS.)
 - **Not more than the released quantity left**: "These 5 boxes hold 240 pcs, but only 200 pcs of this card's released quantity are left to ship. Leave the extra box(es) off; keep them with Retain surplus once the rest is shipped." (BLOCKS.)
 - **Only holds placed on purpose block**: "1 hold(s) placed on this card stop all movement. Release them in Quality before sealing." QC flags never block, and a passed final QC is no longer needed, also on old-form cards. (BLOCKS only for manual holds.)
-- **Required to seal**: plant legal name, address and GSTIN; customer dispatch address; vehicle number; transporter name; at least one box (or a shipment quantity on a card without boxes); net weight above 0. The server checks the same list. (BLOCKS.)
+- **Required to seal**: plant legal name, address and GSTIN; customer dispatch address; the transport details for the chosen mode (Company vehicle: the vehicle and a driver. Transporter: transporter, its vehicle number and driver name. 2/4-wheeler: vehicle or its number. Customer pickup: the customer's vehicle number); at least one box (or a shipment quantity on a card without boxes); net weight above 0. The server checks the same list. (BLOCKS.)
 - **Who seals**: "Only an Owner, Admin or Dispatch user can seal a challan." (BLOCKS.)
 - **Sealed is final**: "This challan is sealed and cannot be changed." (BLOCKS.)
 - **One shipment at a time per order line**: if another card of the same line has an unfinished shipment, finish that first with **Retry shipment**. (BLOCKS.)
@@ -204,6 +219,9 @@ If the connection dropped while sealing, the challan shows "This shipment was in
 - **Out of the gate**: a challan is **Not out of gate** until Store links the watchman's goods-out entry to it with its Tally bill number. The truck is never held for the photos; **Photos missing** shows until both photos are in the vault. (NEVER BLOCKS.)
 - **Not out by close time**: after the plant's gate close time, Dispatch and Store get one notice a day listing challans sealed today that are not out of the gate, and Store and the plant head get one notice of goods-out photos still not linked. (AUTOMATIC.)
 - **Linking**: each challan needs its Tally bill number; one challan goes out of the gate once; only the plant head, Owner or Admin can unlink, with a **Goods-out photo unlinked** reason. (BLOCKS.)
+- **A trip is joined at sealing and never blocks it.** One vehicle has at most one open trip; each challan sealed on it joins it (a multi-drop run). If the joined trip is from an earlier day it is flagged "previous day open" and the dispatch still goes. If the link fails the seal stands and **Retry** appears. (AUTOMATIC.)
+- **Customer pickup** makes a closed trip at ₹0. **Transporter** makes a trip per challan, or joins today's open trip with the same vehicle number. (AUTOMATIC.)
+- Challans made before 29 Nov keep their three typed fields and are sealed by the old rule (vehicle number and transporter name).
 
 ## Sample
 Card 26/10/315 for Sharma Tubes Pvt Ltd: 400 pcs released, Winding closed short (100 pcs back to the order), Process target 300 pcs, 48 pcs per box, tube weight 33.78 g.
@@ -240,12 +258,19 @@ Process closed with 295 good pcs, so 5 more pcs went back to the order. Total sh
 
 **Q: I sealed the wrong boxes.** A: A sealed challan cannot be changed. Speak to the Owner or Admin about a correction; do not make a second challan for the same boxes.
 
+**Q: The challan says "Transport not linked — Retry".** A: The challan is sealed and the truck can go. Only the link to the trip failed. Press **Retry**; if it keeps failing tell the plant head. Until it links, the trip and cost reports will not show this challan.
+
+**Q: The vehicle I need is not in the list.** A: Vehicles are added in Masters › Transport (plant head or Transport role). For a one-off hired vehicle choose **Transporter** and type its number.
+
+**Q: Two customers on one run. What do I do?** A: Make each challan with the same company vehicle. The second one joins the first one's open trip, and the trip's cost is shared by kg.
+
 **Q: Why can only 300 pcs ship when the order released 400?** A: Winding closed short and gave 100 pcs back to the order. The card may ship only what is still released on it; Sales handles the 100 pcs on the order.
 
 **Q: The net weight is empty.** A: The spec has no tube weight. Type the net weight in kg.
 
 ## Related chapters
 - Gate desk and visitors
+- Transport and vehicles (trips, fuel, maintenance, reports)
 - Job cards (boxes, box labels, box page)
 - Quality
 - Sales orders

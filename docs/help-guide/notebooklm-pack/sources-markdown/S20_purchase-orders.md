@@ -6,9 +6,12 @@ Screenshots named in this file are in the visual handbook (Hari-Om-TubeOS-Help-G
 
 > **What it is:** the purchase desk, where purchase orders (POs) are made, approved by the Owner or an Admin, sent to the vendor and followed until the goods come in. Requests for tools and spares start here as requisitions.
 > **Who uses it:** Store and the Plant Manager make POs. Store, Planner and Plant Manager submit, send and record vendor dates. The Owner or an Admin approves POs. Only the Owner approves requisitions. Anyone can raise a requisition.
-> **Where:** Sidebar > Purchasing > Purchase orders (/purchase), Create purchase order (/purchase/new), PO approvals (/purchase/approvals), Purchase requisitions (/purchase/requisitions)
+> **Where:** Sidebar > Purchasing (in this order: Purchase planner, Open POs, Purchase orders, Expected arrivals, then the rest) > Purchase orders (/purchase), Create purchase order (/purchase/new), PO approvals (/purchase/approvals), Purchase requisitions (/purchase/requisitions), Open POs (/purchase/open-orders, with /purchase/open-orders/new)
 
 ## At a glance
+- **New (29 Nov 2026): open POs.** An open PO is the agreement with a vendor: the paper grades, their rates and a total in kg. Dated delivery POs are called off from it on the **Purchase planner** (next chapter). Each dated PO is a normal PO: gate bill, QC, GRN, partial inward and short close work as before. Its number continues the open PO's, for example **OPO/17/03**.
+- **Every PO prints in the client's format** (letterhead, vendor, PO no., item lines with the grade spec, rate, kg, amount, numbered terms, special instruction).
+- **No PO can be approved with a zero or blank rate** on any line, whoever made it.
 - **Every PO goes through approval.** A PO the desk makes by hand is a **Draft** until someone uses **Submit for approval**. The Owner or an Admin then approves or rejects it. Only an approved PO can be received on a GRN.
 - **Drafts the Owner scheduled skip the second approval.** When the Owner approves arrivals on the RM inward calendar, the system makes draft POs tagged **Scheduled by Owner**. If nobody changes them, **Send to vendor** approves and sends them in one step.
 - **PO numbers are automatic.** The system gives the next number in the series when you save: **RP-PM/53** for raw and packing material, **OT/07** for other purchases (tools, spares). You cannot type or change the number, and you cannot change the series later.
@@ -106,6 +109,33 @@ Roles: Store, Plant Manager, Owner, Admin. (A Planner who opens the page is told
 6. Click **Add line** for each further material. The **Draft total** updates.
 7. Check the terms, then click **Save PO draft**. The system checks every line has a material, a quantity above 0 and a rate of 0 or more; otherwise you see "Select a vendor and complete every material, quantity and rate before saving." The PO opens with its new number, status **Draft**, and one dated delivery row per line.
 
+[Screenshot "open-orders": Open POs list]
+*Figure: Open POs: one row per open PO with vendor, grades, total, called off, received, balance and next delivery.*
+
+[Screenshot "open-order-new": New open PO form]
+*Figure: New open PO: Vendor and quantity, Materials with Rate, Quantity, Width, Diameter and COBB per grade, terms, and Save and activate (Owner).*
+
+[Screenshot "open-order-detail": An open PO page with grades and balances]
+*Figure: an open PO page: Status, vendor, made by and approved by (by name), the Total, Called off, Received and Balance tiles with a bar, and the Grades table with each grade's rate, quantity and called off, received, balance. Buttons: Schedule delivery, Amend, Print PDF, Short close.*
+
+### How to raise an open PO
+Roles: Store, Planner, Plant Manager, Owner, Admin (GRN and others only read).
+
+1. Open **Purchasing › Open POs** and click **New open PO**.
+2. Under **Vendor and quantity** pick the **Vendor** (the **Contact person** fills from the vendor master), the PO date, the **Total quantity · kg** (required) and, if there is one, **Valid till**.
+3. Add one line per paper grade: **Pick the paper grade**, the **Rate · ₹ / kg** and the **Quantity · kg**. Rate and quantity may stay blank; a blank prints as "–". The default **Width**, **Diameter · inch** and **COBB** fill from the paper master (Masters › Inward QC); change them only if the agreement says so. A grade with no spec in the master shows "No spec in the paper master yet".
+4. Check **Terms and conditions** (they start from the plant's template in System › Plants) and write a **Special instruction** if needed. Add **Internal notes** if useful.
+5. If you are the Owner click **Save and activate**: the open PO is active at once. Anyone else clicks **Save and send to the Owner**: it waits in **PO approvals** (status "Waiting for the Owner") and no delivery can be booked on it until the Owner approves it. The number comes from the plant's open PO series.
+6. If the Owner returns it, you see his reason on the open PO page; click **Edit draft**, correct it and send it again.
+
+### How to read, amend, short close or cancel an open PO
+1. Open **Open POs** and click the row. The page shows **Open PO facts**, the **Grades** table (rate, own quantity, **Called off · received · balance** per grade), the dated POs called off from it, the terms and the history of every step (who, when in IST, why).
+2. **Amend** (Owner or Admin; amendments are numbered from 1, the first amendment is 1): change a rate, a quantity, the total, the valid-till date or the terms and type the **Reason for the amendment** (reason list **Open PO amend / extra call-off**: OA-RATE-AGREED New rate agreed with the vendor, OA-MARKET Market rate changed, OA-QTY-ADDED Quantity added to the agreement, OA-EXTRA-NEED Extra need beyond the open PO, OA-VALIDITY Validity extended, OA-TERMS Terms or spec corrected, OA-OTHER). The page lists the changes ("Rate: ₹35.00 / kg → ₹35.35 / kg") before **Save amendment**. A new rate counts only for dated POs made after it; dated POs already made keep their rate unless they are revised.
+3. **Short close** (plant head or Owner): pick a reason and press **Short close the open PO**. No new delivery can be booked on it; dated POs already made stay as they are.
+4. **Cancel open PO** (only when nothing has been called off from it): pick a reason; it stays in the register as cancelled.
+5. **Print PDF** prints the open PO in the same layout as a dated PO: every grade, "–" where no quantity was given, and the total kg and amount. Its title is PURCHASE ORDER.
+6. **Schedule delivery** books a dated PO from it (Purchase planner chapter).
+
 ### How to submit a PO for approval
 Roles: Store, Planner, Plant Manager (Owner and Admin also can).
 
@@ -157,12 +187,16 @@ Roles: Plant Manager, Owner (Admin also passes).
 3. Store or Plant Manager: click **Create linked PO**. The PO form opens with the OT series and the requested material and quantity. Add the vendor and rate, save and submit.
 
 ### How to print or download a PO
+- Every PO, dated or not, prints in the client's format: the plant letterhead (legal name, MFG. PAPER TUBES & CORES line, address, GST no., email, phone), DATE, VENDOR, **P.O. No.** (and "Against open P.O. …" and the delivery date for a dated PO), contact, then item lines with the paper description (grade, GSM, PB, bulk, diameter, slitted width, COBB), **Rate**, **Qty (kg)** and **Amount**, the **Total**, numbered **Terms and conditions**, **Special instruction**, and "This is a computer generated document. Signature not required." The prefix, terms and letterhead lines are set in System › Plants › **Purchase order print**.
 - **Print PO** prints the page. **Saved PDF** opens the PDF of the current revision. **Export full register** (list page) and **Print and exports** go to the purchase registers.
 
 ## Rules the system enforces
 - **BLOCKS:** only Store, Plant Manager, Owner and Admin can create a PO. Only the Owner or an Admin can approve or reject one ("Only the Owner or an Admin may decide purchase order approval").
 - **BLOCKS:** a rejection needs a **Purchase approval rejected** code; short-close and cancel need a **PO cancel / short close** code. Codes with OTHER need a note of at least 5 characters, and free text alone is refused. The **Change reason** of a PO revision is still typed in words (at least 3 characters).
-- **BLOCKS:** a scheduled draft with a missing rate cannot be approved: "Fill the rate for … first (Edit / vendor change)."
+- **BLOCKS:** no PO is approved with a zero or blank rate on any line, hand-made or scheduled: "Fill the rate for … first (Edit / vendor change)." (Before 29 Nov only scheduled POs were checked.)
+- **BLOCKS:** an open PO needs a vendor and a total above 0 kg; a rate cannot be below zero; valid till cannot be before the PO date. Only the Owner or an Admin approves, returns or amends an open PO; the plant head or Owner short closes it; it cannot be cancelled once anything is called off.
+- **WARNS:** calling off more than an open PO line or its total warns. The Owner may go up to +10% with a reason; beyond that, or for anyone else, the open PO must be amended first.
+- **AUTOMATIC:** a dated PO's number is the open PO's number plus a serial (OPO/17/03), the rate comes from the open PO, and the open PO's called off / received / balance update live from its dated POs. If the PO is short closed, the kg not received go back to the open PO's balance and can be booked again.
 - **BLOCKS:** paper lines must be in kg ("Paper PO line 1 must use KG"). Each line's unit must match the material master.
 - **BLOCKS:** a PO of the OT series, or with a Tool or Other item, needs an Owner-approved requisition ("Tools and other purchases require an Owner-approved requisition before PO creation"). The PO must match the requisition's material, unit and quantity. A requisition becomes a PO only once.
 - **BLOCKS:** the series cannot change after the number is given. The vendor cannot change after any inward; short-close the balance and make a new PO.
@@ -186,6 +220,14 @@ Store makes a PO for Bharat Paper Mills on 31 Oct 2026.
 ## Common questions
 **Q: Why can't I see the New purchase order button?** A: Only Store, Plant Manager, Owner and Admin make POs. A Planner proposes arrivals on the RM inward calendar; when the Owner approves them, the draft PO is made automatically.
 
+**Q: What is the difference between an open PO and a dated PO?** A: The open PO is the agreement (grades, rates, total kg). A dated PO is one delivery called off from it, with exact kg and a date, and it is what the vendor receives and the GRN uses. See the Purchase planner chapter.
+
+**Q: The Owner has not approved my open PO. Can I still book a delivery?** A: No. It is "Waiting for the Owner" in PO approvals. Ask him to approve it first.
+
+**Q: The PO will not approve and says to fill the rate.** A: A line has no rate or a rate of 0. Use **Edit / vendor change** and fill it.
+
+**Q: Where do I change the PO terms or the letterhead on the print?** A: System › Plants › **Purchase order print** (Owner or Admin).
+
 **Q: Where do I type the PO number?** A: You don't. The system gives the next RP-PM or OT number when you save the draft, and it never changes, even after revisions.
 
 **Q: Where is the "Incoming QC required" tick?** A: It was removed. Every PO line now needs incoming QC, and QC checks each delivery against the material standard.
@@ -203,7 +245,7 @@ Store makes a PO for Bharat Paper Mills on 31 Oct 2026.
 **Q: I changed a sent PO. Does the vendor get it automatically?** A: No. The PO shows "Revision 2 approved; send it again". Use **Send again**.
 
 ## Related chapters
-- RM inward calendar and expected arrivals
+- Purchase planner, open POs, RM inward calendar and expected arrivals
 - Goods inward, GRN register and labels
 - Invoice differences, debit notes and purchase reports
 - Vendors and other masters

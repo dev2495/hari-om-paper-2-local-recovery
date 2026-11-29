@@ -145,10 +145,19 @@ Roles: QC, Inward QC, Owner, Admin (Store and Plant Manager can open the page an
 2. Read the bill photo if you need the vendor's reel list (tap a thumbnail under **Bill photos**).
 3. Put the first reel on the scale. Type the scale weight in **Actual kg** and press Enter: the cursor goes to the next reel. Or scan the reel's AIT label in the scan box to jump to its row.
 4. If a weight is more than 15 % away from the bill weight, the row asks "Check: 11,750 kg vs bill 1,182 kg". Correct the typo, or tick "it is right" if the scale really says so.
-5. Leave **Accept** for good reels (it is the default once the weight is typed), or click **Accept all weighed**. Choose **Hold** or **Reject** (with a reason) for a reel you do not want issued; these need no weight.
+5. Leave **Accept** for good reels (it is the default once the weight is typed), or click **Accept all weighed**. That button fills only rows that have no saved decision yet; it never touches a row already decided. Choose **Hold** or **Reject** (with a reason) for a reel you do not want issued; these need no weight.
 6. Optional: open **More checks** and type readings such as GSM or moisture. Leave them empty if you do not measure them.
-7. Click **Save weighed rows (N)**. "2 rows saved." Accepted reels with no out-of-band reading are issuable at once.
+7. Click **Save weighed rows (N)**. "2 rows saved." Accepted reels with no out-of-band reading are issuable at once. A saved row is locked: it shows, for example, "Accepted · usable · Yash, 28 Nov 18:00" and cannot be edited by typing (see **How to change a saved decision**).
 8. When the last lot is weighed or rejected, the message and the banner say what happens next, for example "Weight short: the Owner decides." Nothing more is needed from QC.
+
+### How to change a saved decision (Change decision)
+Roles: QC, Plant Manager, Owner (Admin as Owner). Inward QC and Store cannot.
+
+1. Open the bill. A decided row is read-only and shows the decision with who and when. A small **Change decision** link sits on it.
+2. Click **Change decision**. Under **New decision** pick **Hold** or **Reject** (a reel can only be moved to one of these; the dialog shows what is allowed for that lot).
+3. Pick **Why the decision changes** from the list (reason code list **QC decision change**, code QC_DECISION_CHANGE). A reason is required; a **Hold** or **Reject** also asks for its own QC reason, as in the first decision.
+4. Save. The row shows the new decision with your name and time, and the reel is no longer issuable if it was moved to Hold or Reject.
+5. Once the reel has been issued to the floor, the link is gone: "… is already issued to the floor; its QC decision can no longer change."
 
 ### How to fix a weight typo (Re-weigh)
 1. Click the pencil beside the saved weight (**Re-weigh**).
@@ -188,12 +197,16 @@ Roles: QC, In-process QC, Plant Manager, Owner, Admin.
 3. Decide: Owner, Admin, Plant Manager, QC or Store. Select the complaint, **Record the next decision**: **Rework**, **Sort / segregate**, **Keep on hold**, **Block**, **Accept to stock**, or **Scrap**. Fill **What QC found and why**, **Root-cause department**, **Action owner**, **Corrective action**, **Corrective action due**, and rework or scrap cost in ₹.
 4. Rework and sort keep the complaint open until re-inspection. **Accept to stock** and **Scrap** close it. Accepting held goods needs an Owner or Admin who did not record the complaint.
 
+[Screenshot "qc-material-standards-no-rule": Material standards with the No rule for every line text]
+*Figure: Material standards for paper showing a check with no rule for every line, the lines that have their own band, and the Set one rule for every line link.*
+
 ### How to change the checks for a material
 Roles: QC, Inward QC, Owner, Admin.
 
 1. **Material standards**, pick the material tab.
 2. **Add a check**, **Edit** (name, unit, kind: Measured value, Pass / fail, Note) or **Switch off**. A note is a written observation and never holds a lot.
-3. To set or change a band, click **Set tolerance bands** (Owner and Admin, in Masters › Inward QC tolerances or the band button on a master row). The most specific band wins: item, then group (for example parchment company and colour), then type.
+3. A check that has no rule for the whole material type shows **No rule for every line**. It now says what is set: for example "No rule for every line · COBB band set on 1 paper line — KRAFT-230-18BF (105–125 s)", followed by "those lines are checked against their band; the others are recorded only". With more than two bands, open **See all N with their own COBB band** to list every line or group. If nothing is set it says no line or group has a band yet, so readings are recorded only. To make one rule for all lines click **Set one rule for every line** (Owner and Admin; others see "The owner sets a rule for every line in Masters › Inward QC tolerances").
+4. To set or change a band, click **Set tolerance bands** (Owner and Admin, in Masters › Inward QC tolerances or the band button on a master row). The most specific band wins: item, then group (for example parchment company and colour), then type.
 
 ### How to change a stage rule
 Roles: QC, Owner, Admin.
@@ -208,6 +221,7 @@ Roles: QC, Owner, Admin.
 - **Inward checks are optional.** Only the actual weight is needed, and only for Accept. A reading that is entered and out of band still holds the lot; a numeric check with no band is recorded only. A held lot cannot be issued. (Blocks issue.)
 - **Stock stays on the bill weight.** The actual weight never changes the stock, the ledger, the labels or month close. It only feeds the bill's weight check (see Invoice differences). (Automatic.)
 - **Typo guard**: a weight more than 15 % from the bill weight must be confirmed. **Re-weigh** needs a **Weight correction** reason. (Blocks until confirmed.)
+- **Saved incoming decisions are locked.** Accept, Hold or Reject on a saved row cannot be overwritten by typing, by **Accept all weighed**, or from an old open tab: the server refuses ("Already decided: use Change decision"). **Change decision** is for QC, Plant Manager and Owner, needs a reason, moves a reel only to Hold or Reject, and is not allowed once the reel is issued. (Blocks.)
 - **Each row saves on its own**; a row that fails says why and the others are kept. Saving twice does not save twice. (Automatic.)
 - **Inward deadline**: 24 hours from inward; late lots show **Overdue**. (Warns.)
 - **Concession** only by plant head, Owner or Admin, never the inspector; not for critical checks; the FAIL stays on record. (Blocks others.)
@@ -244,6 +258,10 @@ R3 is on hold. The plant head grants a concession with CN-NON-CRITICAL, note "us
 
 ## Common questions
 **Q: Why can't Store issue this reel?** A: Either QC has not weighed and accepted it yet, or it is held (Hold, Reject, or a reading out of band). QC must weigh and accept it, re-check it, the plant head concede it, or Store return it.
+
+**Q: COBB was set in the master but the checks page says "No rule for every line". Is it lost?** A: No. The band is on one paper line (for example KRAFT-230-18BF, 105–125 s) and is used for that line. The text only says there is no rule for all lines. A KRAFT-230 lot read at 130 s is flagged. Click **Set one rule for every line** if you want COBB checked on every paper.
+
+**Q: I pressed Accept by mistake and saved. Can I undo it?** A: Use **Change decision** (QC, Plant Manager or Owner) with a reason, to move it to Hold or Reject, as long as the reel is not issued. Store and Inward QC cannot.
 
 **Q: Do I have to enter GSM, moisture and the other checks?** A: No. Every check is optional now. Only the actual weight is needed, and only to Accept. If you do enter a reading and it is out of band, the reel is held.
 
