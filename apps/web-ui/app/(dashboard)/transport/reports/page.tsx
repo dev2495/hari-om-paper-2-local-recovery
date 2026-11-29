@@ -122,7 +122,7 @@ function ReportView({ report, onBack }: { report: ReportDef; onBack: () => void 
   const columns: Array<TableColumn<any>> = report.columns.map((column, index) => ({
     key: column.key, label: column.label, align: column.kind === "text" || column.kind === "date" || column.kind === "month" ? "left" : "right",
     value: (row) => column.value(row),
-    render: (row) => <span className={index === 0 ? "font-semibold" : undefined}>{cellText(column, row)}</span>,
+    render: (row) => <span className={index === 0 ? "whitespace-nowrap font-semibold" : undefined}>{cellText(column, row)}</span>,
   }))
   const totals: Record<string, string> = {}
   report.columns.forEach((column) => {
