@@ -327,6 +327,11 @@ def lot_payload(db: Session, lot: wv.LotFact, frozen: Optional[str]) -> dict[str
         nominal = {key: value for key, value in (("gsm", entity.gsm), ("bf", entity.bf), ("width_mm", entity.width_mm)) if value is not None}
     diff = (lot.actual_qty - lot.bill_qty) if lot.weighed and lot.bill_qty is not None else None
     change_hold = change_hold_of(db, lot)
+    # A whole-lot concession release leaves the stock UNRESTRICTED, so name it from the concession record and
+    # offer no moves: the server refuses every change on a conceded lot (change_blocked).
+    conceded = decided is not None and decided["kind"] == "ACCEPT" and concession_of(db, lot)
+    if conceded:
+        decided = {**decided, "words": "Accepted on concession"}
     return {
         "key": lot.key, "entity_type": lot.entity_type, "entity_id": str(lot.entity_id), "code": lot.code,
         "unit_label": lot.code, "label": f"{lot.code} · {getattr(item, 'name', None) or 'material'}",
@@ -363,8 +368,8 @@ def lot_payload(db: Session, lot: wv.LotFact, frozen: Optional[str]) -> dict[str
         "decided": decided is not None,
         "decision": decided,
         # Every move with the roles allowed to make it (Rejected → Hold is QC / owner only); never to Accept.
-        "can_change_to": change_targets(lot) if decided is not None else [],
-        "change_roles": target_roles(lot) if decided is not None else {},
+        "can_change_to": change_targets(lot) if decided is not None and not conceded else [],
+        "change_roles": target_roles(lot) if decided is not None and not conceded else {},
         "change_blocked": change_blocked(db, lot) if decided is not None else None,
         # A held lot is re-tested on the sheet: fresh readings decide (in band releases it, out of band keeps it
         # held for the concession route). ``retest_checks`` must be read again.
