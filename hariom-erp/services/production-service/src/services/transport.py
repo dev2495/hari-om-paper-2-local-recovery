@@ -78,6 +78,7 @@ TRIP_READ_ROLES = sorted({*TRIP_ROLES, *REPORT_ROLES, "Store"})
 MATCH_ROLES = sorted({*TRIP_READ_ROLES, "Watchman"})
 COST_READ_ROLES = sorted({*COST_ROLES, *REPORT_ROLES})
 
+KM_TRACKED_MODES = ("COMPANY", "TWO_FOUR_WHEELER")
 TRIP_CAPABLE = {"TEMPO", "TRUCK", "TWO_WHEELER", "FOUR_WHEELER", "OTHER"}
 DEFAULT_POSITIONS = {
     "TEMPO": ["FL", "FR", "RLO", "RLI", "RRO", "RRI", "STEPNEY"],
@@ -947,8 +948,11 @@ def list_trips(db: Session, plants: list[str], *, status: Optional[str], vehicle
     if end:
         query = query.filter(TransportTrip.trip_date <= end)
     cutoff = now_utc() - timedelta(hours=OPEN_TRIP_HOURS)
+    # Awaiting km: an open trip of a mode that tracks km (company vehicle, 2/4-wheeler) with no closing km yet.
+    # The "over 24 h" count is the AWAITING_KM_24H flag (any trip open for more than 24 h).
+    awaiting = (TransportTrip.status == "OPEN") & TransportTrip.mode.in_(KM_TRACKED_MODES) & TransportTrip.closing_km.is_(None)
     if awaiting_km:
-        query = query.filter(TransportTrip.status == "OPEN", TransportTrip.opened_at < cutoff)
+        query = query.filter(awaiting)
     if q and q.strip():
         needle = f"%{q.strip()}%"
         key = re.sub(r"[^A-Za-z0-9]", "", q).upper()
@@ -961,7 +965,8 @@ def list_trips(db: Session, plants: list[str], *, status: Optional[str], vehicle
     total = query.count()
     rows = query.order_by(TransportTrip.trip_date.desc(), TransportTrip.opened_at.desc()).offset(max(offset, 0)).limit(min(max(limit, 1), 1000)).all()
     counts = {"open": base.filter(TransportTrip.status == "OPEN").count(),
-              "awaiting_km": base.filter(TransportTrip.status == "OPEN", TransportTrip.opened_at < cutoff).count()}
+              "awaiting_km": base.filter(awaiting).count(),
+              "over_24h": base.filter(TransportTrip.status == "OPEN", TransportTrip.opened_at < cutoff).count()}
     return {"items": trip_payloads(db, rows, full=False), "total": total, "counts": counts}
 
 
@@ -2180,7 +2185,7 @@ def report_transporter_payable(db: Session, plants: list[str], month: Optional[s
     for trip in trips:
         name_key = str(trip.transporter_id) if trip.transporter_id else f"name:{(trip.transporter_name or '').strip().lower()}"
         row = rows.setdefault(name_key, {"transporter_id": str(trip.transporter_id) if trip.transporter_id else None,
-                                         "transporter": trip.transporter_name, "trips": 0, "kg": ZERO, "freight": ZERO, "expenses": ZERO, "bills": []})
+                                         "transporter": trip.transporter_name, "transporter_name": trip.transporter_name, "trips": 0, "kg": ZERO, "freight": ZERO, "expenses": ZERO, "bills": []})
         row["trips"] += 1
         row["kg"] += sum((c.net_kg or ZERO for c in challans.get(trip.id, [])), ZERO)
         row["freight"] += trip.freight_amount or ZERO
