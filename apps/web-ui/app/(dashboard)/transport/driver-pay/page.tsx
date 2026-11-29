@@ -37,6 +37,8 @@ function DriverPayPage() {
   const [drill, setDrill] = useState<DriverPayRow | null>(null)
   const rows = query.data || []
   const sum = (pick: (row: DriverPayRow) => number) => rows.reduce((total, row) => total + pick(row), 0)
+  const usedKinds = ADDED_KINDS.filter((kind) => rows.some((row) => pay(row, kind)))
+  const extra = (row: DriverPayRow) => usedKinds.reduce((total, kind) => total + pay(row, kind), 0)
 
   const columns: Array<TableColumn<DriverPayRow>> = [
     { key: "name", label: "Driver", value: (row) => row.driver_name, render: (row) => <span className="whitespace-nowrap font-semibold">{row.driver_name}</span> },
@@ -46,17 +48,21 @@ function DriverPayPage() {
     { key: "inc", label: "Incentive", align: "right", value: (row) => row.incentive, render: (row) => money(row.incentive) },
     { key: "helper", label: "Helper pay", align: "right", value: (row) => row.helper_pay, render: (row) => money(row.helper_pay) },
     { key: "food", label: "Food", align: "right", value: (row) => row.food, render: (row) => money(row.food) },
-    // Allowance, fixed pay and other show only in a month that has them, so Total and Net payable stay in view.
-    ...ADDED_KINDS.filter((kind) => rows.some((row) => pay(row, kind))).map((kind): TableColumn<DriverPayRow> => ({ key: kind, label: PAYMENT_KIND_LABEL[kind], align: "right", value: (row) => pay(row, kind), render: (row) => money(pay(row, kind)) })),
+    // Allowance, fixed pay and other share one column, shown only in a month that has them, so every column fits
+    // a 1366 px screen. One kind in the month keeps its own name; the cell's tooltip and the driver's sheet split it.
+    ...(usedKinds.length ? [{
+      key: "extra", label: usedKinds.length === 1 ? PAYMENT_KIND_LABEL[usedKinds[0]] : "Extra pay", align: "right" as const, value: extra,
+      render: (row: DriverPayRow) => <span title={usedKinds.filter((kind) => pay(row, kind)).map((kind) => `${PAYMENT_KIND_LABEL[kind]} ${money(pay(row, kind))}`).join(" · ") || undefined}>{money(extra(row))}</span>,
+    }] : []),
     { key: "total", label: "Total", align: "right", value: (row) => row.total, render: (row) => <span className="font-semibold">{money(row.total)}</span> },
     { key: "ADVANCE", label: "Advances", align: "right", value: (row) => pay(row, "ADVANCE"), render: (row) => (pay(row, "ADVANCE") ? `− ${money(pay(row, "ADVANCE"))}` : money(0)) },
-    // Kept in view at the right edge while the table scrolls (a month with every payment kind is wider than 1366 px).
+    // Kept in view at the right edge if a narrower screen scrolls the table.
     { key: "net", label: "Net payable", align: "right", className: "sticky right-0 z-[1] bg-[hsl(var(--surface-2))] shadow-[-1px_0_0_hsl(var(--border))]", value: net, render: (row) => <span className="font-semibold">{money(net(row))}</span> },
   ]
   const totals: Record<string, string> = {
     trips: `${count(sum((row) => row.trips))} · ${km(sum((row) => row.km))}`, inc: money(sum((row) => row.incentive)), helper: money(sum((row) => row.helper_pay)),
     food: money(sum((row) => row.food)), total: money(sum((row) => row.total)), net: money(sum(net)),
-    ...Object.fromEntries(KINDS.map((kind) => [kind, money(sum((row) => pay(row, kind)))])),
+    extra: money(sum(extra)),
     ADVANCE: sum((row) => pay(row, "ADVANCE")) ? `− ${money(sum((row) => pay(row, "ADVANCE")))}` : money(0),
   }
 
@@ -72,7 +78,7 @@ function DriverPayPage() {
       {query.isLoading ? <LoadingState label="Loading driver pay…" /> : query.isError ? <ErrorState title="Driver pay did not load" message={apiError(query.error)} onRetry={() => query.refetch()} /> : !rows.length ? (
         <EmptyQueryState title="No driver pay this month" message="Closed trips and payments of the month show here, one row per driver." />
       ) : (
-        <DataTable rows={rows} columns={columns} rowKey={(row) => row.driver_id} onRowClick={(row) => setDrill(row)} rowLabel={(row) => `Open ${row.driver_name}'s trips and payments`} totals={totals} testId="driver-pay" caption={`Driver pay, ${monthLabel(month)}`}
+        <DataTable dense rows={rows} columns={columns} rowKey={(row) => row.driver_id} onRowClick={(row) => setDrill(row)} rowLabel={(row) => `Open ${row.driver_name}'s trips and payments`} totals={totals} testId="driver-pay" caption={`Driver pay, ${monthLabel(month)}`}
           cardTitle={(row) => <span className="flex justify-between gap-2"><span>{row.driver_name}</span><span className="tabular-nums">{money(net(row))}</span></span>} />
       )}
       <PaymentSheet open={Boolean(paying)} driverId={paying?.driverId || ""} month={month} onOpenChange={(open) => !open && setPaying(null)} />

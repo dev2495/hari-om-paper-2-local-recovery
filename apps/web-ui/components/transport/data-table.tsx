@@ -23,7 +23,14 @@ export type TableColumn<T> = {
   className?: string
 }
 
-export function DataTable<T>({ rows, columns, rowKey, onRowClick, rowLabel, totals, cardTitle, empty, testId, caption }: {
+/** "Net payable" as two short lines, so a dense header is no wider than its money. */
+function stacked(label: string): ReactNode {
+  // "Trips · km" → "Trips ·" / "km": a lone dot never takes a line.
+  const words = label.split(" ").reduce<string[]>((out, word) => (word === "·" && out.length ? [...out.slice(0, -1), `${out[out.length - 1]} ·`] : [...out, word]), [])
+  return words.length < 2 ? label : <span className="inline-block leading-[1.15]">{words.map((word, index) => <span key={index}>{index ? <br /> : null}{word}</span>)}</span>
+}
+
+export function DataTable<T>({ rows, columns, rowKey, onRowClick, rowLabel, totals, cardTitle, empty, testId, caption, dense }: {
   rows: T[]
   columns: Array<TableColumn<T>>
   rowKey: (row: T) => string
@@ -37,7 +44,10 @@ export function DataTable<T>({ rows, columns, rowKey, onRowClick, rowLabel, tota
   empty?: ReactNode
   testId?: string
   caption?: string
+  /** Tighter cells and two-line headers for a wide money table (driver pay), so every column fits a 1366 px screen. */
+  dense?: boolean
 }) {
+  const pad = dense ? "px-1.5" : "px-2.5"
   const filterColumns: FilterColumn<T>[] = columns.map((column) => ({ key: column.key, label: column.label, value: column.value || column.render, disabled: column.plain }))
   const table = useColumnFilters(rows, filterColumns)
   const shown = table.rows
@@ -50,8 +60,8 @@ export function DataTable<T>({ rows, columns, rowKey, onRowClick, rowLabel, tota
           <thead className="border-b border-border bg-[hsl(var(--surface-2))] text-[11.5px] font-semibold uppercase tracking-[.04em] text-muted-foreground">
             <tr>
               {columns.map((column) => (
-                <th key={column.key} scope="col" aria-sort={column.plain ? undefined : table.ariaSort(column.key)} className={cn("whitespace-nowrap px-2.5 py-2", column.align === "right" ? "text-right" : "text-left", column.className)}>
-                  {column.plain ? <span className="sr-only">{column.label}</span> : table.header(column.key)}
+                <th key={column.key} scope="col" aria-sort={column.plain ? undefined : table.ariaSort(column.key)} className={cn("whitespace-nowrap py-2", pad, column.align === "right" ? "text-right" : "text-left", column.className)}>
+                  {column.plain ? <span className="sr-only">{column.label}</span> : table.header(column.key, dense ? stacked(column.label) : undefined)}
                 </th>
               ))}
             </tr>
@@ -62,7 +72,7 @@ export function DataTable<T>({ rows, columns, rowKey, onRowClick, rowLabel, tota
                 onKeyDown={onRowClick ? (event) => { if (event.key === "Enter" && event.target === event.currentTarget) onRowClick(row) } : undefined}
                 tabIndex={onRowClick ? 0 : undefined} aria-label={onRowClick && rowLabel ? rowLabel(row) : undefined}>
                 {columns.map((column) => (
-                  <td key={column.key} className={cn("px-2.5 py-2 align-top", column.align === "right" ? "text-right tabular-nums" : "", column.className)}>{column.render(row)}</td>
+                  <td key={column.key} className={cn("py-2 align-top", pad, column.align === "right" ? "text-right tabular-nums" : "", column.className)}>{column.render(row)}</td>
                 ))}
               </tr>
             ))}
@@ -71,7 +81,7 @@ export function DataTable<T>({ rows, columns, rowKey, onRowClick, rowLabel, tota
             <tfoot className="border-t-2 border-border bg-[hsl(var(--surface-2))] font-semibold">
               <tr>
                 {columns.map((column, index) => (
-                  <td key={column.key} className={cn("px-2.5 py-2", column.align === "right" ? "text-right tabular-nums" : "", column.className)}>{totals[column.key] ?? (index === 0 ? "Total" : null)}</td>
+                  <td key={column.key} className={cn("py-2", pad, column.align === "right" ? "text-right tabular-nums" : "", column.className)}>{totals[column.key] ?? (index === 0 ? "Total" : null)}</td>
                 ))}
               </tr>
             </tfoot>
