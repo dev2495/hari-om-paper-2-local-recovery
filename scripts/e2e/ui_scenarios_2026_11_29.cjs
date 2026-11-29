@@ -6,7 +6,7 @@ const { newPage, go, shot, allViews } = require("./ui_2026_11_29.cjs")
 const OUT = process.env.UI_OUT || require("os").tmpdir()
 
 async function pick(page, label, text) {
-  const box = page.getByRole("combobox", { name: label })
+  const box = page.locator(`input[role=combobox][aria-label="${label}"]`).first()
   await box.click()
   await box.fill(text)
   await page.waitForTimeout(600)
@@ -363,5 +363,68 @@ module.exports.customer = async function customer(browser) {
   say(value === "135", "customer form shows route km (one way)", value)
   await field.scrollIntoViewIfNeeded().catch(() => {})
   await shot(page, "masters-customer-route-km-desktop-light", { full: false })
+  await page.context().close()
+}
+
+/** Maintenance: a breakdown with a bill photo → the photo is in the Doc Vault against the entry. */
+module.exports.maintenance = async function maintenance(browser, vehicleText, photoPath) {
+  const page = await newPage(browser, "nverify.transport.a@example.com")
+  await go(page, "/transport/maintenance", 3500)
+  await page.getByTestId("maint-type-BREAKDOWN").click()
+  await pick(page, "Vehicle", vehicleText)
+  await page.locator("#m-garage").fill("UI garage")
+  await page.locator("#m-bill").fill(`UI-${Date.now() % 100000}`)
+  await page.getByTestId("m-total").fill("2750")
+  await page.locator("#m-down").fill("1")
+  await page.locator("#m-desc").fill("Clutch cable (UI check)")
+  await page.locator("#m-photo").setInputFiles(photoPath)
+  await shot(page, "transport-maintenance-entry-desktop-light", { full: false })
+  const docs = []
+  page.on("response", (r) => { if (r.url().includes("/api/documents") && r.request().method() === "POST") docs.push(r.status()) })
+  await page.getByTestId("maint-save").click()
+  await page.waitForTimeout(8000)
+  const saved = await page.getByTestId("maint-saved").innerText().catch(() => "")
+  say(/saved|recorded/i.test(saved) && docs.includes(200), "breakdown saved; bill photo uploaded to the Doc Vault", `${saved.replace(/\s+/g, " ")} · upload ${docs.join(",") || "none"}`)
+  await page.getByTestId("maintenance-history").getByText("Clutch cable (UI check)").first().click().catch(() => {})
+  await page.waitForTimeout(2500)
+  const drawer = await page.getByTestId("maintenance-drawer").innerText().catch(() => "")
+  say(/garage|bill/i.test(drawer) && /\.jpg|photo|page/i.test(drawer), "entry drawer lists the bill photo", drawer.replace(/\s+/g, " ").slice(0, 200))
+  await shot(page, "transport-maintenance-drawer-desktop-light", { full: false })
+  await page.context().close()
+}
+
+/** Reel issue desk: pick Issued on = 2 days back, Shift B; the history tags the row Back-dated. */
+module.exports.issue = async function issue(browser, reelCode, backDate) {
+  const page = await newPage(browser, "nverify.store.a@example.com")
+  await go(page, "/inventory/reels/issue", 4000)
+  await page.getByTestId("issued-on-date").fill(backDate)
+  await page.getByTestId("issued-on-shift-B").click()
+  await page.waitForTimeout(500)
+  const words = await page.getByTestId("issued-on-words").innerText().catch(() => "")
+  say(/Shift B/.test(words) && /back-dated|issued late|Back-dated/i.test(words + (await page.getByTestId("issued-on").innerText())), "Issued on picker shows the back-dated shift", words.replace(/\s+/g, " "))
+  await shot(page, "inventory-reel-issue-backdated-desktop-light", { full: false })
+  await page.getByPlaceholder(/Scan QR or type/i).fill(reelCode)
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(2000)
+  const issueButton = page.getByRole("button", { name: /^Issue\b/ }).first()
+  if (await issueButton.count()) { await issueButton.click(); await page.waitForTimeout(800) }
+  const confirm = page.getByRole("button", { name: /Confirm|Issue \d|Issue reel/i }).first()
+  if (await confirm.count()) { await confirm.click(); await page.waitForTimeout(3000) }
+  await go(page, `/inventory/issue-history?from=${backDate}&to=${backDate}`, 4000)
+  const hist = await page.locator("main").innerText()
+  say(hist.includes(reelCode) && /Back-dated/i.test(hist), "issue history shows the Back-dated tag on that day", hist.match(new RegExp(`[^\\n]*${reelCode}[^\\n]*`))?.[0])
+  await shot(page, "inventory-issue-history-backdated-desktop-light", { full: false })
+  await page.context().close()
+}
+
+/** System › Users: the Transport and Accounts roles are offered when adding a user. */
+module.exports.users = async function users(browser) {
+  const page = await newPage(browser, "admin@hariom.com", { password: "admin123" })
+  await go(page, "/system/users", 4000)
+  const add = page.getByRole("button", { name: /add user|new user|invite/i }).first()
+  if (await add.count()) { await add.click(); await page.waitForTimeout(1500) }
+  const text = await page.locator("body").innerText()
+  say(/\bTransport\b/.test(text) && /\bAccounts\b/.test(text), "System › Users offers the Transport and Accounts roles", (text.match(/[^\n]*(Transport|Accounts)[^\n]*/g) || []).slice(0, 4).join(" | "))
+  await shot(page, "system-users-roles-desktop-light", { full: false })
   await page.context().close()
 }
