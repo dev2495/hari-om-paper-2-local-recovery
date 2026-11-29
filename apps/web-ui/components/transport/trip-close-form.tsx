@@ -87,7 +87,7 @@ export function TripCloseForm({ trip, defaultIncentive, editReason = false, onDo
     else close.mutate({ id: trip.id, body }, { onSuccess: (saved) => onDone?.(saved) })
   }
 
-  const routeLine = trip.route_km != null ? `route ${km(trip.route_km)}${check.routePct != null ? ` · ${check.routePct >= 0 ? "+" : ""}${check.routePct}%` : ""}` : "route km not in the customer master"
+  const routeLine = trip.route_km != null ? `route ${km(trip.route_km)}${check.routePct != null ? ` · ${check.routePct >= 0 ? "+" : ""}${check.routePct}%` : ""}` : (trip.challans || []).length ? "route km not in the customer master" : "no route km: no challan on this trip"
   const kmFields = (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
       <Field label="Opening km" htmlFor={`${prefix}-open`} hint={trip.unlogged_km_before ? `${km(trip.unlogged_km_before)} not logged since the last trip` : "From the last closing km"}>
