@@ -7,6 +7,8 @@ export type PurchaseLine = {
   qty_ordered: number
   qty_received: number
   qty_short_closed: number
+  /** Kg moved into another dated PO (pull next): part of qty_short_closed, never a short close. */
+  qty_moved?: number
   uom: "KG" | "L" | "PCS"
   expected_unit_count?: number | null
   received_unit_count?: number | null
@@ -45,6 +47,10 @@ export type PurchaseOrder = {
   unscheduled?: boolean
   /** Pull next delivery (one truck): the dated POs this one's open kg went into. */
   moved_into?: string[]
+  /** "Moved into U-II/17" (or "Received · rest moved into …") in place of "Short-closed"; null otherwise. */
+  status_words?: string | null
+  /** Every open kg went into another dated PO: nothing came, nothing was short-closed, no amount. */
+  fully_moved?: boolean
 }
 
 export type ReceivableLine = {

@@ -46,6 +46,8 @@ from ..services.procurement import canonical_hash, po_number
 from ..services.books import ist_today
 from ..services.procurement_documents import render_purchase_order_pdf
 from ..services import rm_calendar
+from ..utils.plain_validation import PlainValidationRoute
+from ..services.open_orders import fully_moved as open_po_fully_moved, moved_out_kg as open_po_moved_kg, po_status_words as open_po_words
 from ..utils.audit_client import emit_audit_event
 from ..reasons import reason_input, resolve_reason, token_of
 from ..utils.auth import get_current_plant, get_current_user, is_actual_owner, require_role
@@ -388,6 +390,9 @@ class PurchaseOrderResponse(BaseModel):
     unscheduled: bool = False
     # Pull next delivery (one truck): the dated POs this one's open kg were moved into.
     moved_into: list[str] = Field(default_factory=list)
+    # Review N-D: "Moved into <PO>" (not "Short-closed") wherever the status shows; a fully moved PO has no amount.
+    status_words: Optional[str] = None
+    fully_moved: bool = False
 
 
 class RevisionActionPayload(BaseModel):
@@ -614,6 +619,8 @@ def _serialize_order(order: PurchaseOrder) -> dict[str, Any]:
         "delivery_date": (order.expected_date.isoformat() if order.expected_date else metadata.get("delivery_date")) if getattr(order, "open_order_id", None)
         else metadata.get("delivery_date"),
         "moved_into": [str(row.get("to_po_no")) for row in metadata.get("moved_out") or [] if isinstance(row, dict) and row.get("to_po_no")],
+        "status_words": open_po_words(order),
+        "fully_moved": bool(open_po_fully_moved(order)) if order.status == "SHORT_CLOSED" else False,
         "unscheduled": bool(metadata.get("unscheduled")),
         "lines": [
             {
@@ -636,6 +643,8 @@ def _serialize_order(order: PurchaseOrder) -> dict[str, Any]:
                     6,
                 ),
                 "qty_short_closed": float(line.qty_short_closed or 0.0),
+                # Kg moved into another dated PO (pull next): part of qty_short_closed, never a commercial short close.
+                "qty_moved": float(open_po_moved_kg(line)),
                 "uom": line.uom or "KG",
                 "expected_unit_count": line.expected_unit_count,
                 "received_unit_count": line.received_unit_count,
@@ -1076,7 +1085,6 @@ def submit_purchase_order(
     return _serialize_order(order)
 
 
-@router.post("/orders/{po_id}/revisions", response_model=PurchaseOrderResponse)
 def create_purchase_order_revision(
     po_id: uuid.UUID,
     payload: PurchaseRevisionCreate,
@@ -1262,6 +1270,12 @@ def create_purchase_order_revision(
     return _serialize_order(order)
 
 
+# Registered with plain validation answers (review N-G): a raw NaN or Infinity in a revision is a 422 sentence
+# ("Rate (line 1): must be a plain number."), never a 500 while echoing the input back.
+router.add_api_route("/orders/{po_id}/revisions", create_purchase_order_revision, methods=["POST"], response_model=PurchaseOrderResponse,
+                     route_class_override=PlainValidationRoute)
+
+
 # Facts of a dated PO that come from its open PO (and every supplier_* fact): a revision keeps them whatever the form sends.
 DATED_PROTECTED_KEYS = ("terms", "contact_person", "open_order_id", "open_order_no", "call_off_no", "unscheduled", "over_release", "rate_change")
 
@@ -1282,6 +1296,12 @@ def _dated_revision_guard(db: Session, order: PurchaseOrder, payload: Any):
         raise HTTPException(422, "A dated PO needs its delivery date.")
     if payload.expected_date != order.expected_date:
         delivery_window(payload.expected_date)
+    # Review R2 nits (29 Nov 2026): the open PO's 2-decimal rate rule holds on its dated POs too, and a dated PO
+    # prints no payment terms of its own (the open PO's terms govern), so a sent payment_terms is ignored.
+    for index, line in enumerate(payload.lines, start=1):
+        if Decimal(str(line.unit_cost)).as_tuple().exponent < -2:
+            raise HTTPException(422, f"Rate (line {index}): use at most 2 decimal places.")
+    payload.payment_terms = (order.metadata_json or {}).get("payment_terms")
     return open_order
 
 

@@ -90,6 +90,8 @@ def clean_prefix(value: Any) -> str:
         raise HTTPException(422, "The open PO prefix is 1–20 letters, digits, - or /, for example U-II or OPO.")
     if is_reserved_prefix(prefix):
         raise HTTPException(422, f"{prefix} is (or starts like) the series of normal POs, RP-PM or OT. Pick another prefix for open POs.")
+    if is_grn_prefix(prefix):
+        raise HTTPException(422, f"{prefix}/ is the series of goods inward numbers (GRN P/, A/ and IN/). Pick another prefix for open POs.")
     return prefix
 
 
@@ -99,6 +101,15 @@ def is_reserved_prefix(value: Any) -> bool:
     squashed = re.sub(r"[^A-Z0-9]", "", upper)
     head = re.split(r"[/]", upper, maxsplit=1)[0]
     return squashed in _RESERVED_SQUASHED or re.sub(r"[^A-Z0-9]", "", head) in _RESERVED_SQUASHED or squashed.startswith("RPPM")
+
+
+def is_grn_prefix(value: Any) -> bool:
+    """P/, A/ and IN/ number goods inward (GRN P/26/001): an open PO "P/16" would read like a GRN (review R2)."""
+    from .procurement import GRN_SERIES_PREFIX
+
+    upper = re.sub(r"\s+", "", str(value or "")).upper()
+    head = re.split(r"[/]", upper, maxsplit=1)[0]
+    return head in set(GRN_SERIES_PREFIX.values())
 
 
 def settings_payload(plant_id: str, row: Optional[PlantSetting]) -> dict[str, Any]:
@@ -214,7 +225,8 @@ def _line_payload(line: PurchaseOpenOrderLine, balance: dict[str, Decimal]) -> d
         "id": str(line.id), "line_no": line.line_no, "item_id": str(line.item_id),
         "item_code": code, "item_name": item.name if item else line.item_name_snapshot,
         "item_label": item_label(item, spec), "uom": line.uom or "KG",
-        "rate": float(line.rate) if line.rate is not None else None,
+        # ₹0 (older rows) reads as blank: "rate not agreed yet" (review N-H).
+        "rate": float(line.rate) if line.rate is not None and line.rate > 0 else None,
         "qty_kg": float(line.qty_kg) if line.qty_kg is not None else None,
         "width_mm": float(line.width_mm) if line.width_mm is not None else None,
         "diameter_in": float(line.diameter_in) if line.diameter_in is not None else None,
@@ -286,6 +298,18 @@ def fully_moved(order: Any) -> bool:
     lines = list(getattr(order, "lines", None) or [])
     return bool(lines) and bool(moved_into(order)) and all(
         _dec(line.qty_received) <= Decimal("0.0005") and _dec(line.qty_short_closed) - moved_out_kg(line) <= Decimal("0.0005") for line in lines)
+
+
+def po_status_words(order: Any) -> Optional[str]:
+    """What a dated PO moved by Pull next shows as its status everywhere (PO list, detail, registers, exports):
+    "Moved into U-II/17" when all its open kg went to another dated PO (nothing came, nothing was short-closed),
+    "Received · rest moved into …" when part came first. None for every other PO (the status code's words)."""
+    if str(getattr(order, "status", "") or "") != "SHORT_CLOSED":
+        return None
+    moved = moved_into(order)
+    if not moved:
+        return None
+    return f"Moved into {', '.join(moved)}" if fully_moved(order) else f"Received · rest moved into {', '.join(moved)}"
 
 
 def status_word(order: PurchaseOrder, *, open_kg: float, received_kg: float, date_value: Optional[date], today: date,
@@ -601,8 +625,13 @@ def planner_supply(db: Session, plant_id: str, start: date, end: date) -> dict[s
                 "supplier_id": row["supplier_id"], "supplier_name": row["supplier_name"], "rate": line["rate"],
                 "line_balance_kg": line["balance_kg"], "balance_kg": row["balance_kg"], "available_kg": _f(available),
             })
+    # Cheapest priced carrier first; a blank (or ₹0) rate is never "cheapest": those follow, as "rate not agreed yet".
     for values in carriers.values():
-        values.sort(key=lambda value: (value["rate"] is None, value["rate"] or 0, -(value["balance_kg"] or 0)))
+        for value in values:
+            value["rate_agreed"] = bool(value["rate"] and value["rate"] > 0)
+            if not value["rate_agreed"]:
+                value["rate"] = None
+        values.sort(key=lambda value: (not value["rate_agreed"], value["rate"] or 0, -(value["balance_kg"] or 0)))
     return {"today": today.isoformat(), "open_orders": summaries, "carriers": dict(carriers),
             "deliveries": deliveries(db, plant_id, start, end, today=today)}
 

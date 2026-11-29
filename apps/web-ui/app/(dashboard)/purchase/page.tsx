@@ -216,7 +216,7 @@ function OrderTable({ items }: { items: DeskOrder[] }) {
             <Link href={`/purchase/${order.id}`} className="block rounded-xl border border-border bg-card p-3.5 transition-colors hover:border-signal-cyan-line">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0"><p className="font-semibold text-signal-cyan-ink">{order.po_no}</p><p className="truncate text-[13px] font-medium text-foreground">{order.supplier_name}</p></div>
-                <StateBadge value={order.status} />
+                <StateBadge value={order.status} label={order.status_words} />
               </div>
               <div className="mt-2 flex flex-wrap gap-1.5"><SourceBadge order={order} /><SentChip order={order} /></div>
               <div className="mt-2"><OrderFacts order={order} /></div>
@@ -231,7 +231,8 @@ function OrderTable({ items }: { items: DeskOrder[] }) {
           </tr></thead>
           <tbody>{items.map((order) => {
             const next = deliveryRows(order).find((row) => row.open > 0)
-            const amount = order.lines.reduce((sum, line) => sum + line.qty_ordered * line.unit_cost, 0)
+            // Kg moved into another dated PO (pull next) are no order value (review N-D).
+            const amount = order.lines.reduce((sum, line) => sum + Math.max(0, line.qty_ordered - (line.qty_moved || 0)) * line.unit_cost, 0)
             const receivable = ["APPROVED", "PARTIALLY_RECEIVED"].includes(order.status)
             return (
               <tr key={order.id} onClick={(event) => openRow(event, order.id)} className="cursor-pointer border-b border-border align-top last:border-0 hover:bg-signal-cyan-soft/35">
@@ -241,9 +242,9 @@ function OrderTable({ items }: { items: DeskOrder[] }) {
                 <td className="px-3 py-3 text-[12.5px]">{next ? <><span className="font-semibold text-foreground">{longDate(next.date)}</span><div className="text-xs text-muted-foreground">{next.confirmation === "CONFIRMED" ? "Confirmed" : "To confirm"}</div></>
                   : receivable && order.expected_date ? <><span className="font-semibold text-foreground">{longDate(order.expected_date)}</span><div className="text-xs text-muted-foreground">PO date, no dated row</div></>
                   : <span className="text-muted-foreground">—</span>}</td>
-                <td className="px-3 py-3"><StateBadge value={order.status} /></td>
+                <td className="px-3 py-3"><StateBadge value={order.status} label={order.status_words} /></td>
                 <td className="px-3 py-3"><SentChip order={order} />{!order.sent_at ? <span className="text-xs text-muted-foreground">{!receivable ? "—" : order.metadata_json?.resend_reason ? "Send again" : order.lines.some((line) => line.qty_received > 0) ? "With the vendor (goods came)" : "Not sent"}</span> : <div className="mt-1 text-xs text-muted-foreground">{shortDate(istDay(order.sent_at))}</div>}</td>
-                <td className="px-3 py-3 font-semibold tabular-nums">₹{amount.toLocaleString("en-IN", { maximumFractionDigits: 0 })}</td>
+                <td className="px-3 py-3 font-semibold tabular-nums">{order.fully_moved ? <span className="text-xs font-normal text-muted-foreground">No amount (moved)</span> : `₹${amount.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`}</td>
                 <td className="px-3 py-2">{receivable
                   ? <Link href={`/purchase/inward?po=${order.id}`} className="erp-btn-secondary" aria-label={`Receive goods against ${order.po_no}`}><PackageCheck className="h-4 w-4" aria-hidden="true" />Receive</Link>
                   : <Link href={`/purchase/${order.id}`} className="erp-btn-secondary" aria-label={`Open ${order.po_no}`}>Open</Link>}</td>

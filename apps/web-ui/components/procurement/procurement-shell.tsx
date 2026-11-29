@@ -110,12 +110,19 @@ export function stateWord(value: string | null | undefined): string {
   return words.charAt(0).toUpperCase() + words.slice(1)
 }
 
-export function StateBadge({ value }: { value: string | null | undefined }) {
+/** A PO's status in words: a dated PO moved by Pull next reads "Moved into U-II/17", never "Short-closed". */
+export function poStatusWords(order: { status?: string | null; status_words?: string | null } | null | undefined): string {
+  return order?.status_words || stateWord(order?.status)
+}
+
+/** ``label`` replaces the status words (a moved dated PO); it then shows in a neutral tone. */
+export function StateBadge({ value, label }: { value: string | null | undefined; label?: string | null }) {
   const state = String(value || "UNKNOWN").toUpperCase()
   const good = ["APPROVED", "ACTIVE", "CLEAR", "RECEIVED", "SETTLED", "RECOVERED", "PASS"].includes(state)
   const bad = ["REJECTED", "BLOCKED", "CRITICAL", "VOID"].includes(state)
   return <span className={cn("inline-flex rounded-md px-2 py-1 text-[11.5px] font-semibold",
-    good ? "bg-signal-emerald-soft text-signal-emerald-ink" : bad ? "bg-signal-rose-soft text-signal-rose-ink" : "bg-signal-amber-soft text-signal-amber-ink")}>{stateWord(state)}</span>
+    label ? "bg-muted text-foreground" : good ? "bg-signal-emerald-soft text-signal-emerald-ink" : bad ? "bg-signal-rose-soft text-signal-rose-ink" : "bg-signal-amber-soft text-signal-amber-ink")}
+    data-testid={label ? "po-status-moved" : undefined}>{label || stateWord(state)}</span>
 }
 
 export function RequestErrors({ errors }: { errors: unknown[] }) {

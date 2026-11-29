@@ -160,6 +160,14 @@ Rate = Field(default=None, ge=0, le=1000000, decimal_places=2)
 LineKg = Field(default=None, ge=KG, le=100000000, decimal_places=3)
 
 
+def _rate_blank_not_zero(value: Optional[Decimal]) -> Optional[Decimal]:
+    """Rates are optional on an open PO and blank means "rate not agreed" (review N-H): an explicit ₹0 is refused,
+    so a ₹0 line is never approved as a price nor ranked as the cheapest carrier."""
+    if value is not None and value == 0:
+        raise ValueError("Leave the rate blank if it isn't agreed yet")
+    return value
+
+
 class OpenLineIn(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     item_id: uuid.UUID
@@ -169,6 +177,11 @@ class OpenLineIn(BaseModel):
     diameter_in: Optional[Decimal] = Field(default=None, ge=0, le=1000)
     cobb: Optional[str] = Field(default=None, max_length=40)
     notes: Optional[str] = Field(default=None, max_length=500)
+
+    @field_validator("rate")
+    @classmethod
+    def rate_blank_not_zero(cls, value: Optional[Decimal]) -> Optional[Decimal]:
+        return _rate_blank_not_zero(value)
 
 
 class OpenOrderFields(BaseModel):
@@ -211,6 +224,11 @@ class AmendLine(BaseModel):
     width_mm: Optional[Decimal] = Field(default=None, ge=0, le=100000)
     diameter_in: Optional[Decimal] = Field(default=None, ge=0, le=1000)
     cobb: Optional[str] = Field(default=None, max_length=40)
+
+    @field_validator("rate")
+    @classmethod
+    def rate_blank_not_zero(cls, value: Optional[Decimal]) -> Optional[Decimal]:
+        return _rate_blank_not_zero(value)
 
 
 class AmendPayload(VersionPayload):
@@ -358,6 +376,24 @@ def apply_vendor(order: PurchaseOpenOrder, current_user: dict, plant_id: str, su
     order.supplier_name_snapshot = name
     order.vendor_snapshot = facts
     order.contact_person = (contact_person or "").strip() or contact
+
+
+def _assert_vendor_active(order: PurchaseOpenOrder, current_user: dict, plant_id: str, *, unscheduled: bool = False) -> None:
+    """No new delivery is booked from a vendor switched off in the vendor master (review R2). Goods that already came
+    (unscheduled, at the gate) are never held up only because the vendor master cannot be read just now."""
+    from ..services.vendor_master import checked_vendor
+
+    try:
+        checked_vendor(str(current_user.get("token") or ""), plant_id, order.supplier_id)
+    except HTTPException as exc:
+        if exc.status_code == 503 and unscheduled:
+            _log.warning("vendor master unavailable while booking unscheduled goods on %s", order.open_po_no)
+            return
+        if exc.status_code == 422:
+            raise HTTPException(422, f"{order.supplier_name_snapshot or 'This vendor'} is switched off in the vendor master (or no longer on this "
+                                     f"plant's list), so no delivery can be booked on {order.open_po_no}. Switch the vendor on in Masters › Vendors, "
+                                     "or book from another open PO.") from exc
+        raise
 
 
 def _snapshot(order: PurchaseOpenOrder) -> dict[str, Any]:
@@ -988,6 +1024,7 @@ def create_dated_order(open_order_id: uuid.UUID, payload: DatedOrderIn, db: Sess
         raise HTTPException(409, f"{order.open_po_no} is {state}: no new deliveries can be booked on it.")
     if order.valid_till and order.valid_till < today:
         raise HTTPException(409, f"{order.open_po_no} was valid till {rm_calendar.indian_date(order.valid_till)}. Amend its valid-till date to book more.")
+    _assert_vendor_active(order, current_user, plant_id, unscheduled=bool(payload.unscheduled))
     delivery = today if payload.unscheduled else payload.delivery_date
     delivery_window(delivery)
     valid_warning = after_valid_till(order, delivery)

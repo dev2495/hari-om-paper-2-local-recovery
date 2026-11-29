@@ -90,6 +90,7 @@ from ..services.books import assert_books_open
 from ..services.locations import RECEIVING_PURPOSES, default_receiving_location
 from ..services.procurement_documents import render_debit_note_pdf
 from ..services import rm_calendar
+from ..services.open_orders import moved_out_kg, po_status_words
 from ..services.stock_calc import get_usable_item_qty
 from ..utils.auth import get_current_plant, get_current_user, is_actual_owner, require_cost_administrator, require_owner, require_role
 from ..utils.people import people_names
@@ -2528,9 +2529,12 @@ def _register_rows(register_name: str, db: Session, plant_id: str, current_user:
                     "item_code": line.item.item_code if line.item else None,
                     "item_name": line.item.name if line.item else None, "ordered_qty": line.qty_ordered,
                     "received_qty": line.qty_received, "open_qty": float(line.qty_ordered)-float(line.qty_received)-float(line.qty_short_closed or 0),
+                    # Review N-D: kg moved into another dated PO (pull next) are no order value and no short close.
+                    "moved_qty": float(moved_out_kg(line)),
                     "uom": line.uom, "expected_unit_count": line.expected_unit_count, "count_basis": line.count_basis,
                     "received_unit_count": line.received_unit_count,
-                    "rate": line.unit_cost, "amount": float(line.qty_ordered)*float(line.unit_cost), "status": order.status,
+                    "rate": line.unit_cost, "amount": (float(line.qty_ordered) - float(moved_out_kg(line)))*float(line.unit_cost or 0),
+                    "status": po_status_words(order) or order.status,
                     "line_status": line.line_status, "specification": line.metadata_json, "document_terms": order.metadata_json, "created_by": order.created_by, "approved_by": order.approved_by})
     elif register_name == "receipts":
         for receipt in db.query(PurchaseReceipt).filter(PurchaseReceipt.plant_id == plant_id).order_by(PurchaseReceipt.created_at.desc()).all():

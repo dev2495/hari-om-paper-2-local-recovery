@@ -22,6 +22,8 @@ FIELD_WORDS = {
     "terms": "Terms", "notes": "Notes", "special_instruction": "Special instruction", "contact_person": "Contact person",
     "reason_code": "Reason", "reason_note": "Reason note", "open_po_prefix": "Open PO prefix", "from": "From month", "to": "To month",
     "start": "Start date", "end": "End date", "status": "Status", "limit": "Limit", "offset": "Offset",
+    # Dated PO revision (review N-G).
+    "qty_ordered": "Quantity", "unit_cost": "Rate", "expected_date": "Delivery date", "expected_unit_count": "Expected count",
 }
 
 

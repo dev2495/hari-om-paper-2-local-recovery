@@ -49,7 +49,8 @@ def build_planner(calendar: dict[str, Any], supply: dict[str, Any], *, need_days
         need_30 = _r(sum(_num(value) for value in (material.get("need") or [])[:need_days]))
         coming_30 = _r(sum(_num(value) for value in (material.get("arrive") or [])[:need_days]))
         short = material.get("first_short") or None
-        carried = list(carriers.get(item_id) or [])
+        # Priced carriers first, cheapest first; a blank or ₹0 rate ("rate not agreed yet") never ranks as cheapest.
+        carried = sorted(carriers.get(item_id) or [], key=lambda row: (not (float(row.get("rate") or 0) > 0), float(row.get("rate") or 0)))
         short_in_window = bool(short and last_day and str(short.get("date")) <= last_day)
         if short:
             shortages.append({"item_id": item_id, "item_code": material.get("item_code"), "item_name": material.get("item_name"),

@@ -247,7 +247,7 @@ function NeedPane({ data, grades, canBook, onSchedule }: { data: PlannerData; gr
                   <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
                     <p className="min-w-0 text-[12px] text-muted-foreground">
                       {/* Only open POs with kg left for the grade are offered; a missing rate reads as words, not "@ Rate not agreed". */}
-                      {grade.cheapest.rate !== null && grade.cheapest.rate !== undefined
+                      {Number(grade.cheapest.rate) > 0
                         ? <>Cheapest open PO: <span className="font-semibold text-foreground">{grade.cheapest.open_order_no}</span> at {rateKg(grade.cheapest.rate)}</>
                         : <>Open PO <span className="font-semibold text-foreground">{grade.cheapest.open_order_no}</span> carries it (rate not agreed yet)</>}
                       {" · "}{kg(grade.cheapest.available_kg ?? grade.cheapest.line_balance_kg ?? grade.cheapest.balance_kg)} left
