@@ -822,7 +822,9 @@ def document_payload(db: Session, document: Document, *, access: Optional[Docume
 
 
 _HREFS = {"GRN": "/purchase/receipts/{id}", "REEL": "/inventory/genealogy?reel={id}", "DEBIT_NOTE": "/purchase/debit-notes?note={id}",
-          "PO": "/purchase/{id}", "DISPATCH": "/logistics/dispatch", "GATE_ENTRY": "/gate?entry={id}", "VISIT": "/gate?visit={id}"}
+          "PO": "/purchase/{id}", "DISPATCH": "/logistics/dispatch", "GATE_ENTRY": "/gate?entry={id}", "VISIT": "/gate?visit={id}",
+          # Transport (R3): a vehicle's papers open the vehicle; a garage bill opens the maintenance desk.
+          "VEHICLE": "/masters/transport/vehicles/{id}", "MAINTENANCE": "/transport/maintenance"}
 
 
 def _link_href(link: DocumentLink) -> Optional[str]:
