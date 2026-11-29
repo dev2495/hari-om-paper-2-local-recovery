@@ -1161,7 +1161,7 @@ def get_ready_jobs_for_dispatch(
             fields = box_rules.label_fields(jc)
             entry.update({"sales_order_no": fields.get("sales_order_no"), "customer_po": fields.get("customer_po"),
                           "customer_name": fields.get("customer"), "size_label": fields.get("size_label"),
-                          "colour": box_rules.clean_colour(fields.get("colour")),
+                          "colour": box_rules.clean_colour(fields.get("colour"), plant_id=jc.plant_id),
                           "due_date": snap.get("sales_order_line_due_date") or (so.due_date.isoformat() if so.due_date else None),
                           "priority": so.priority or snap.get("priority")})
         if dispatch and dispatch.status == "SEALED":

@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import math
 import re
-from datetime import datetime
+import threading
+import time
+from datetime import datetime, timedelta
 from typing import Any, Callable, Iterable, Optional
 
 from sqlalchemy import func
@@ -274,17 +276,80 @@ def remember_vendor_names(names: Iterable[Any]) -> None:
     _KNOWN_VENDORS.update(_squash(name).upper() for name in names if _squash(name))
 
 
-def clean_colour(value: Any, vendor_names: Optional[Iterable[Any]] = None) -> str:
+# Parchment vendor names per plant, read from masterdata on demand and kept briefly (review 29 Nov 2026): the
+# register and box labels strip the supplier from the first request after a restart, not only once a card was
+# released in this process. A failed read is retried after a short pause and falls back to the names seen so far.
+VENDOR_CACHE_SECONDS = 300
+VENDOR_RETRY_SECONDS = 20
+_VENDOR_CACHE: dict[str, tuple[float, set[str]]] = {}
+_VENDOR_LOCK = threading.Lock()
+
+
+def _read_vendor_names(plant_id: str) -> Optional[set[str]]:
+    import httpx
+    import jwt
+
+    from .config import get_settings
+    from .security.jwt_handler import SECRET_KEY
+
+    settings = get_settings()
+    now = datetime.utcnow()
+    claims = {"sub": "production-colour-labels", "roles": ["ProductionEffects"], "plant_id": plant_id, "allowed_plants": [plant_id],
+              "iat": now, "exp": now + timedelta(minutes=2), "service": "production-colour-labels"}
+    token = jwt.encode(claims, SECRET_KEY, algorithm="HS256")
+    try:
+        response = httpx.get(f"{settings.MASTERDATA_SERVICE_URL}/master/parchment/vendors", params={"include_inactive": "true"},
+                             headers={"Authorization": f"Bearer {token}", "X-Plant-ID": plant_id}, timeout=3.0)
+    except httpx.HTTPError:
+        return None
+    if response.status_code != 200:
+        return None
+    try:
+        rows = response.json() or []
+    except ValueError:
+        return None
+    return {_squash(row.get("name")).upper() for row in rows if isinstance(row, dict) and _squash(row.get("name"))}
+
+
+def vendor_names_for(plant_id: Any) -> set[str]:
+    plant = str(plant_id or "").strip()
+    if not plant:
+        return set(_KNOWN_VENDORS)
+    now = time.monotonic()
+    with _VENDOR_LOCK:
+        cached = _VENDOR_CACHE.get(plant)
+        if cached and cached[0] > now:
+            return cached[1] | _KNOWN_VENDORS
+    try:
+        names = _read_vendor_names(plant)
+    except Exception:  # noqa: BLE001 - a label never fails on the vendor list; the names seen so far apply
+        names = None
+    with _VENDOR_LOCK:
+        if names is None:
+            _VENDOR_CACHE[plant] = (now + VENDOR_RETRY_SECONDS, set())
+            return set(_KNOWN_VENDORS)
+        _KNOWN_VENDORS.update(names)
+        _VENDOR_CACHE[plant] = (now + VENDOR_CACHE_SECONDS, names)
+        return names | _KNOWN_VENDORS
+
+
+def clean_colour(value: Any, vendor_names: Optional[Iterable[Any]] = None, plant_id: Any = None) -> str:
     """The master colour name exactly as saved, without its supplier (client 29 Nov 2026).
 
     Colour labels are written "NAME / VENDOR" ("BLACK ZIG ZAG / SAGAR POLYFILMS" → "BLACK ZIG ZAG"). Only a
     trailing " / <vendor>" that is a real parchment vendor name is removed, so a master name with its own slash
     ("RED / WHITE STRIPE") prints in full. Never cut at the first slash (the 21 Nov rule truncated such names).
+    With ``plant_id`` the plant's vendor names are read from masterdata when this process has none cached.
     """
     text = _squash(value)
     if " / " not in text:
         return text
-    vendors = {_squash(name).upper() for name in vendor_names if _squash(name)} if vendor_names is not None else _KNOWN_VENDORS
+    if vendor_names is not None:
+        vendors = {_squash(name).upper() for name in vendor_names if _squash(name)}
+    elif plant_id is not None:
+        vendors = vendor_names_for(plant_id)
+    else:
+        vendors = _KNOWN_VENDORS
     head, _, tail = text.rpartition(" / ")
     return head.strip() if head.strip() and tail.strip().upper() in vendors else text
 
