@@ -216,11 +216,22 @@ def _note_goods_out(token: str, request: Request, body: bytes, upstream: httpx.R
     headers["Content-Type"] = "application/json"
 
     async def send() -> None:
-        try:
-            await http_client.post(f"{PRODUCTION_SERVICE_URL}/transport/gate-sightings", headers=headers,
-                                   json={"vehicle_no": vehicle_no, "gate_entry_id": str(entry_id) if entry_id else None}, timeout=8.0)
-        except Exception:  # noqa: BLE001 - information only
-            pass
+        # One quick retry if production-service is down or restarting, then a log line (never the gate's problem).
+        import logging
+        payload = {"vehicle_no": vehicle_no, "gate_entry_id": str(entry_id) if entry_id else None}
+        problem = ""
+        for attempt in range(2):
+            try:
+                answer = await http_client.post(f"{PRODUCTION_SERVICE_URL}/transport/gate-sightings", headers=headers, json=payload, timeout=8.0)
+                if answer.status_code < 500:
+                    return
+                problem = f"HTTP {answer.status_code}"
+            except Exception as exc:  # noqa: BLE001 - information only
+                problem = exc.__class__.__name__
+            if attempt == 0:
+                await asyncio.sleep(2.0)
+        logging.getLogger(__name__).warning("gate: goods-out sighting of %s not recorded by production-service (%s) after a retry",
+                                            vehicle_no, problem)
 
     task = asyncio.get_running_loop().create_task(send())
     _BACKGROUND.add(task)
