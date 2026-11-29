@@ -253,7 +253,10 @@ def build_ready_job_card(U, pcs=300, per_box=50):
     for s, prod, inp in (("WINDER", bamboos, 0), ("OVEN", bamboos, bamboos), ("PROCESS", pcs, bamboos)):
         pm.post(f"/api/production/job-cards/{jid}/entries", {"request_id": f"{TAG}-{s}-{jid}", "stage": s, "business_date": TODAY.isoformat(),
                 "shift_code": "SHIFT_A", "operator_id": emps["EMP-" + s]["id"], "produced": prod, "accepted": prod, "input_quantity": inp,
-                "samples": samples(readings[s]), "submit": True})
+                "samples": samples(readings[s]), "submit": True,
+                # Every run adds a 600-pc card to today's SHIFT_A on the same machines, so a busy test day passes the
+                # +10% shift capacity: logged through the floor's own override (an OVERRIDE reason), not a weaker rule.
+                "details": {"overproduction_reason_code": "OV-PLAN-CHANGE", "overproduction_reason_note": "E2E run: test cards on one shift"}})
         pm.post(f"/api/production/job-cards/{jid}/stages/{s}/close", {"request_id": f"{TAG}-c-{s}-{jid}", "expected_version": stage(s)["row_version"]})
     f = flow()
     return {"job_card_id": jid, "job_card_no": jc.get("job_card_no"), "so_id": so["id"], "so_no": so.get("order_no"), "boxes": f["boxes"], "colour_id": colour["id"]}
