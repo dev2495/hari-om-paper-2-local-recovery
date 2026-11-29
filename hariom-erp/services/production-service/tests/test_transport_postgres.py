@@ -118,6 +118,22 @@ def test_two_challans_on_one_vehicle_join_one_trip_and_new_starts_another(db):
     assert svc.match_trips(db, [A], "gj15av7527")["total"] == 2
 
 
+def test_a_new_trip_started_while_the_first_is_out_opens_at_its_closing_km(db):
+    """e2e 29 Nov 2026: "Start a new trip instead" while trip 1 is out took trip 1's opening km; closing trip 1 carries
+    its closing km to the later open trip, so the odometer chain has no overlap. A hand-typed opening km is kept."""
+    tempo = vehicle(db)
+    first, *_ = challan(db, {"mode": "COMPANY", "vehicle_id": tempo["id"], "driver_name": "Anil"})
+    second, *_ = challan(db, {"mode": "COMPANY", "vehicle_id": tempo["id"], "driver_name": "Anil", "trip_action": "NEW"})
+    assert svc.get_trip(db, [A], second["trip_id"])["opening_km"] == 67971
+    svc.close_trip(db, [A], first["trip_id"], {"opening_km": 67971, "closing_km": 68031}, OWNER)
+    later = svc.get_trip(db, [A], second["trip_id"])
+    assert later["opening_km"] == 68031 and later["history"][-1]["note"].startswith("Opening km set to 68,031")
+    third, *_ = challan(db, {"mode": "COMPANY", "vehicle_id": tempo["id"], "driver_name": "Anil", "trip_action": "NEW"})
+    svc.patch_trip(db, [A], third["trip_id"], {"opening_km": 68100}, OWNER)
+    svc.close_trip(db, [A], second["trip_id"], {"opening_km": 68031, "closing_km": 68090}, OWNER)
+    assert svc.get_trip(db, [A], third["trip_id"])["opening_km"] == 68100
+
+
 def test_joining_a_trip_opened_yesterday_flags_it(db):
     from src.models_transport import TransportTrip
     tempo = vehicle(db)

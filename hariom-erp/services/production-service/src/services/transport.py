@@ -1127,14 +1127,32 @@ def close_trip(db: Session, plants: list[str], trip_id: Any, body: dict, user: d
         driver = db.query(TransportDriver).filter(TransportDriver.id == trip.driver_id).first()
         if driver and driver.default_incentive is not None and not trip.incentive:
             trip.incentive = driver.default_incentive
+    opened_with = trip.opening_km
     warnings = _apply_close_numbers(db, trip, body, confirm_long=parse_bool(body.get("confirm_long")))
     trip.status, trip.closed_at, trip.closed_by = "CLOSED", now_utc(), actor(user)
     trip.version = int(trip.version or 1) + 1
     history(trip, "CLOSED", user, "; ".join(warnings) or None)
+    _carry_closing_km(db, trip, opened_with, user)
     db.commit()
     payload = trip_payloads(db, [trip])[0]
     payload["warnings"] = warnings
     return payload
+
+
+def _carry_closing_km(db: Session, trip: TransportTrip, opened_with: Optional[Decimal], user: dict) -> None:
+    """"Start a new trip instead" (challan) opens a second trip while this one is still out, with the last reading
+    known then, which is this trip's opening km. Once this trip closes, that later open trip starts from this
+    closing km, so the odometer chain has no overlap (e2e 29 Nov 2026). A later opening km typed by hand is kept."""
+    if trip.vehicle_id is None or trip.closing_km is None or opened_with is None:
+        return
+    later = (db.query(TransportTrip).filter(TransportTrip.vehicle_id == trip.vehicle_id, TransportTrip.status == "OPEN",
+                                            TransportTrip.id != trip.id, TransportTrip.opened_at > trip.opened_at,
+                                            TransportTrip.opening_km == opened_with, TransportTrip.opening_km < trip.closing_km)
+             .with_for_update().all())
+    for row in later:
+        row.opening_km = trip.closing_km
+        row.version = int(row.version or 1) + 1
+        history(row, "EDITED", user, f"Opening km set to {fmt_km(trip.closing_km)}: {trip.trip_no} closed at that reading")
 
 
 TRIP_EDIT_FIELDS = {"purpose", "driver_id", "driver_name", "driver_phone", "helpers", "notes", "trip_date", "opening_km", "closing_km",
