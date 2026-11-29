@@ -131,6 +131,10 @@ def test_joining_a_trip_opened_yesterday_flags_it(db):
     assert "PREVIOUS_DAY_OPEN" in payload["flags"] and "AWAITING_KM_24H" in payload["flags"]
     assert svc.list_trips(db, [A], status="OPEN", vehicle_id=None, mode=None, purpose=None, start=None, end=None, q=None,
                           awaiting_km=True)["total"] == 1
+    # Awaiting km = open company / 2-4 wheeler trips without closing km; a transporter trip is not one of them.
+    challan(db, {"mode": "TRANSPORTER", "transporter_name": "Shree", "vehicle_no": "GJ05AB1234", "driver_name": "Ramesh"})
+    listing = svc.list_trips(db, [A], status="OPEN", vehicle_id=None, mode=None, purpose=None, start=None, end=None, q=None, awaiting_km=True)
+    assert listing["total"] == 1 and listing["counts"] == {"open": 2, "awaiting_km": 1, "over_24h": 1}
 
 
 def test_transporter_challans_same_day_share_a_trip_and_customer_pickup_closes_at_zero(db):
@@ -217,6 +221,7 @@ def test_transporter_trip_needs_freight_and_manual_trip_can_be_voided(db):
     assert closed["cost"]["running"] == 2500
     payable = svc.report_transporter_payable(db, [A], "2026-10")
     assert payable["rows"][0]["freight"] == 2500 and payable["rows"][0]["bills"][0]["bill_no"] == "SL/118"
+    assert payable["rows"][0]["transporter_name"] == "Shree Logistics"
     other = svc.create_manual_trip(db, A, {"purpose": "SERVICE", "mode": "COMPANY", "vehicle_id": vehicle(db)["id"]}, TRANSPORT)
     assert svc.void_trip(db, [A], other["id"], {"reason": "Entered twice"}, TRANSPORT)["status"] == "VOID"
 
@@ -454,6 +459,10 @@ def test_role_refusals_over_http(db, client):
     assert client("POST", "/transport/trips", ["Watchman"], json={"vehicle_id": tempo["id"]}).status_code == 403
     assert client("POST", "/transport/trips", ["Dispatch"], json={"vehicle_id": tempo["id"], "purpose": "SERVICE"}).status_code == 200
     assert client("GET", "/transport/reports/customer-cost", ["Accounts"]).status_code == 200
+    assert client("GET", "/transport/vehicles", ["Accounts"]).status_code == 200  # report filter pickers
+    assert client("GET", "/transport/drivers", ["Accounts"]).status_code == 200
+    open_trip = client("GET", f"/transport/vehicles/{tempo['id']}/open-trip", ["Accounts"]).json()
+    assert {"trip_no", "opened_at", "opening_km", "challans", "challan_count"} <= set(open_trip)
     assert client("GET", "/transport/reports/customer-cost", ["Dispatch"]).status_code == 403
     assert client("GET", "/transport/vehicles", ["Transport"], plant=B).status_code == 403  # not this user's plant
     bad = client("POST", "/transport/fuel", ["Transport"], json={"vehicle_id": tempo["id"], "date": "2026-10-01", "qty": "lots", "rate": 80})
