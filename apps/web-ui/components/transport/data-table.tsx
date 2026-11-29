@@ -44,7 +44,7 @@ export function DataTable<T>({ rows, columns, rowKey, onRowClick, rowLabel, tota
   const first = columns[0]
   return (
     <div className="min-w-0" data-testid={testId}>
-      <div className="hidden overflow-x-auto rounded-xl border border-border bg-card sm:block">
+      <div className="relative hidden overflow-x-auto rounded-xl border border-border bg-card sm:block">
         <table className="w-full text-[13px]">
           {caption ? <caption className="sr-only">{caption}</caption> : null}
           <thead className="border-b border-border bg-[hsl(var(--surface-2))] text-[11.5px] font-semibold uppercase tracking-[.04em] text-muted-foreground">
