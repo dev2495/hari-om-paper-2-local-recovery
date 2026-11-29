@@ -1077,6 +1077,203 @@ def smoke(U):
         check(F, "a sales order is created; a job card opens", bool(jc.get("so_no")) and card.get("id") == jc["job_card_id"], (jc.get("so_no"), card.get("job_card_no")))
 
 
+# ───────────────────────────────────────────────────────────── R2 · open PO → planner → dated POs
+P = "/api/purchase"
+
+
+def pdf_text(content: bytes, shot_name: str) -> str:
+    """Text of a PDF (poppler's pdftotext, layout kept) and a JPEG of page 1 in orchestration/e2e-shots."""
+    import shutil
+    import subprocess
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        pdf = os.path.join(tmp, "doc.pdf")
+        open(pdf, "wb").write(content)
+        out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "orchestration", "e2e-shots")
+        if shutil.which("pdftoppm") and os.path.isdir(out):
+            subprocess.run(["pdftoppm", "-jpeg", "-r", "110", "-f", "1", "-l", "1", "-singlefile", pdf, os.path.join(out, f"{shot_name}-desktop-light")], capture_output=True)
+        if not shutil.which("pdftotext"):
+            return "(pdftotext missing)"
+        return subprocess.run(["pdftotext", "-layout", pdf, "-"], capture_output=True, text=True).stdout
+
+
+def r2_open_po(U):
+    F, o = "R2 Open PO", U["owner"]
+    items = {i["item_code"]: i for i in rows(o.get("/api/inventory/items"))}
+    for code, variety, gsm in (("NVA-P230", "Kraft 230", 230), ("NVA-P400", "Kraft 400", 400)):
+        if code not in items:
+            o.ok("POST", "/api/master/papers", {"code": code, "variety": variety, "gsm": gsm, "bf": 18, "bulk_factor": 1.55, "thickness_mm": round(gsm * 0.00155, 4), "ply_bond": 300}, want=(200, 201, 409))
+            o.post("/api/inventory/items/sync-masters")
+            items = {i["item_code"]: i for i in rows(o.get("/api/inventory/items"))}
+    mill = next(v for v in rows(o.get("/api/master/vendors")) if v["name"] == "Seema Paper Mills Ltd")
+    grades = ["NVA-P230", "NVA-P250", "NVA-P300", "NVA-P350", "NVA-P400", "20100-A"]
+    CTX["r2_items"] = items
+
+    @step(F, "print settings: prefix + letterhead (System › Plants)")
+    def _():
+        st = o.get(f"{P}/settings")
+        if st["open_po_prefix"] != "U-II" or not st["letterhead"].get("email"):
+            o.put(f"{P}/settings", {"expected_version": st["version"], "open_po_prefix": "U-II", "terms": st["terms"],
+                                    "letterhead": {"tagline": "MFG. PAPER TUBES & CORES", "email": "purchase@planta.example.com", "phone": "+91 261 000 0000"}})
+        st = o.get(f"{P}/settings")
+        check(F, "print settings: prefix + letterhead (System › Plants)", st["open_po_prefix"] == "U-II" and len(st["terms"]) == 7, {k: st[k] for k in ("open_po_prefix", "letterhead")})
+
+    @step(F, "Owner open PO: 6 grades, 1,50,000 kg, active at once")
+    def _():
+        lines = [{"item_id": items[g]["id"], "rate": r, "qty_kg": q, "width_mm": 102, "diameter_in": 42, "cobb": "170"} for g, r, q in
+                 zip(grades, [35.35, 31.85, 33.10, None, None, None], [40000, 30000, 30000, None, None, None])]
+        oo = o.post(f"{P}/open-orders", {"request_id": rid("open-po"), "supplier_id": mill["id"], "supplier_name": mill["name"], "contact_person": "Mr. Sundeepji", "total_qty_kg": 150000,
+                                         "valid_till": (TODAY + dt.timedelta(days=120)).isoformat(), "special_instruction": f"{TAG} e2e", "lines": lines})
+        CTX["oo"] = oo
+        check(F, "Owner open PO: 6 grades, 1,50,000 kg, active at once", oo["status"] == "ACTIVE" and len(oo["lines"]) == 6 and str(oo.get("open_po_no", "")).startswith("U-II/")
+              and near(oo.get("total_qty_kg"), 150000), {k: oo.get(k) for k in ("open_po_no", "status", "total_qty_kg", "version")})
+
+    @step(F, "open PO print: sample format (– for blank qty, terms, letterhead)")
+    def _():
+        r = o.req("GET", f"{P}/open-orders/{CTX['oo']['id']}/pdf")
+        ok_pdf = r.status_code == 200 and r.content[:4] == b"%PDF"
+        text = ""
+        text = pdf_text(r.content, "purchase-open-po-print") if ok_pdf else ""
+        CTX["oo_pdf_text"] = text
+        check(F, "open PO print: sample format (– for blank qty, terms, letterhead)", ok_pdf and "PURCHASE ORDER" in text.upper() and "MFG. PAPER TUBES" in text.upper()
+              and CTX["oo"]["open_po_no"] in text and ("–" in text or "-" in text) and "Freight excluded" in text, text[:300].replace("\n", " | "))
+
+    @step(F, "rate amendment needs a reason; new version")
+    def _():
+        oo = o.get(f"{P}/open-orders/{CTX['oo']['id']}")
+        line = next(l for l in oo["lines"] if l.get("rate") in (None, 0) or l.get("rate") is None)
+        nr = o.req("POST", f"{P}/open-orders/{oo['id']}/amend", {"expected_version": oo["version"], "lines": [{"line_id": line["id"], "rate": 36.5}]})
+        r = o.req("POST", f"{P}/open-orders/{oo['id']}/amend", {"expected_version": oo["version"], "lines": [{"line_id": line["id"], "rate": 36.5}],
+                                                                  "reason_code": "OA-RATE-AGREED", "reason_note": "Rate fixed on call"})
+        after = o.get(f"{P}/open-orders/{oo['id']}")
+        CTX["oo"] = after
+        check(F, "rate amendment needs a reason; new version", nr.status_code == 422 and r.status_code == 200 and after["version"] == oo["version"] + 1
+              and near(next(l for l in after["lines"] if l["id"] == line["id"])["rate"], 36.5), (nr.status_code, nr.text[:120], r.status_code, r.text[:160]))
+
+
+def r2_dated(U):
+    F, o, pl = "R2 Planner + dated POs", U["owner"], U["planner"]
+    oo = o.get(f"{P}/open-orders/{CTX['oo']['id']}")
+    L = {l["item_code"] if "item_code" in l else l.get("item", {}).get("item_code"): l for l in oo["lines"]}
+    line1, line2 = oo["lines"][0], oo["lines"][1]
+    no_rate = next(l for l in oo["lines"] if l.get("rate") in (None, 0))
+    day = lambda n: (TODAY + dt.timedelta(days=n)).isoformat()  # noqa: E731
+
+    def book(who, lines, n_days, **kw):
+        return U[who].req("POST", f"{P}/open-orders/{oo['id']}/dated-orders", {"request_id": str(uuid.uuid4()), "delivery_date": day(n_days), "lines": lines, **kw})
+
+    @step(F, "planner shows the open PO balance and which open POs carry a grade")
+    def _():
+        plan = o.get(f"{P}/open-orders/planner")
+        mine = next(x for x in plan["open_orders"] if x["id"] == oo["id"])
+        carriers = plan["carriers"].get(line1["item_id"]) or []
+        check(F, "planner shows the open PO balance and which open POs carry a grade", near(mine["balance_kg"], 150000) and any(c["open_order_id"] == oo["id"] and near(c["rate"], 35.35) for c in carriers),
+              {"balance": mine["balance_kg"], "carriers": [(c["open_order_no"], c["rate"]) for c in carriers]})
+
+    @step(F, "Owner books a delivery → approved dated PO numbered <open>/<n>")
+    def _():
+        r = book("owner", [{"open_order_line_id": line1["id"], "qty_kg": 12000}, {"open_order_line_id": line2["id"], "qty_kg": 8000}], 5)
+        body = r.json() if r.status_code == 200 else {}
+        po = body.get("purchase_order") or {}
+        CTX["dated1"] = po
+        check(F, "Owner books a delivery → approved dated PO numbered <open>/<n>", r.status_code == 200 and po.get("status") == "APPROVED" and str(po.get("po_no", "")).startswith(oo["open_po_no"] + "/"),
+              {"status": r.status_code, "po": po.get("po_no"), "state": po.get("status"), "msg": body.get("message")})
+        after = o.get(f"{P}/open-orders/{oo['id']}")
+        check(F, "open PO rolls up called off / balance", near(after["called_off_kg"], 20000) and near(after["balance_kg"], 130000), {k: after.get(k) for k in ("called_off_kg", "received_kg", "balance_kg")})
+
+    @step(F, "Planner booking is a draft for the Owner's approval")
+    def _():
+        r = book("planner", [{"open_order_line_id": line1["id"], "qty_kg": 5000}], 9)
+        po = (r.json() if r.status_code == 200 else {}).get("purchase_order") or {}
+        CTX["dated_planner"] = po
+        check(F, "Planner booking is a draft for the Owner's approval", r.status_code == 200 and po.get("status") == "SUBMITTED", (r.status_code, po.get("po_no"), po.get("status"), r.text[:160]))
+
+    @step(F, "zero-rate approval refused")
+    def _():
+        r = book("owner", [{"open_order_line_id": no_rate["id"], "qty_kg": 3000}], 11)
+        po = (r.json() if r.status_code == 200 else {}).get("purchase_order") or {}
+        appr = o.req("POST", f"{P}/orders/{po.get('id')}/approve", {"expected_version": po.get("version")}) if po.get("id") else None
+        hand = U["store"].post(f"{P}/orders", {"request_id": rid("zero-po"), "category": "RM_PM", "supplier_id": oo["supplier_id"], "supplier_name": oo["supplier_name"],
+                                               "expected_date": day(6), "lines": [{"item_id": line1["item_id"], "uom": "KG", "qty_ordered": 100, "unit_cost": 0}]})
+        cur = o.get(f"{P}/orders/{hand['id']}")
+        sub = o.req("POST", f"{P}/orders/{hand['id']}/submit", {"expected_version": cur["version"]})
+        cur = o.get(f"{P}/orders/{hand['id']}")
+        hand_appr = o.req("POST", f"{P}/orders/{hand['id']}/approve", {"expected_version": cur["version"]})
+        check(F, "zero-rate approval refused", r.status_code == 200 and po.get("status") != "APPROVED" and appr is not None and appr.status_code in (409, 422)
+              and hand_appr.status_code in (409, 422) and cur["status"] != "APPROVED",
+              {"dated": (po.get("status"), appr.status_code if appr is not None else None, appr.text[:120] if appr is not None else None),
+               "hand-made": (sub.status_code, hand_appr.status_code, hand_appr.text[:120])})
+
+    @step(F, "over-release: desk 409; Owner +10% with a reason; beyond 409")
+    def _():
+        left = 40000 - 12000 - 5000  # line 1 (the planner's draft counts as called off)
+        desk = book("planner", [{"open_order_line_id": line1["id"], "qty_kg": left + 1000}], 12)
+        no_reason = book("owner", [{"open_order_line_id": line1["id"], "qty_kg": left + 1000}], 12)
+        ok = book("owner", [{"open_order_line_id": line1["id"], "qty_kg": left + 1000}], 12, over_release_reason_code="OA-EXTRA-NEED", over_release_reason_note="e2e")
+        beyond = book("owner", [{"open_order_line_id": line1["id"], "qty_kg": 10000}], 13, over_release_reason_code="OA-EXTRA-NEED")
+        check(F, "over-release: desk 409; Owner +10% with a reason; beyond 409", desk.status_code == 409 and no_reason.status_code in (409, 422) and ok.status_code == 200 and beyond.status_code == 409,
+              {"desk": (desk.status_code, desk.text[:110]), "owner_no_reason": (no_reason.status_code, no_reason.text[:110]), "owner": ok.status_code, "beyond": (beyond.status_code, beyond.text[:110])})
+
+    @step(F, "dated PO print: against open PO + delivery date + spec lines")
+    def _():
+        po = CTX["dated1"]
+        r = o.req("GET", f"{P}/orders/{po['id']}/pdf")
+        text = pdf_text(r.content, "purchase-dated-po-print") if r.status_code == 200 and r.content[:4] == b"%PDF" else r.text[:200]
+        check(F, "dated PO print: against open PO + delivery date + spec lines", po["po_no"] in text and oo["open_po_no"] in text and "Delivery" in text and "DIA" in text and "COBB" in text,
+              text[:300].replace("\n", " | "))
+
+    @step(F, "gate bill → QC → GRN partial on the dated PO")
+    def _():
+        po = o.get(f"{P}/orders/{CTX['dated1']['id']}")
+        mill = {"id": oo["supplier_id"], "name": oo["supplier_name"]}
+        gate = next(g for g in rows(o.get("/api/gate/gates")) if g["code"] == "MAIN")
+        ge = U["watchman"].post("/api/gate/entries", {"request_id": rid("gate-dated"), "gate_id": gate["id"], "category_code": "GB-MATERIAL", "vendor_id": mill["id"],
+                                                      "vendor_name": mill["name"], "vehicle_no": "GJ05AB4321", "note": f"{TAG} dated PO bill"})
+        ge = ge.get("entry") or ge
+        ln = po["lines"][0]
+        rc = U["store"].post(f"{P}/v2/receipts", {"request_id": rid("grn-dated"), "purchase_order_id": po["id"], "received_date": TODAY.isoformat(),
+                                                  "supplier_challan_no": f"{TAG}-DTCH", "invoice_no": f"{po['po_no']}-INV", "invoice_date": TODAY.isoformat(), "mill_name": "Seema",
+                                                  "gate_entry_id": ge["id"], "lines": [{"po_line_id": ln["id"], "invoice_rate": ln.get("unit_cost") or 35.35, "lots": [
+                                                      {"source_reel_no": f"{TAG}-D{i}", "net_weight_kg": 1000, "gross_weight_kg": 1006, "tare_weight_kg": 6, "width_mm": 102, "physical_form": "REEL"} for i in range(4)]}]})
+        lots, out = qc_accept_all(U, f"{TAG}-DTCH", {"gsm": 232, "moisture_pct": 7.4, "caliper_mm": 0.36, "bf": 19, "width_mm": 102})
+        after = o.get(f"{P}/orders/{po['id']}")
+        oo2 = o.get(f"{P}/open-orders/{oo['id']}")
+        CTX["dated1"] = after
+        check(F, "gate bill → QC → GRN partial on the dated PO", rc.get("grn_no") and after["status"] == "PARTIALLY_RECEIVED" and near(oo2["received_kg"], 4000),
+              {"grn": rc.get("grn_no"), "po": after["status"], "open": {k: oo2.get(k) for k in ("called_off_kg", "received_kg", "balance_kg")}})
+
+    @step(F, "short close of a dated PO returns its balance to the open PO")
+    def _():
+        before = o.get(f"{P}/open-orders/{oo['id']}")
+        po = o.get(f"{P}/orders/{CTX['dated1']['id']}")
+        r = o.req("POST", f"{P}/orders/{po['id']}/short-close", {"expected_version": po["version"], "reason_code": "PC-NOT-NEEDED", "reason_note": "e2e"})
+        after = o.get(f"{P}/open-orders/{oo['id']}")
+        open_kg = sum(float(l["qty_ordered"]) - float(l.get("qty_received") or 0) for l in po["lines"])
+        check(F, "short close of a dated PO returns its balance to the open PO", r.status_code == 200 and near(after["balance_kg"] - before["balance_kg"], open_kg, 0.5),
+              {"status": r.status_code, "returned": after["balance_kg"] - before["balance_kg"], "open_kg": open_kg, "err": r.text[:120] if r.status_code != 200 else ""})
+
+    @step(F, "GRN quick actions: pull next delivery; make a dated PO from the open PO")
+    def _():
+        a = book("owner", [{"open_order_line_id": line2["id"], "qty_kg": 3000}], 2).json()["purchase_order"]
+        b = book("owner", [{"open_order_line_id": line2["id"], "qty_kg": 2000}], 6).json()["purchase_order"]
+        r = o.req("POST", f"{P}/open-orders/dated/{a['id']}/pull-next", {"expected_version": a["version"], "reason_code": "PV-QTY", "reason_note": "One truck brought both deliveries"})
+        a2, b2 = o.get(f"{P}/orders/{a['id']}"), o.get(f"{P}/orders/{b['id']}")
+        moved = near(sum(float(l["qty_ordered"]) for l in a2["lines"]), 5000) and near(sum(float(l["qty_ordered"]) - float(l.get("qty_short_closed") or 0) for l in b2["lines"]), 0)
+        u = U["store"].req("POST", f"{P}/open-orders/{oo['id']}/dated-orders", {"request_id": str(uuid.uuid4()), "delivery_date": TODAY.isoformat(), "unscheduled": True,
+                                                                               "lines": [{"open_order_line_id": line2["id"], "qty_kg": 1500}]})
+        upo = (u.json() if u.status_code == 200 else {}).get("purchase_order") or {}
+        check(F, "GRN quick actions: pull next delivery; make a dated PO from the open PO", r.status_code == 200 and moved and u.status_code == 200 and upo.get("status") == "SUBMITTED",
+              {"pull": (r.status_code, r.text[:120]), "a": [l["qty_ordered"] for l in a2["lines"]], "b": (b2["status"], [l["qty_ordered"] for l in b2["lines"]]),
+               "unscheduled": (u.status_code, upo.get("po_no"), upo.get("status"))})
+
+    @step(F, "vendor on-time report")
+    def _():
+        rep = o.get(f"{P}/open-orders/reports/vendor-on-time", params={"from": f"{TODAY - dt.timedelta(days=60):%Y-%m}", "to": f"{TODAY + dt.timedelta(days=31):%Y-%m}"})
+        rws = rows(rep)
+        check(F, "vendor on-time report", isinstance(rws, list) and any(r.get("supplier_name") == oo["supplier_name"] or r.get("vendor") == oo["supplier_name"] for r in rws),
+              json.dumps(rws[:2])[:300])
+
+
 # ───────────────────────────────────────────────────────────── main
 def main():
     ap = argparse.ArgumentParser()
@@ -1107,6 +1304,10 @@ def main():
         r3_reminders(U)
     if "smoke" in parts:
         smoke(U)
+    if "r2" in parts:
+        r2_open_po(U)
+        if CTX.get("oo"):
+            r2_dated(U)
     width = max(len(f) for f, *_ in RESULTS) if RESULTS else 10
     print()
     print(f"{'Flow':<{width}}  {'Result':<6}  Check")
