@@ -174,6 +174,7 @@ Roles: QC, Inward QC, Owner, Admin.
 
 1. Open the bill. On the held lot, type fresh readings on the bill sheet. The **Re-test** box lists which checks to read again.
 2. Keep **Close the earlier hold if it passes** ticked and save.
+0. Who may release: a hold caused by an out-of-band reading keeps the old rule: re-test every failed check; Inward QC may do it. A lot that QC, the plant head or the Owner held through **Change decision** (or a first-time Hold by choice) can be released only by **QC or the Owner**, after a re-test with a reading for **every measured check** (every banded number check in the profile). Inward QC sees the lot read-only: "Held by <name> (reason). Only QC or the owner can release it after a re-test."
 3. In band: the earlier hold is closed and the lot is released. Out of band: it stays held with a reason, and can go for a concession (next task).
 
 ### How to resolve a held lot
@@ -230,6 +231,8 @@ Roles: QC, Owner, Admin.
 - **Stock stays on the bill weight.** The actual weight never changes the stock, the ledger, the labels or month close. It only feeds the bill's weight check (see Invoice differences). (Automatic.)
 - **Typo guard**: a weight more than 15 % from the bill weight must be confirmed. **Re-weigh** needs a **Weight correction** reason. (Blocks until confirmed.)
 - **Saved incoming decisions are locked.** Accept, Hold or Reject on a saved row cannot be overwritten by typing, by **Accept all weighed**, or from an old open tab: the server refuses ("Already decided: use Change decision"). **Change decision** is for QC, Plant Manager and Owner, needs a reason, moves a reel only to Hold or Reject, and is not allowed once the reel is issued. (Blocks.)
+- **Releasing a chosen hold:** a lot held by choice (Change decision or a first-time Hold) is released only by QC or the Owner, with a reading for every measured check. (Blocks.)
+- **Bill list order:** searched bills first, then the newest.
 - **Each row saves on its own**; a row that fails says why and the others are kept. Saving twice does not save twice. (Automatic.)
 - **Inward deadline**: 24 hours from inward; late lots show **Overdue**. (Warns.)
 - **Concession** only by plant head, Owner or Admin, never the inspector; not for critical checks; the FAIL stays on record. (Blocks others.)

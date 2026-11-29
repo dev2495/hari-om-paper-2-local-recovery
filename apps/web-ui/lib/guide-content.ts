@@ -592,6 +592,7 @@ const guides: GuideContent[] = [
       "A saved decision is locked and shows who and when (Accepted · usable · Yash, 28 Nov 18:00). Accept all weighed fills only undecided rows.",
       "Change decision (QC, Plant Manager, Owner) moves a reel to Hold or Reject with a reason from Incoming QC decision change; it is not allowed once the reel is issued.",
       "Change decision only moves a lot to Hold or Reject; only QC or the Owner can move a rejected lot back to Hold. Release a held lot by typing fresh readings (Re-test box) with Close the earlier hold if it passes ticked; out of band it stays held and can go for a concession.",
+      "A lot held through Change decision (or a first-time Hold by choice) is released only by QC or the Owner after a re-test with a reading for every measured check; Inward QC sees it read-only (Held by <name> …). An out-of-band hold keeps the old rule: re-test the failed checks. Searched bills list first, then the newest.",
     ],
     primaryActions: [
       "Accept all weighed accepts every weighed row with no out-of-band reading.",
@@ -808,6 +809,7 @@ const guides: GuideContent[] = [
       "One open trip per vehicle; km below the last reading or overlapping another trip is refused, a gap is allowed. A hired truck with several challans has an LR no. and freight per challan.",
       "Maintenance: an odometer below the last reading is saved and flagged Below last reading; a spare change dated before the fitted tyre is refused. Impossible figures and dates are refused with a plain message.",
       "Reminders: an expired document or licence is reminded weekly, before expiry daily.",
+      "Closing a trip with a challan at 0 km needs the tick The vehicle did not move. Start a new trip instead with the same km as the open trip is refused. Tyre km run uses the highest valid reading from trips, fuel or service.",
     ],
     primaryActions: ["Close trip", "New trip (no challan)", "Record a fuel fill", "Record maintenance", "Record a driver payment", "Download Excel"],
     controlChecks: [
@@ -848,6 +850,7 @@ const guides: GuideContent[] = [
       "No PO is approved with a zero or blank rate on any line.",
       "Every PO prints in the client's format; the prefix, terms and letterhead come from System › Plants › Purchase order print. Dated POs are numbered after their open PO (OPO/17/03).",
       "A dated PO stays on its open PO: vendor, GSTIN and address are locked; only the open PO's grades can be added, at its rate; terms and contact are the open PO's. Rates take at most 2 decimals, kg at most 3.",
+      "A dated PO moved by Pull next delivery reads Moved into <PO> with no amount in the PO list, detail, approvals and the PO-lines register and exports. A dated PO revision refuses rates with more than 2 decimals.",
     ],
     primaryActions: [
       "Edit / vendor change on an approved PO saves a new revision with a Change reason; it needs approval again, and a sent PO shows Send again.",
@@ -1028,6 +1031,7 @@ const guides: GuideContent[] = [
       "Terms start from the plant's template and print numbered on every PO.",
       "Valid till: booking or moving past it still works with a warning and a flag; the Owner extends it with Amend. Any spelling of RP-PM or OT is refused as a prefix. With All plants the register is read-only; pick a plant to open one.",
       "History reads as sentences; an automatic revision prints Automatic revision: delivery moved by <name>, approved as part of the open PO.",
+      "A rate of ₹0 is refused (leave it blank if not agreed). P, A, IN, RP-PM and OT cannot be the prefix. A vendor switched off cannot get new deliveries. An open PO without a rate is never named cheapest.",
     ],
     primaryActions: [
       "New open PO, Edit draft, Approve, Return with reason.",
@@ -1630,6 +1634,7 @@ const guides: GuideContent[] = [
       "Stock found without a known label becomes a new lot on QC hold.",
       "The running month's count opens only in its last 3 days. No rack can be in two open counts.",
       "Stock book: Opening + Received − Sent back − Issued ± Corrections = Closing, per unit; kg is never added to pcs.",
+      "Ledger: a same-day issue sorts after its inward, so the running balance never dips below zero.",
     ],
     primaryActions: [
       "Owner: Send back racks for a recount, with a note.",

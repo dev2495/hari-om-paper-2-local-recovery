@@ -171,6 +171,8 @@ Roles: Transport, Plant Manager (Owner and Admin too).
 At gate goods-out the watchman types the vehicle number and the screen shows the vehicle's open trip and challans, or an amber "No open trip for this vehicle". It never stops the truck. See the Gate desk chapter.
 
 ## Rules the system enforces
+- **BLOCKS:** closing a trip that carries a challan at 0 km (closing km equal to opening km) needs the tick **"The vehicle did not move"**. On the challan, **Start a new trip instead** with the same km as the open trip is refused: "Type the km the vehicle shows now; TR/.. started at N km".
+- **Tyre km run** uses the highest valid reading from trips, fuel or service, so a tyre fitted at a service shows km before any trip.
 - **ONE OPEN TRIP PER VEHICLE:** **New trip** says so if the vehicle already has an open trip ("Has open trip TR/26/0412. A vehicle has one open trip at a time."). A trip whose km are below the vehicle's last reading, or overlap another trip's km, is refused with the reason. A gap is allowed (it shows as unlogged km).
 - **BLOCKS:** impossible figures and dates: very large amounts, a date more than 1 day ahead or more than about 2 years back are refused with a plain message.
 - **Maintenance:** an odometer below the vehicle's last reading is saved and flagged **Below last reading**; next service ignores it. A spare change dated before the tyre already fitted at that position is refused. Forklift tyres show **days fitted** (a forklift has no trips).

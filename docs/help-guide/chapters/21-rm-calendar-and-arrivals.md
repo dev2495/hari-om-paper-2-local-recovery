@@ -201,6 +201,8 @@ The Owner clicks **Review** and **Approve all**: "1 arrival approved. 1 PO draft
 | Wed 4 Nov | 120 kg | 450 kg | 13 kg |
 
 ## Common questions
+**Q: Why can't I book on this vendor?** A: The vendor is switched off in the vendor master. Switch it on, or book on another open PO.
+
 **Q: The planner says "Cheapest open PO … rate not agreed yet".** A: The open PO carries the grade but has no rate yet. The planner lists only open POs that still have kg left and shows the kg left. Amend the open PO to add the rate.
 
 **Q: I booked a delivery at a different rate.** A: Only the Owner can. The drawer asks **Why a rate other than the open PO's**; the reason is saved on the PO and in the open PO history, and the open PO keeps its own rate.

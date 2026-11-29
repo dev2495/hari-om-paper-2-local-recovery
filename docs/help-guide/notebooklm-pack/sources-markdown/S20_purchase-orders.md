@@ -207,7 +207,8 @@ Roles: Plant Manager, Owner (Admin also passes).
 - **BLOCKS:** only Store, Plant Manager, Owner and Admin can create a PO. Only the Owner or an Admin can approve or reject one ("Only the Owner or an Admin may decide purchase order approval").
 - **BLOCKS:** a rejection needs a **Purchase approval rejected** code; short-close and cancel need a **PO cancel / short close** code. Codes with OTHER need a note of at least 5 characters, and free text alone is refused. The **Change reason** of a PO revision is still typed in words (at least 3 characters).
 - **BLOCKS:** no PO is approved with a zero or blank rate on any line, hand-made or scheduled: "Fill the rate for … first (Edit / vendor change)." (Before 29 Nov only scheduled POs were checked.)
-- **BLOCKS:** the open PO prefix cannot be any spelling of RP-PM or OT. A rate takes at most 2 decimals and kg at most 3.
+- **BLOCKS:** the open PO prefix cannot be any spelling of RP-PM or OT, nor P, A or IN (the GRN series). A rate of ₹0 is refused ("leave the rate blank if it isn't agreed yet"). A vendor switched off in the vendor master cannot get new deliveries booked. A dated PO revision refuses rates with more than 2 decimals. An open PO without a rate is never named cheapest.
+- **BLOCKS:** (prefix, see above) A rate takes at most 2 decimals and kg at most 3.
 - **ALL PLANTS:** with All plants chosen, Open POs lists every plant read-only; pick a plant to open or raise one.
 - **PRINT:** a normal PO prints "Expected: <date>", or "As agreed" when no date was set.
 - **BLOCKS:** an open PO needs a vendor and a total above 0 kg; a rate cannot be below zero; valid till cannot be before the PO date. Only the Owner or an Admin approves, returns or amends an open PO; the plant head or Owner short closes it; it cannot be cancelled once anything is called off.
@@ -235,6 +236,8 @@ Store makes a PO for Bharat Paper Mills on 31 Oct 2026.
 
 ## Common questions
 **Q: Why can't I see the New purchase order button?** A: Only Store, Plant Manager, Owner and Admin make POs. A Planner proposes arrivals on the RM inward calendar; when the Owner approves them, the draft PO is made automatically.
+
+**Q: A PO says "Moved into U-II/17/03".** A: Pull next delivery moved its quantity into another PO. It shows "Moved into <PO>" with no amount in the PO list, detail, approvals and the PO-lines register and its exports (which have a moved quantity column).
 
 **Q: What is the difference between an open PO and a dated PO?** A: The open PO is the agreement (grades, rates, total kg). A dated PO is one delivery called off from it, with exact kg and a date, and it is what the vendor receives and the GRN uses. See the Purchase planner chapter.
 

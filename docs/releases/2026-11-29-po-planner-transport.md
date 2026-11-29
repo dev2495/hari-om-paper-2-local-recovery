@@ -97,3 +97,9 @@ Chapters updated: 00, 01, 06, 10, 14, 16, 20, 21 (now Purchase planner, RM inwar
 - Maintenance: odometer below the last reading is saved and flagged "Below last reading"; a spare change before the tyre already fitted is refused; forklift tyres show days fitted. Impossible figures and dates are refused.
 - Expired papers are reminded weekly after expiry (daily before).
 - Closed trips, vehicles and monthly vehicle cost fit a laptop screen; Excel keeps every column.
+
+## Last fix round
+- QC: a lot held through Change decision (or a first-time Hold by choice) is released only by QC or the Owner, after a re-test with a reading for every measured check; Inward QC sees it read-only. Out-of-band holds keep the old rule. The bill list shows searched bills first, then the newest.
+- Purchase: a dated PO moved by Pull next delivery reads "Moved into <PO>" with no amount everywhere (lists, detail, approvals, PO-lines register and exports with a moved quantity column). An open PO rate of ₹0 is refused; an open PO without a rate is never named cheapest. P, A and IN cannot be the open PO prefix. A switched-off vendor cannot get new deliveries. A dated PO revision refuses more than 2 decimals.
+- Transport: "Start a new trip instead" with the same km as the open trip is refused; closing a trip with a challan at 0 km needs the tick "The vehicle did not move"; tyre km run uses the highest valid reading from trips, fuel or service.
+- Stock ledger: a same-day issue sorts after its inward, so the running balance never dips negative.

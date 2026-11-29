@@ -336,6 +336,8 @@ Accurate as of 8 November 2026.
 
 **Q: Why can't I see the New purchase order button?** A: Only Store, Plant Manager, Owner and Admin make POs. A Planner proposes arrivals on the RM inward calendar; when the Owner approves them, the draft PO is made automatically.
 
+**Q: A PO says "Moved into U-II/17/03".** A: Pull next delivery moved its quantity into another PO. It shows "Moved into <PO>" with no amount in the PO list, detail, approvals and the PO-lines register and its exports (which have a moved quantity column).
+
 **Q: What is the difference between an open PO and a dated PO?** A: The open PO is the agreement (grades, rates, total kg). A dated PO is one delivery called off from it, with exact kg and a date, and it is what the vendor receives and the GRN uses. See the Purchase planner chapter.
 
 **Q: The Owner has not approved my open PO. Can I still book a delivery?** A: No. It is "Waiting for the Owner" in PO approvals. Ask him to approve it first.
@@ -362,6 +364,8 @@ Accurate as of 8 November 2026.
 
 
 ## From chapter 21: Purchase planner, RM inward calendar and expected arrivals
+
+**Q: Why can't I book on this vendor?** A: The vendor is switched off in the vendor master. Switch it on, or book on another open PO.
 
 **Q: The planner says "Cheapest open PO … rate not agreed yet".** A: The open PO carries the grade but has no rate yet. The planner lists only open POs that still have kg left and shows the kg left. Amend the open PO to add the rate.
 
