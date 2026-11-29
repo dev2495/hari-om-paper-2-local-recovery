@@ -144,8 +144,9 @@ function PlannerBody() {
       {planner.isLoading ? <LoadingState label="Working out need, stock, open POs and deliveries…" /> : null}
       {planner.isError ? <ErrorState title="The purchase planner could not be loaded" message={apiErrorText(planner.error)} onRetry={() => planner.refetch()} /> : null}
 
+      {/* Three columns only from 2xl: at 1366 px the week grid had ~450 px and hid Sat / Sun behind a scroll. */}
       {data ? (
-        <div className="grid min-w-0 gap-4 lg:grid-cols-[260px_minmax(0,1fr)] xl:grid-cols-[260px_minmax(0,1fr)_310px]">
+        <div className="grid min-w-0 gap-4 lg:grid-cols-[260px_minmax(0,1fr)] 2xl:grid-cols-[260px_minmax(0,1fr)_310px]">
           {/* Phone: need first, then the calendar as a day list, then open POs. */}
           <aside className="order-3 min-w-0 space-y-2 lg:order-1" aria-label="Open POs">
             <OpenOrdersPane rows={openOrders} canCreate={roles.canCreate} />
@@ -170,7 +171,7 @@ function PlannerBody() {
               <p className="mt-2 text-[12px] leading-5 text-muted-foreground">A red chip sits on the day a grade first runs short. Click it or drop it on a day to book a delivery from an open PO that carries the grade; the kg are filled from the shortage. A coloured chip is a dated PO: drag it to another day to move a delivery that has not arrived (you say why; the PO is revised). Click any chip for its details.</p>
             </details>
           </section>
-          <aside className="order-1 min-w-0 lg:order-3 lg:col-span-2 xl:col-span-1" aria-label="Need over the next 30 days">
+          <aside className="order-1 min-w-0 lg:order-3 lg:col-span-2 2xl:col-span-1" aria-label="Need over the next 30 days">
             <NeedPane data={data} grades={grades} canBook={canBook} onSchedule={(grade) => bookGrade(grade.item_id, grade.short_qty ? roundUpKg(grade.short_qty) : null, grade.short_from)} />
           </aside>
         </div>
@@ -231,7 +232,7 @@ function NeedPane({ data, grades, canBook, onSchedule }: { data: PlannerData; gr
       </div>
       {data.spec_note ? <p className="flex items-start gap-1.5 rounded-lg border border-signal-amber-line bg-signal-amber-soft px-2.5 py-2 text-[12.5px] font-medium text-signal-amber-ink"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />{data.spec_note.text}</p> : null}
       {grades.length ? (
-        <ul className="space-y-2 lg:grid lg:grid-cols-2 lg:gap-2 lg:space-y-0 xl:block xl:space-y-2">
+        <ul className="space-y-2 lg:grid lg:grid-cols-2 lg:gap-2 lg:space-y-0 2xl:block 2xl:space-y-2">
           {grades.map((grade) => {
             const short = grade.short_from && Number(grade.short_qty || 0) > 0
             return (
