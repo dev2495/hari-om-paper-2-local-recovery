@@ -12,7 +12,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from src.middleware.auth import get_token
-from src.services.http_client import _forward_headers, http_client
+from src.services.http_client import _forward_headers, assert_safe_service_path, http_client
 
 router = APIRouter()
 INVENTORY_SERVICE_URL = os.getenv("INVENTORY_SERVICE_URL", "http://127.0.0.1:18005")
@@ -22,6 +22,7 @@ _KEEP_HEADERS = ("content-type", "content-disposition", "location", "cache-contr
 
 
 async def _pass(request: Request, token: str, service_path: str, *, timeout: httpx.Timeout | float | None = None) -> Response:
+    assert_safe_service_path(service_path)
     declared = request.headers.get("content-length")
     if declared and declared.isdigit() and int(declared) > MAX_BODY_BYTES:
         raise HTTPException(status_code=413, detail="The upload is larger than 15 MB. Send a smaller photo or split the PDF.")

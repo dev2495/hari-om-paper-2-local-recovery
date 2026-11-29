@@ -14,6 +14,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from src.middleware.auth import extract_token
 from src.routes import analytics, auth, dispatch, inventory, master, production, purchase, sales, spec, workspace
 from src.services.books_guard import books_guard_status, books_locked_body
+from src.services.http_client import unsafe_service_path
 from src.services.plant_guard import assert_plant_allowed
 from src.services.workspace import REQUEST_PLANT
 
@@ -223,6 +224,16 @@ async def plant_scope_guard(request: Request, call_next):
                 else:
                     body = {"detail": detail}
                 return JSONResponse(status_code=exc.status_code, content=body)
+    return await call_next(request)
+
+
+# Review 29 Nov 2026 (N-B): no public path may walk out of its route. A "." / ".." segment or a backslash,
+# even percent-encoded (twice), is refused before any route or direct service call sees it. The proxies also
+# refuse "a//b" (see http_client.unsafe_service_path); here empty segments are left alone.
+@app.middleware("http")
+async def refuse_dot_segments(request: Request, call_next):
+    if unsafe_service_path(request.scope.get("path") or "", allow_empty_segments=True):
+        return JSONResponse(status_code=404, content={"detail": "Not found"})
     return await call_next(request)
 
 

@@ -324,8 +324,9 @@ async def rm_expected_arrivals(request: Request, token: str = Depends(get_token)
 
 
 async def _json_object(request: Request) -> dict:
+    from src.services.http_client import strict_json_loads
     try:
-        body = await request.json()
+        body = strict_json_loads(await request.body())  # NaN / Infinity: a plain 422 (review N-G)
     except ValueError:
         raise HTTPException(422, "A JSON object is required")
     if not isinstance(body, dict):

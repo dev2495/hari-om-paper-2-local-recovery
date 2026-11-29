@@ -22,7 +22,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
 from src.middleware.auth import get_token
-from src.services.http_client import _forward_headers, http_client
+from src.services.http_client import _forward_headers, http_client, unsafe_service_path
 from src.services.workspace import current_user_claims
 
 router = APIRouter()
@@ -181,7 +181,7 @@ async def desk_walk_in(request: Request, token: str = Depends(get_token)):
 
 @router.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH"])
 async def gate_passthrough(path: str, request: Request, token: str = Depends(get_token)):
-    if ".." in path or path.startswith("public"):
+    if ".." in path or path.startswith("public") or unsafe_service_path(f"/inventory/gate/{path}"):
         raise HTTPException(status_code=404, detail="Not found")
     headers = _forward_headers(token, request)
     if request.method == "GET":
