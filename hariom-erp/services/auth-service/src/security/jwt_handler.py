@@ -59,4 +59,9 @@ def build_user_claims(user: models.User) -> dict:
     # or secret is disclosed in the JWT. Existing sessions then fail immediately.
     revision = {**claims, "active": user.is_active, "credential": user.hashed_password}
     claims["authz_version"] = hmac.new(SECRET_KEY.encode(), json.dumps(revision, sort_keys=True).encode(), hashlib.sha256).hexdigest()
+    # The display name, so services store "Qc A" beside the login when they record who did something
+    # (29 Nov 2026). Added after the revision hash: a rename never signs anyone out.
+    name = str(getattr(user, "name", "") or "").strip()
+    if name:
+        claims["name"] = name[:200]
     return claims

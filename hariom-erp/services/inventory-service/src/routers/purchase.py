@@ -49,6 +49,7 @@ from ..services import rm_calendar
 from ..utils.audit_client import emit_audit_event
 from ..reasons import reason_input, resolve_reason, token_of
 from ..utils.auth import get_current_plant, get_current_user, is_actual_owner, require_role
+from ..utils.people import people_names
 
 _audit_logger = logging.getLogger(__name__)
 
@@ -770,25 +771,8 @@ def get_purchase_order(
 
 
 def _people_names(token: str) -> dict[str, str]:
-    """Login -> display name from the auth people directory, so the PO prints "Owner two", not a login.
-
-    Best effort: if auth-service is slow or down, the PDF still prints (names fall back to the login's
-    title-cased local part)."""
-    if not token:
-        return {}
-    try:
-        import requests
-
-        from ..utils.audit_client import AUTH_SERVICE_URL
-
-        response = requests.get(f"{AUTH_SERVICE_URL}/users/directory", headers={"Authorization": f"Bearer {token}"}, timeout=2.0)
-        if response.status_code >= 300:
-            return {}
-        return {str(row.get("email") or "").strip().lower(): str(row.get("name") or "").strip()
-                for row in (response.json() or {}).get("items") or [] if row.get("email") and row.get("name")}
-    except Exception as exc:  # pragma: no cover - names are a nicety, never a failure
-        _audit_logger.warning("people directory unavailable for PO PDF: %s", exc)
-        return {}
+    """Login -> display name from the auth people directory (utils/people.py; best effort, cached briefly)."""
+    return people_names(token)
 
 
 def _plant_master(token: str, plant_id: str) -> dict:

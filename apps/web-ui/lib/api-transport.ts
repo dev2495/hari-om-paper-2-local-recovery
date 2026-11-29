@@ -107,7 +107,7 @@ export type TransportLink = { status: "FAILED" | "OK" | string; error?: string |
 // ── Trips ──────────────────────────────────────────────────────────────────────────────────────
 export type TripChallan = { dispatch_id: string; dispatch_ref: string | null; customer_id: string | null; customer_name: string | null; net_kg: number }
 export type TripCost = { running: number; full: number; per_kg_running: number | null; per_kg_full: number | null }
-export type TripHistory = { at: string; by: string; action: string; note: string | null }
+export type TripHistory = { at: string; by: string; by_name?: string | null; action: string; note: string | null }
 
 export type Trip = {
   id: string

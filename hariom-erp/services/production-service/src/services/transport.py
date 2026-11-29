@@ -281,6 +281,11 @@ def actor(user: dict) -> Optional[str]:
     return str(user.get("sub") or user.get("email") or "") or None
 
 
+def actor_name(user: dict) -> Optional[str]:
+    """The person's display name from the sign-in token, stored beside the login (None on older tokens)."""
+    return str(user.get("name") or "").strip()[:200] or None
+
+
 def user_roles(user: dict) -> set[str]:
     return {str(role) for role in (user.get("roles") or [])}
 
@@ -735,7 +740,7 @@ def trip_route_km(challans: list[TransportTripChallan]) -> Optional[Decimal]:
 
 
 def history(trip: TransportTrip, action: str, user: Optional[dict], note: Optional[str] = None) -> None:
-    trip.history = [*(trip.history or []), {"at": iso(now_utc()), "by": actor(user or {}) or "system", "action": action, "note": note}]
+    trip.history = [*(trip.history or []), {"at": iso(now_utc()), "by": actor(user or {}) or "system", "by_name": actor_name(user or {}), "action": action, "note": note}]
     touch(trip, "history")
 
 

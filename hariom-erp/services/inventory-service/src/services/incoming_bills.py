@@ -32,6 +32,7 @@ from ..models_weight import IncomingQcEntryKey, PurchaseWeightVariance
 from ..quality_pin import is_missing_profile_pin, pin_quality_profile_metadata
 from ..quality_templates import RETIRED_WEIGHT_PARAMETERS
 from ..reasons import resolve_reason, token_of
+from ..utils.people import actor_name, people_names, person_name
 from ..schema_incoming_bill import relax_profile
 from .books import IST
 from .procurement import canonical_hash
@@ -168,9 +169,12 @@ def decision_of(lot: wv.LotFact) -> Optional[dict[str, Any]]:
     else:
         kind, words = "OTHER", word
     inspection = lot.inspection
+    change = ((getattr(inspection, "evaluation", None) or {}).get("decision_change") or {}) if inspection is not None else {}
     return {
         "kind": kind, "words": words,
         "by": getattr(inspection, "created_by", None), "at": _iso(getattr(inspection, "created_at", None)),
+        # The name stored when the decision was changed (older rows: the screen resolves the login).
+        "by_name": change.get("by_name") if change.get("by") == getattr(inspection, "created_by", None) else None,
         "reason_label": getattr(inspection, "reason_label", None),
         "changed": bool(((getattr(inspection, "evaluation", None) or {}).get("decision_change"))) if inspection is not None else False,
     }
@@ -208,8 +212,8 @@ def change_blocked(db: Session, lot: wv.LotFact) -> Optional[str]:
     return None
 
 
-def _decided_words(decided: dict[str, Any]) -> str:
-    who = str(decided.get("by") or "").strip()
+def _decided_words(decided: dict[str, Any], names: Optional[dict[str, str]] = None) -> str:
+    who = person_name(decided.get("by"), names)
     when = ""
     if decided.get("at"):
         try:
@@ -606,8 +610,9 @@ def _save_row(db, plant_id, key, receipts, row, entity_type, entity_id, current_
         actual = wv.q3(actual)
     variance = db.query(PurchaseWeightVariance).filter(PurchaseWeightVariance.plant_id == plant_id, PurchaseWeightVariance.bill_key == key).first()
     if actual is not None and lot.actual_qty is not None and actual != lot.actual_qty:
-        when = lot.entity.weighed_at.strftime("%d %b %H:%M") if lot.entity.weighed_at else ""
-        raise HTTPException(status_code=409, detail=f"Already weighed by {lot.entity.weighed_by or 'someone'} {when}: {_qty_text(lot.actual_qty, lot.uom)}. Use Re-weigh with a reason to change it.")
+        when = lot.entity.weighed_at.replace(tzinfo=timezone.utc).astimezone(IST).strftime("%d %b %H:%M") if lot.entity.weighed_at else ""
+        weigher = person_name(lot.entity.weighed_by, people_names(token_of(current_user)), "someone")
+        raise HTTPException(status_code=409, detail=f"Already weighed by {weigher} {when}: {_qty_text(lot.actual_qty, lot.uom)}. Use Re-weigh with a reason to change it.")
     new_weight = actual is not None and lot.actual_qty is None
     if new_weight:
         frozen = wv.weights_frozen(db, variance)
@@ -624,7 +629,7 @@ def _save_row(db, plant_id, key, receipts, row, entity_type, entity_id, current_
     base = row.get("base_inspection_id")
     current_inspection = str(lot.inspection.id) if lot.inspection is not None else ""
     if decision != "NONE" and base is not None and str(base) != current_inspection:
-        who = lot.inspection.created_by if lot.inspection is not None else "someone"
+        who = person_name(lot.inspection.created_by if lot.inspection is not None else None, people_names(token_of(current_user)), "someone")
         raise HTTPException(status_code=409, detail=f"Already checked by {who} since you opened the bill. Refresh the bill.")
     # A saved decision is locked (29 Nov 2026): only an explicit change by QC, the plant head or the owner, with a
     # reason, moves it; a stale tab or a second Accept never silently overrides it.
@@ -632,7 +637,7 @@ def _save_row(db, plant_id, key, receipts, row, entity_type, entity_id, current_
     change = bool(row.get("change"))
     change_choice = None
     if decision != "NONE" and decided is not None and not change:
-        raise HTTPException(status_code=409, detail=f"{lot.code} is already decided: {_decided_words(decided)}. Refresh the bill; QC, the plant head or the owner can change the decision.")
+        raise HTTPException(status_code=409, detail=f"{lot.code} is already decided: {_decided_words(decided, people_names(token_of(current_user)))}. Refresh the bill; QC, the plant head or the owner can change the decision.")
     if change:
         if decision == "NONE":
             raise HTTPException(status_code=422, detail="Choose the new decision.")
@@ -689,7 +694,8 @@ def _save_row(db, plant_id, key, receipts, row, entity_type, entity_id, current_
             if record is not None:
                 record.evaluation = {**(record.evaluation or {}), "decision_change": {
                     "from": decided["kind"], "from_words": decided["words"], "from_by": decided.get("by"), "from_at": decided.get("at"),
-                    "from_inspection_id": current_inspection or None, "to": decision, "by": actor, "at": datetime.utcnow().isoformat(),
+                    "from_inspection_id": current_inspection or None, "to": decision, "by": actor, "by_name": actor_name(current_user),
+                    "at": datetime.utcnow().isoformat(),
                     "reason_code": change_choice.code, "reason_label": change_choice.label, "reason_note": change_choice.note,
                 }}
                 flag_modified(record, "evaluation")
@@ -768,7 +774,7 @@ def reweigh(db: Session, plant_id: str, entity_type: str, entity_id: uuid.UUID, 
     entity = lot.entity
     meta = dict(entity.inward_metadata or {})
     meta["weigh_history"] = [*(meta.get("weigh_history") or []), {
-        "from": str(lot.actual_qty), "to": str(actual), "by": actor, "at": datetime.utcnow().isoformat(),
+        "from": str(lot.actual_qty), "to": str(actual), "by": actor, "by_name": actor_name(current_user), "at": datetime.utcnow().isoformat(),
         "previous_by": entity.weighed_by, "previous_at": _iso(entity.weighed_at),
         "reason_code": choice.code, "reason_label": choice.label, "reason_note": choice.note,
     }][-20:]

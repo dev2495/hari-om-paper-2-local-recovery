@@ -172,7 +172,7 @@ export function TripDrawer({ tripId, onClose, drivers }: { tripId: string | null
               {trip.history?.length ? (
                 <ol className="space-y-2 border-l border-border pl-3">
                   {trip.history.map((row, index) => (
-                    <li key={`${row.at}-${index}`} className="text-[12.5px]"><p className="font-semibold text-foreground">{row.action.replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase())}</p><p className="text-muted-foreground">{dayTime(row.at)} · {who(row.by)}{row.note ? ` · ${row.note}` : ""}</p></li>
+                    <li key={`${row.at}-${index}`} className="text-[12.5px]"><p className="font-semibold text-foreground">{row.action.replace(/_/g, " ").toLowerCase().replace(/^./, (c) => c.toUpperCase())}</p><p className="text-muted-foreground">{dayTime(row.at)} · {row.by_name || who(row.by)}{row.note ? ` · ${row.note}` : ""}</p></li>
                   ))}
                 </ol>
               ) : <p className="text-[12.5px] text-muted-foreground">No history yet.</p>}

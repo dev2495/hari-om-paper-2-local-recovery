@@ -141,7 +141,7 @@ const DECIDED_TONE: Record<string, string> = {
 function DecidedCell({ lot, canChange, onChange, big }: { lot: BillLot; canChange: boolean; onChange: () => void; big?: boolean }) {
   const decided = lot.decision
   if (!decided) return null
-  const tail = [decided.by ? who(decided.by) : "", istStamp(decided.at)].filter(Boolean).join(", ")
+  const tail = [decided.by_name || (decided.by ? who(decided.by) : ""), istStamp(decided.at)].filter(Boolean).join(", ")
   const movable = canChange && (lot.can_change_to || []).length > 0
   return (
     <div className={cn("flex flex-col gap-1", big ? "w-full" : "min-w-[190px] max-w-[240px]")} data-testid={`bill-decided-${lot.code}`}>
@@ -580,7 +580,7 @@ function ChangeDecisionDialog({ lot, billKey, plantId, onClose, onDone }: { lot:
       <DialogContent className="max-w-md">
         <DialogTitle className="flex items-center gap-2"><RefreshCcw className="h-4 w-4" /> Change decision · {lot.code}</DialogTitle>
         <DialogDescription>
-          Now {lot.decision?.words || "decided"}{lot.decision?.by ? ` by ${who(lot.decision.by)}` : ""}{lot.decision?.at ? `, ${istStamp(lot.decision.at)}` : ""}. The change is kept with your name and the reason.
+          Now {lot.decision?.words || "decided"}{lot.decision?.by_name || lot.decision?.by ? ` by ${lot.decision.by_name || who(lot.decision.by)}` : ""}{lot.decision?.at ? `, ${istStamp(lot.decision.at)}` : ""}. The change is kept with your name and the reason.
         </DialogDescription>
         <div className="space-y-3 pt-2">
           <div role="radiogroup" aria-label="New decision" className="grid gap-2">
@@ -641,7 +641,7 @@ function ReweighDialog({ lot, plantId, onClose, onDone }: { lot: any | null; pla
     <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
       <DialogContent className="max-w-md">
         <DialogTitle className="flex items-center gap-2"><Scale className="h-4 w-4" /> Re-weigh {lot.code}</DialogTitle>
-        <DialogDescription>Saved {qtyText(lot.actual_qty, lot.uom)} by {lot.weighed_by || "QC"} · bill {qtyText(lot.bill_qty, lot.uom)}. Stock stays on the bill weight.</DialogDescription>
+        <DialogDescription>Saved {qtyText(lot.actual_qty, lot.uom)} by {lot.weighed_by ? who(lot.weighed_by) : "QC"} · bill {qtyText(lot.bill_qty, lot.uom)}. Stock stays on the bill weight.</DialogDescription>
         <div className="space-y-3 pt-2">
           <label className="block text-[12.5px] font-semibold">Corrected weight ({unitWord(lot.uom)})
             <input autoFocus type="text" inputMode="decimal" value={value} onChange={(event) => { setValue(event.target.value); setConfirmFar(false) }}

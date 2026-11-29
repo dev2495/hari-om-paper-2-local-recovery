@@ -5,7 +5,7 @@ import { useState } from "react"
 import { CheckCircle2, FileStack } from "lucide-react"
 
 import { MessageBar, WorkPanel, primaryButton, secondaryButton } from "@/components/procurement/procurement-shell"
-import { kg } from "@/components/procurement/open-orders/parts"
+import { kg, personName } from "@/components/procurement/open-orders/parts"
 import { useOpenOrderAction, useOpenOrders } from "@/hooks/use-open-orders"
 import { apiErrorText } from "@/lib/api-rm-calendar"
 
@@ -27,7 +27,7 @@ export function OpenOrdersWaiting() {
             <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-[13px]">
               <div className="min-w-0">
                 <Link href={`/purchase/open-orders/${row.id}`} className="font-semibold text-signal-cyan-ink hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{row.open_po_no} · {row.supplier_name}</Link>
-                <p className="mt-0.5 text-[12px] text-muted-foreground">{row.line_count} material{row.line_count === 1 ? "" : "s"} · total {kg(row.total_qty_kg)} · raised by {row.created_by}</p>
+                <p className="mt-0.5 text-[12px] text-muted-foreground">{row.line_count} material{row.line_count === 1 ? "" : "s"} · total {kg(row.total_qty_kg)} · raised by {personName(row.created_by)}</p>
               </div>
               <div className="flex flex-wrap gap-2">
                 <Link href={`/purchase/open-orders/${row.id}`} className={secondaryButton}>Open to return</Link>

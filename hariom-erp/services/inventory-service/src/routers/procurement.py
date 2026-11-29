@@ -92,6 +92,7 @@ from ..services.procurement_documents import render_debit_note_pdf
 from ..services import rm_calendar
 from ..services.stock_calc import get_usable_item_qty
 from ..utils.auth import get_current_plant, get_current_user, is_actual_owner, require_cost_administrator, require_owner, require_role
+from ..utils.people import people_names
 from .purchase import _actor, _next_doc_no, _next_purchase_order_no, _persist_revision
 
 
@@ -1347,7 +1348,7 @@ def debit_note_pdf(
         row = db.query(PurchaseDiscrepancy).filter(PurchaseDiscrepancy.id == line.discrepancy_id).first()
         if row:
             discrepancies.append(_discrepancy_payload(row, db))
-    pdf_bytes = render_debit_note_pdf(note, discrepancies)
+    pdf_bytes = render_debit_note_pdf(note, discrepancies, names=people_names(current_user.get("token", "")))
     filename = f"{note.debit_note_no.replace('/', '-')}.pdf"
     return StreamingResponse(
         BytesIO(pdf_bytes),

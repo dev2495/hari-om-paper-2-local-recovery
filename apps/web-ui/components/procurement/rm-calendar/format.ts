@@ -149,7 +149,7 @@ export function perUnit(totals: Record<string, number>): string {
 
 /** "owner2.e2e@hariom.com" → "Owner2 E2e"; plain names stay as they are. */
 export function personName(actor?: string | null): string {
-  if (!actor) return "—"
+  if (!actor || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(actor)) return "—"
   const known = knownPersonName(actor) // the people-directory name once known (names, not logins)
   if (known) return known
   const local = actor.includes("@") ? actor.split("@")[0] : actor

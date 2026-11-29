@@ -80,7 +80,8 @@ def _check_version(order: Any, expected: int, what: str) -> None:
 
 def _detail(db: Session, order: PurchaseOpenOrder, current_user: dict) -> dict[str, Any]:
     db.refresh(order)
-    return svc.detail(db, order, owner_may_decide=po_router._po_decider_role(current_user) is not None)
+    return svc.detail(db, order, owner_may_decide=po_router._po_decider_role(current_user) is not None,
+                      names=po_router._people_names(str(current_user.get("token") or "")))
 
 
 def _reason(payload: Any, category: str, plant_id: str, current_user: dict, what: str, *, required: bool = True):

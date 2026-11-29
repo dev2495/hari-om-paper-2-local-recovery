@@ -27,6 +27,7 @@ from typing import Any, Iterable, Optional
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, field_validator
 
+from ..utils.people import actor_name
 from .shift_rule import IST, MONTHS, FloorShift, shift_at
 
 STORE_DAYS_BACK = 3
@@ -64,6 +65,7 @@ class IssueMoment:
     entered_at: datetime  # naive UTC, the real clock
     backdated: bool
     backdated_by: Optional[str]
+    backdated_by_name: Optional[str] = None  # the person's name at write time (the login stays in backdated_by)
 
     def metadata(self) -> dict[str, Any]:
         """Keys a stock transaction / scan event carries so history can tag it."""
@@ -71,6 +73,7 @@ class IssueMoment:
             "entered_at": self.entered_at.isoformat(),
             "backdated": self.backdated,
             "backdated_by": self.backdated_by,
+            "backdated_by_name": self.backdated_by_name,
         }
 
 
@@ -133,7 +136,8 @@ def resolve_issue_moment(issued_for: Optional[IssuedFor], current_user: dict, *,
             detail=(f"{chosen.label} is {days_back} days back. Store can date an issue up to {STORE_DAYS_BACK} days back; "
                     "ask the plant manager or the owner to enter it."),
         )
-    return IssueMoment(floor=chosen, entered_at=current.at_utc, backdated=True, backdated_by=str(current_user.get("sub") or "") or None)
+    return IssueMoment(floor=chosen, entered_at=current.at_utc, backdated=True, backdated_by=str(current_user.get("sub") or "") or None,
+                       backdated_by_name=actor_name(current_user))
 
 
 # ── Not before the lot came in or passed incoming QC ──────────────────────────────────────────────

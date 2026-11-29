@@ -15,6 +15,7 @@ let version = 0
 let seeded = false
 
 const keyOf = (value: string) => value.trim().toLowerCase()
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 function seedFromBrowser() {
   if (seeded || typeof window === "undefined") return
@@ -88,7 +89,7 @@ export function peopleInText(text: string | null | undefined): string {
  */
 export function personLabel(actor: string | null | undefined, fallback = "—"): string {
   const text = String(actor || "").trim()
-  if (!text) return fallback
+  if (!text || UUID.test(text)) return fallback // a user id is never shown as a person
   const known = knownPersonName(text)
   if (known) return known
   if (text.includes("@")) return text.split("@")[0] || fallback

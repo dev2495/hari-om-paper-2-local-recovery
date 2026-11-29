@@ -33,6 +33,7 @@ from ..models import (
     PurchaseReceiptLine,
 )
 from ..models_weight import PlantSetting
+from ..utils.people import actor_name, person_name
 from .books import ist_today
 from .po_print import DEFAULT_OPEN_PO_PREFIX, DEFAULT_TAGLINE, DEFAULT_TERMS, description_rows, en_in, item_label, master_spec
 
@@ -290,30 +291,35 @@ def dated_orders(db: Session, open_order: PurchaseOpenOrder, today: Optional[dat
     return out
 
 
-def event_payload(event: PurchaseOpenOrderEvent) -> dict[str, Any]:
+def event_payload(event: PurchaseOpenOrderEvent, names: Optional[dict[str, str]] = None) -> dict[str, Any]:
     return {
         "id": str(event.id), "event_type": event.event_type, "label": EVENT_LABELS.get(event.event_type, event.event_type.title()),
-        "actor": event.actor, "actor_role": event.actor_role, "at": event.created_at.isoformat() if event.created_at else None,
+        "actor": event.actor, "actor_name": getattr(event, "actor_name", None) or person_name(event.actor, names, "Someone"),
+        "actor_role": event.actor_role, "at": event.created_at.isoformat() if event.created_at else None,
         "reason_code": event.reason_code, "reason_label": event.reason_label, "reason_note": event.reason_note,
         "before": event.before_json, "after": event.after_json, "revision_no": int(event.revision_no or 1),
         "purchase_order_id": str(event.purchase_order_id) if event.purchase_order_id else None,
     }
 
 
-def detail(db: Session, order: PurchaseOpenOrder, *, owner_may_decide: bool = False) -> dict[str, Any]:
+def detail(db: Session, order: PurchaseOpenOrder, *, owner_may_decide: bool = False,
+           names: Optional[dict[str, str]] = None) -> dict[str, Any]:
     balances = balances_from(linked_lines(db, [order.id]))
     dated = dated_orders(db, order)
     out = summary(order, balances, dated=dated, with_lines=True)
     out.update({
         "vendor_snapshot": dict(order.vendor_snapshot or {}), "terms": [str(row) for row in order.terms or []],
         "special_instruction": order.special_instruction, "notes": order.notes, "dated_pos": dated,
-        "events": [event_payload(event) for event in sorted(order.events or [], key=lambda row: row.created_at or datetime.min, reverse=True)],
+        "events": [event_payload(event, names) for event in sorted(order.events or [], key=lambda row: row.created_at or datetime.min, reverse=True)],
         "submitted_by": order.submitted_by, "approved_by": order.approved_by,
         "approved_at": order.approved_at.isoformat() if order.approved_at else None,
         "rejection_reason": order.rejection_reason,
         "close_reason": " · ".join(filter(None, [order.close_reason_label, order.close_reason_note])) or None,
         "closed_by": order.closed_by, "closed_at": order.closed_at.isoformat() if order.closed_at else None,
         "permissions_hint": {"owner_may_decide": owner_may_decide},
+        # Names beside the logins (the logins stay for "you made this" checks).
+        **{f"{field}_name": person_name(getattr(order, field, None), names) or None
+           for field in ("created_by", "submitted_by", "approved_by", "closed_by")},
     })
     return out
 
@@ -322,7 +328,7 @@ def record_event(db: Session, order: PurchaseOpenOrder, event_type: str, current
                  before: Any = None, after: Any = None, purchase_order_id: Any = None) -> PurchaseOpenOrderEvent:
     event = PurchaseOpenOrderEvent(
         open_order_id=order.id, plant_id=order.plant_id, event_type=event_type, revision_no=int(order.revision_no or 1),
-        actor=actor_of(current_user), actor_role=role_of(current_user),
+        actor=actor_of(current_user), actor_name=actor_name(current_user), actor_role=role_of(current_user),
         reason_code=getattr(reason, "code", None), reason_label=getattr(reason, "label", None), reason_note=getattr(reason, "note", None),
         before_json=before, after_json=after, purchase_order_id=purchase_order_id, created_at=datetime.utcnow(),
     )

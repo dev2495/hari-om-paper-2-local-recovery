@@ -162,7 +162,7 @@ function MaterialFloorIssuePage() {
     const bulk = (Array.isArray(today.data) ? today.data : []).filter((row: any) => row.movement_metadata?.destination === "FLOOR").map((row: any) => ({
       key: row.transaction_id, name: itemName(row.item_id), shift: row.movement_metadata?.shift, notes: row.movement_metadata?.notes,
       qty: Math.abs(Number(row.qty_change || 0)), uom: itemFor(row.item_id)?.uom,
-      backdated: Boolean(row.movement_metadata?.backdated), backdatedBy: row.movement_metadata?.backdated_by || row.movement_metadata?.issued_by, enteredAt: row.movement_metadata?.entered_at,
+      backdated: Boolean(row.movement_metadata?.backdated), backdatedBy: row.movement_metadata?.backdated_by_name || row.movement_metadata?.backdated_by || row.movement_metadata?.issued_by, enteredAt: row.movement_metadata?.entered_at,
     }))
     const parchmentCodes = new Set(allItems.filter(isParchment).map((item: any) => String(item.item_code)))
     const parchmentIssues = (Array.isArray(todayReels.data) ? todayReels.data : []).filter((row: any) => parchmentCodes.has(String(row.paper_code || ""))).map((row: any) => ({

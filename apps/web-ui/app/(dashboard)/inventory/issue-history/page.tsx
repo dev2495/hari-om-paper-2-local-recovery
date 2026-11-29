@@ -168,7 +168,7 @@ function IssueHistory() {
                   </div>
                   <p className="mt-1 text-[12.5px] text-muted-foreground">{shiftName(row)} · {dayText(row.backdated ? row.day : (istDate(row.issued_at) || row.day))}{row.backdated ? "" : ` · ${istTime(row.issued_at) || "—"}`} · {row.to}</p>
                   {row.backdated ? (
-                    <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[12px] text-muted-foreground"><Chip tone="amber" size="xs" icon={History}>Back-dated</Chip>typed {dayText(istDate(row.entered_at))} {istTime(row.entered_at)}{row.backdated_by || row.issued_by ? ` by ${who(row.backdated_by || row.issued_by || "")}` : ""}</p>
+                    <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[12px] text-muted-foreground"><Chip tone="amber" size="xs" icon={History}>Back-dated</Chip>typed {dayText(istDate(row.entered_at))} {istTime(row.entered_at)}{row.backdated_by_name || row.backdated_by || row.issued_by ? ` by ${row.backdated_by_name || who(row.backdated_by || row.issued_by || "")}` : ""}</p>
                   ) : row.issued_by ? <p className="mt-1 text-[12px] text-muted-foreground">by {who(row.issued_by)}</p> : null}
                 </li>
               ))}
@@ -183,7 +183,7 @@ function IssueHistory() {
                         <td className="whitespace-nowrap" data-testid="issue-history-backdated">
                           {dayText(row.day)}
                           <span className="mt-0.5 block"><Chip tone="amber" size="xs" icon={History} title="Typed in after its shift, dated with Issued on">Back-dated</Chip></span>
-                          <span className="block text-[12px] text-muted-foreground">typed {dayText(istDate(row.entered_at))} {istTime(row.entered_at)}{row.backdated_by || row.issued_by ? ` by ${who(row.backdated_by || row.issued_by || "")}` : ""}</span>
+                          <span className="block text-[12px] text-muted-foreground">typed {dayText(istDate(row.entered_at))} {istTime(row.entered_at)}{row.backdated_by_name || row.backdated_by || row.issued_by ? ` by ${row.backdated_by_name || who(row.backdated_by || row.issued_by || "")}` : ""}</span>
                         </td>
                       ) : (
                         <td className="whitespace-nowrap">{dayText(istDate(row.issued_at) || row.day)}<span className="block text-[12px] text-muted-foreground">{istTime(row.issued_at) || "—"}</span></td>

@@ -22,6 +22,7 @@ from reportlab.platypus import (
     TableStyle,
 )
 
+from ..utils.people import person_name  # noqa: F401  (re-exported for po_print and tests)
 from .labels import scan_url
 
 
@@ -204,28 +205,6 @@ def _delivery_terms(value: Any) -> Any:
     if isinstance(value, str) and "dated schedule below" in value:
         return "Delivery on the dates in the delivery schedule above."
     return value
-
-
-def person_name(actor: Any, names: dict[str, str] | None = None) -> str:
-    """A signatory by name, never by login (checker r4: "owner2.e2e@hariom.com" printed on the PO).
-
-    ``names`` is the people directory (login -> display name). An unknown login prints its part
-    before the @, title-cased ("store.maker" -> "Store Maker"); a value that is already a name stays."""
-    text = str(actor or "").strip()
-    if not text:
-        return ""
-    lookup = {str(key).strip().lower(): value for key, value in (names or {}).items() if value}
-    key = text.lower()
-    known = lookup.get(key) or (lookup.get(key.split("@")[0]) if "@" in key else None)
-    if not known and "@" not in key:
-        locals_ = {login.split("@")[0]: value for login, value in lookup.items()}
-        known = locals_.get(key)
-    if known:
-        return str(known).strip()
-    if "@" not in text and text != text.lower():
-        return text
-    local = text.split("@")[0]
-    return " ".join(part[:1].upper() + part[1:] for part in local.replace("_", ".").replace("-", ".").split(".") if part) or text
 
 
 def _total_amount_text(total: Decimal, priced_lines: int, missing_lines: int) -> str:
@@ -418,7 +397,7 @@ def render_po_document_pdf(document: dict[str, Any], *, reference: str) -> bytes
     return buffer.getvalue()
 
 
-def render_debit_note_pdf(note: Any, discrepancy_rows: Iterable[dict[str, Any]]) -> bytes:
+def render_debit_note_pdf(note: Any, discrepancy_rows: Iterable[dict[str, Any]], names: dict[str, str] | None = None) -> bytes:
     """Render a saved commercial claim. Issued/settled records remain immutable."""
     reference = note.debit_note_no
     buffer, document, styles = _document(reference, f"Purchase Debit Note {reference}")
@@ -433,9 +412,9 @@ def render_debit_note_pdf(note: Any, discrepancy_rows: Iterable[dict[str, Any]])
         [Paragraph("<b>Supplier</b>", styles["small"]), Paragraph(_text(note.supplier_name_snapshot), styles["body"]),
          Paragraph("<b>Date</b>", styles["small"]), Paragraph(_text(note.note_date), styles["body"])],
         [Paragraph("<b>Status</b>", styles["small"]), Paragraph(_text(note.status), styles["body"]),
-         Paragraph("<b>Prepared by</b>", styles["small"]), Paragraph(_text(note.created_by), styles["body"])],
+         Paragraph("<b>Prepared by</b>", styles["small"]), Paragraph(_text(person_name(note.created_by, names)), styles["body"])],
         [Paragraph("<b>Reason</b>", styles["small"]), Paragraph(_text(note.reason), styles["body"]),
-         Paragraph("<b>Approved by</b>", styles["small"]), Paragraph(_text(note.approved_by), styles["body"])],
+         Paragraph("<b>Approved by</b>", styles["small"]), Paragraph(_text(person_name(note.approved_by, names)), styles["body"])],
     ], colWidths=[22 * mm, 80 * mm, 24 * mm, 52 * mm])
     meta.setStyle(TableStyle([
         ("GRID", (0, 0), (-1, -1), 0.35, LINE), ("BACKGROUND", (0, 0), (0, -1), PALE),
@@ -470,7 +449,7 @@ def render_debit_note_pdf(note: Any, discrepancy_rows: Iterable[dict[str, Any]])
         styles["body"],
     ), Spacer(1, 15 * mm)])
     signatures = Table([[Paragraph("Prepared by", styles["small"]), Paragraph("Authorized signatory", styles["small_right"])],
-                        [Paragraph(_text(note.created_by), styles["body"]), Paragraph(_text(note.approved_by), styles["small_right"])]],
+                        [Paragraph(_text(person_name(note.created_by, names)), styles["body"]), Paragraph(_text(person_name(note.approved_by, names)), styles["small_right"])]],
                        colWidths=[89 * mm, 89 * mm])
     signatures.setStyle(TableStyle([("LINEABOVE", (0, 0), (-1, 0), 0.6, MUTED), ("TOPPADDING", (0, 0), (-1, -1), 2 * mm)]))
     story.append(signatures)

@@ -15,4 +15,6 @@ OPEN_PO_SCHEMA_STATEMENTS = (
     "ALTER TABLE IF EXISTS plant_settings ADD COLUMN IF NOT EXISTS po_terms JSON",
     "ALTER TABLE IF EXISTS plant_settings ADD COLUMN IF NOT EXISTS po_letterhead JSON",
     "ALTER TABLE IF EXISTS plant_settings ADD COLUMN IF NOT EXISTS purchase_settings_version INTEGER NOT NULL DEFAULT 0",
+    # The person's name beside the login, stored when the event is written (29 Nov 2026 polish).
+    "ALTER TABLE IF EXISTS purchase_open_order_events ADD COLUMN IF NOT EXISTS actor_name VARCHAR(200)",
 )

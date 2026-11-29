@@ -109,8 +109,8 @@ function OpenOrderDetailView() {
           <dt className="text-muted-foreground">Contact</dt><dd className="break-words">{order.contact_person || "—"}</dd>
           <dt className="text-muted-foreground">PO date</dt><dd>{longDate(order.po_date)}</dd>
           <dt className="text-muted-foreground">Valid till</dt><dd>{order.valid_till ? <>{longDate(order.valid_till)}{order.expired ? <span className="ml-2 font-semibold text-signal-amber-ink">Expired</span> : null}</> : "No end date"}</dd>
-          <dt className="text-muted-foreground">Made by</dt><dd>{personName(order.created_by)} · {istDateTime(order.created_at)}</dd>
-          {order.approved_by ? <><dt className="text-muted-foreground">Approved by</dt><dd>{personName(order.approved_by)}{order.approved_at ? ` · ${istDateTime(order.approved_at)}` : ""}</dd></> : null}
+          <dt className="text-muted-foreground">Made by</dt><dd>{order.created_by_name || personName(order.created_by)} · {istDateTime(order.created_at)}</dd>
+          {order.approved_by ? <><dt className="text-muted-foreground">Approved by</dt><dd>{order.approved_by_name || personName(order.approved_by)}{order.approved_at ? ` · ${istDateTime(order.approved_at)}` : ""}</dd></> : null}
           {order.close_reason ? <><dt className="text-muted-foreground">{order.status === "CANCELLED" ? "Cancelled" : "Closed"}</dt><dd>{order.close_reason}{order.closed_by ? ` · ${personName(order.closed_by)}` : ""}{order.closed_at ? `, ${istDateTime(order.closed_at)}` : ""}</dd></> : null}
         </dl>
         <div className="space-y-3">
@@ -211,7 +211,7 @@ function OpenOrderDetailView() {
 
 function StatusNote({ order, isOwner, canDecide }: { order: OpenOrderDetail; isOwner: boolean; canDecide: boolean }) {
   if (order.status === "DRAFT" && order.approval_state === "PENDING") {
-    return <MessageBar tone="info">{canDecide ? `${personName(order.submitted_by || order.created_by)} sent this open PO for approval. Approve it to make it active, or return it with a reason.` : "This open PO waits for the Owner's approval. No delivery can be booked on it until then."}</MessageBar>
+    return <MessageBar tone="info">{canDecide ? `${order.submitted_by_name || order.created_by_name || personName(order.submitted_by || order.created_by)} sent this open PO for approval. Approve it to make it active, or return it with a reason.` : "This open PO waits for the Owner's approval. No delivery can be booked on it until then."}</MessageBar>
   }
   if (order.status === "DRAFT" && order.approval_state === "REJECTED") {
     return <MessageBar tone="error">Returned by the Owner{order.rejection_reason ? `: ${order.rejection_reason}` : ""}. Edit the draft and send it again.</MessageBar>

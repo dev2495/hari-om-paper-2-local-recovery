@@ -126,6 +126,7 @@ class PurchaseOpenOrderEvent(Base):
     event_type = Column(String(30), nullable=False)
     revision_no = Column(Integer, nullable=False, default=1)
     actor = Column(String(200), nullable=False)
+    actor_name = Column(String(200), nullable=True)  # display name at write time (login stays in actor)
     actor_role = Column(String(40), nullable=True)
     reason_code = Column(String(80), nullable=True)
     reason_label = Column(String(200), nullable=True)

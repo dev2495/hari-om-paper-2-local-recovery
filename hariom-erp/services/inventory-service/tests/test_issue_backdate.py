@@ -51,7 +51,13 @@ def test_two_days_back_by_store_is_dated_to_that_shift_and_keeps_the_entry_time(
     assert moment.floor.at_utc == datetime(2026, 11, 28, 2, 29)
     assert shift_at(moment.floor.at_utc).label == "Shift B · 27 Nov"
     assert moment.entered_at == NOW.at_utc
-    assert moment.metadata() == {"entered_at": NOW.at_utc.isoformat(), "backdated": True, "backdated_by": "store@example.com"}
+    assert moment.metadata() == {"entered_at": NOW.at_utc.isoformat(), "backdated": True, "backdated_by": "store@example.com",
+                                 "backdated_by_name": None}
+
+
+def test_a_back_dated_issue_keeps_the_typists_name_when_the_token_carries_it():
+    moment = resolve_issue_moment(IssuedFor(date=date(2026, 11, 27), shift="B"), {**STORE, "name": "Store A"}, now=NOW)
+    assert moment.backdated_by == "store@example.com" and moment.metadata()["backdated_by_name"] == "Store A"
 
 
 def test_future_shift_is_refused():

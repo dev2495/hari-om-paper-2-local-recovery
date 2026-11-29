@@ -18,6 +18,7 @@ import {
   useQualityStandardTolerances,
   useUpdateQualityStandardParameter,
 } from "@/hooks/use-inventory"
+import { personLabel } from "@/lib/people"
 import { describeBand, noTypeRuleText, ownBandsFor } from "@/lib/qc-bands"
 import { cn } from "@/lib/utils"
 
@@ -261,7 +262,7 @@ export default function MaterialStandardsPage() {
                   <span className="font-medium">{event.kind.replace(/_/g, " ").toLowerCase().replace(/^./, (c: string) => c.toUpperCase())}</span>
                   {" · "}{event.after?.label || event.before?.label || event.parameter_key || ""}
                   {event.scope && event.scope !== "TYPE" ? ` · ${event.scope.toLowerCase()}` : ""}
-                  <span className="text-muted-foreground"> · {event.actor || "system"} · {event.at ? new Date(`${event.at}Z`).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : ""}</span>
+                  <span className="text-muted-foreground"> · {personLabel(event.actor, "System")} · {event.at ? new Date(`${event.at}Z`).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : ""}</span>
                   {event.note ? <p className="text-[12px] text-muted-foreground">{event.note}</p> : null}
                 </li>
               ))}

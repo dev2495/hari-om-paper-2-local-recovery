@@ -5,7 +5,7 @@ import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { CalendarRange, CheckCircle2, Clock3, IndianRupee, ShieldCheck, XCircle } from "lucide-react"
 
-import { longDate, perUnit, qty as qtyText, rateText, rupees } from "@/components/procurement/rm-calendar/format"
+import { longDate, personName, perUnit, qty as qtyText, rateText, rupees } from "@/components/procurement/rm-calendar/format"
 import { useApproveArrivals, useProposedArrivals } from "@/hooks/use-rm-calendar"
 import { apiErrorText } from "@/lib/api-rm-calendar"
 
@@ -75,7 +75,7 @@ export default function PurchaseApprovalsPage() {
       </WorkPanel>
       <WorkPanel title="Requisitions waiting for your decision" description="Step 1 of purchasing: an approved requisition becomes a PO. Tools, spares and other materials need this before a PO.">
         {requisitions.isLoading ? <div className="h-16 animate-pulse rounded-lg bg-muted" /> : pendingRequisitions.length ? <div className="space-y-3">{pendingRequisitions.map((row) => <article key={row.id} className="rounded-xl border border-border p-4">
-          <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="font-semibold text-foreground">{row.pr_no} · {row.item_name}</p><p className="mt-1 text-sm text-muted-foreground">{row.quantity} {row.uom} · {row.pr_date} · requested by {row.requested_by}</p><p className="mt-1 text-sm">{row.reason}</p></div><StateBadge value={row.status} /></div>
+          <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="font-semibold text-foreground">{row.pr_no} · {row.item_name}</p><p className="mt-1 text-sm text-muted-foreground">{row.quantity} {row.uom} · {row.pr_date} · requested by {personName(row.requested_by)}</p><p className="mt-1 text-sm">{row.reason}</p></div><StateBadge value={row.status} /></div>
           <div className="mt-3 grid gap-2 md:grid-cols-[minmax(0,1fr)_auto]"><div className="grid gap-2"><input aria-label={`Approval note for ${row.pr_no}`} className={fieldClass} placeholder="Approval note (optional)" value={reason[row.id] || ""} onChange={(e) => setReason({ ...reason, [row.id]: e.target.value })} /><ReasonPicker category="PURCHASE_REJECT" rows={rejectRows} label="Reason to reject" value={whyOf(row.id)} onChange={(value) => setWhy((all) => ({ ...all, [row.id]: value }))} showErrors={Boolean(whyShown[row.id])} compact testIdPrefix={`pr:${row.pr_no}:reject`} /></div><div className="flex gap-2 md:items-start"><button className={primaryButton} disabled={decideRequisition.isPending} onClick={() => decideRequisition.mutate({ row, decision: "APPROVED" })}><CheckCircle2 className="h-4 w-4" /> Approve</button><button className={secondaryButton} disabled={decideRequisition.isPending} onClick={() => { if (rejectReady(row.id)) decideRequisition.mutate({ row, decision: "REJECTED" }) }}><XCircle className="h-4 w-4" /> Reject</button></div></div>
         </article>)}</div> : <p className="text-sm text-muted-foreground">No requisitions are waiting. New requests appear here and in your inbox.</p>}
       </WorkPanel>

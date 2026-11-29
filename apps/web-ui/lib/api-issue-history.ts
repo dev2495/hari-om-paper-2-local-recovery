@@ -35,6 +35,8 @@ export type IssueHistoryRow = {
   /** Back-dated issue (client 29 Nov 2026): typed in after its shift; who typed it and when (naive UTC ISO). */
   backdated?: boolean
   backdated_by?: string | null
+  /** The name stored when it was typed in (production issues); reel issues resolve the login. */
+  backdated_by_name?: string | null
   entered_at?: string | null
 }
 

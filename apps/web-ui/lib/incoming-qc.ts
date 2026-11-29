@@ -281,7 +281,7 @@ export type BillLot = {
   quality_profile?: { parameters?: QcParameterRule[] } | null
   /** A saved Accept / Hold / Reject (29 Nov 2026): the row is read-only; Change decision moves it. */
   decided?: boolean
-  decision?: { kind: "ACCEPT" | "HOLD" | "REJECT" | "OTHER"; words: string; by?: string | null; at?: string | null; reason_label?: string | null; changed?: boolean } | null
+  decision?: { kind: "ACCEPT" | "HOLD" | "REJECT" | "OTHER"; words: string; by?: string | null; by_name?: string | null; at?: string | null; reason_label?: string | null; changed?: boolean } | null
   can_change_to?: BillDecision[]
   change_blocked?: string | null
   [key: string]: any

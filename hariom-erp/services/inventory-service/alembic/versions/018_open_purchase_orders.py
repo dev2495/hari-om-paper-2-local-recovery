@@ -12,6 +12,7 @@ branch_labels = None
 depends_on = None
 
 COLUMN_STATEMENTS = (
+    "ALTER TABLE IF EXISTS purchase_open_order_events ADD COLUMN IF NOT EXISTS actor_name VARCHAR(200)",
     "ALTER TABLE IF EXISTS purchase_orders ADD COLUMN IF NOT EXISTS open_order_id UUID",
     "CREATE INDEX IF NOT EXISTS ix_purchase_orders_open_order_id ON purchase_orders (open_order_id)",
     "ALTER TABLE IF EXISTS purchase_order_lines ADD COLUMN IF NOT EXISTS open_order_line_id UUID",

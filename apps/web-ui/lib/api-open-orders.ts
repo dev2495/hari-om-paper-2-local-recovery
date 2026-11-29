@@ -108,6 +108,11 @@ export type OpenOrderDetail = OpenOrderSummary & {
   events: OpenOrderEvent[]
   submitted_by: string | null
   approved_by: string | null
+  /** Names beside the logins (server, 29 Nov 2026); the screen falls back to the people directory. */
+  created_by_name?: string | null
+  submitted_by_name?: string | null
+  approved_by_name?: string | null
+  closed_by_name?: string | null
   approved_at: string | null
   rejection_reason: string | null
   close_reason: string | null

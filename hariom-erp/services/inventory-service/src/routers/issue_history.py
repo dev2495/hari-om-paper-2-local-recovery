@@ -174,6 +174,7 @@ def history_rows(
             "plant_id": str(txn.plant_id),
             "backdated": bool(meta.get("backdated")),
             "backdated_by": meta.get("backdated_by"),
+            "backdated_by_name": meta.get("backdated_by_name"),
             "entered_at": meta.get("entered_at") or (txn.created_at.isoformat() if txn.created_at else None),
         })
 
