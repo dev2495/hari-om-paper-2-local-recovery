@@ -34,19 +34,21 @@ export const PAYMENT_KIND_LABEL: Record<DriverPaymentKind, string> = { ADVANCE: 
 export const POSITION_LABEL: Record<string, string> = {
   FL: "Front left", FR: "Front right", RL: "Rear left", RR: "Rear right",
   RLO: "Rear left outer", RLI: "Rear left inner", RRO: "Rear right outer", RRI: "Rear right inner",
-  STEPNEY: "Stepney", ML: "Middle left", MR: "Middle right",
+  STEPNEY: "Stepney", ML: "Middle left", MR: "Middle right", FRONT: "Front", REAR: "Rear",
 }
 export const positionLabel = (code: string) => POSITION_LABEL[code] || code
 
 /** Tyre layouts the vehicle form offers (editable per vehicle afterwards). */
+// The same layouts the server gives a vehicle saved with no positions (production-service DEFAULT_POSITIONS,
+// contract: tempos and trucks run dual rear tyres), so a vehicle made on screen and one loaded by script agree.
 export const TYRE_PRESETS: Array<{ key: string; label: string; positions: string[] }> = [
-  { key: "tempo", label: "Tempo (4 + stepney)", positions: ["FL", "FR", "RL", "RR", "STEPNEY"] },
-  { key: "truck", label: "Truck (6 + stepney)", positions: ["FL", "FR", "RLO", "RLI", "RRO", "RRI", "STEPNEY"] },
+  { key: "tempo", label: "Tempo / truck (6 + stepney)", positions: ["FL", "FR", "RLO", "RLI", "RRO", "RRI", "STEPNEY"] },
+  { key: "four", label: "4-wheeler / single rear (4 + stepney)", positions: ["FL", "FR", "RL", "RR", "STEPNEY"] },
   { key: "forklift", label: "Forklift (4)", positions: ["FL", "FR", "RL", "RR"] },
-  { key: "two", label: "2-wheeler", positions: ["F", "R"] },
+  { key: "two", label: "2-wheeler", positions: ["FRONT", "REAR"] },
 ]
 export function defaultTyrePositions(type: VehicleType): string[] {
-  if (type === "TRUCK") return TYRE_PRESETS[1].positions
+  if (type === "FOUR_WHEELER") return TYRE_PRESETS[1].positions
   if (type === "FORKLIFT") return TYRE_PRESETS[2].positions
   if (type === "TWO_WHEELER") return TYRE_PRESETS[3].positions
   return TYRE_PRESETS[0].positions
