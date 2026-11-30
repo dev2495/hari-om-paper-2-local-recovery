@@ -2026,3 +2026,5 @@ from .models_gate import DispatchGateOut, Gate, GateEntry, GateNoticeLog, GatePl
 from .models_weight import IncomingQcEntryKey, PlantSetting, PurchaseWeightVariance  # noqa: E402,F401
 # Open POs (R2, 29 Nov 2026): the agreement; each dated delivery is a normal PO linked to it.
 from .models_open_po import PurchaseOpenOrder, PurchaseOpenOrderEvent, PurchaseOpenOrderLine  # noqa: E402,F401
+# 30 Nov Stream A: who printed which GRN and when (alembic 020_grn_print_log).
+from .models_grn_print import GrnPrintLog  # noqa: E402,F401
