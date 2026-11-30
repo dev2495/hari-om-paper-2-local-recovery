@@ -1,198 +1,198 @@
 "use client"
 
-import Link from "next/link"
-import { AlertTriangle, ClipboardList } from "lucide-react"
+// 30 Nov 2026 Reports R3 (Floor): Tooling on the report frame. Every figure stands as of now (a ledger, not a
+// period). When no tool is entered the page says so once ("No tools entered yet…") instead of five empty tables
+// and four 0 cards; otherwise: tools by type, what is away or retired, output per tool, output between
+// sharpenings (each grinding starts the next cycle) and the tool history, in plain words.
+import { useMemo } from "react"
 
-import { KpiRail, Panel, ReportHero, formatNumber } from "@/components/reports/primitives"
-import { useToolReport } from "@/hooks/use-master-data"
+import {
+  BarList,
+  CHART,
+  EmptyState,
+  KpiRow,
+  KpiTile,
+  MiniBar,
+  ReportBoundary,
+  ReportGrid,
+  ReportPage,
+  ReportPanel,
+  ReportTable,
+  num,
+  partState,
+  qty,
+  whenIst,
+  useReportPlant,
+  words,
+  type ReportColumn,
+} from "@/components/reports/frame"
 import { useToolAssetReport } from "@/hooks/use-inventory"
+import { useToolReport } from "@/hooks/use-master-data"
 import { TOOL_CATEGORY_LABELS } from "@/lib/spec-sheet"
 
-const CATEGORY_LABELS = TOOL_CATEGORY_LABELS
-
-function formatDate(value: any) {
-  if (!value) return "-"
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return "-"
-  return date.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })
+const typeWord = (category: unknown) => TOOL_CATEGORY_LABELS[String(category || "")] || words(category)
+const STATUS: Record<string, string> = {
+  AVAILABLE: "In the store", ISSUED: "On a machine", MAINTENANCE: "In maintenance", GRINDING_OUT: "Out for grinding", SCRAP: "Scrapped",
+  ACTIVE: "In use", INACTIVE: "Not in use",
 }
+const EVENT: Record<string, string> = {
+  SPEC_SELECTED: "Chosen on a spec", PRODUCTION_USED: "Used in production", STATUS_CHANGE: "Status changed", MAINTENANCE: "Sent for maintenance", SCRAP: "Scrapped",
+}
+const SOURCE: Record<string, string> = { SPEC: "Spec", SPEC_SHEET: "Spec", JOB_CARD: "Job card", MANUAL: "By hand", MASTER: "Masters" }
+const statusWord = (value: unknown) => STATUS[String(value || "")] || words(value)
+const eventWord = (value: unknown) => EVENT[String(value || "")] || words(value)
 
-function eventTone(eventType: string) {
-  if (eventType === "SCRAP") return "text-signal-rose-ink"
-  if (eventType === "MAINTENANCE") return "text-signal-amber-ink"
-  if (eventType === "PRODUCTION_USED") return "text-signal-cyan-ink"
-  return "text-muted-foreground"
+function Tooling() {
+  const { plantName } = useReportPlant()
+  const toolsQ = useToolReport()
+  const assetsQ = useToolAssetReport()
+  const tools: any = toolsQ.data || {}
+  const assets: any = assetsQ.data || {}
+  const ts = tools.summary || {}
+  const as = assets.summary || {}
+  const toolsState = partState(toolsQ)
+  const assetsState = partState(assetsQ)
+  const loaded = !toolsState.loading && !assetsState.loading && !toolsState.error && !assetsState.error
+  const nothing = loaded && !Number(ts.total_tools || 0) && !Number(as.total_assets || 0) && !(tools.recent_logs || []).length
+
+  const byType = useMemo(() => {
+    const map = new Map<string, any>()
+    for (const row of (assets.by_category || []) as any[]) map.set(row.category, { ...row, definitions: 0, usage: 0 })
+    for (const row of (tools.by_category || []) as any[]) {
+      const entry = map.get(row.category) || { category: row.category, assets: 0, available: 0, issued: 0, maintenance: 0, grinding_out: 0, scrap: 0, produced_qty: 0, definitions: 0, usage: 0 }
+      entry.definitions += Number(row.count || 0)
+      entry.usage += Number(row.usage_count || 0)
+      map.set(row.category, entry)
+    }
+    return Array.from(map.values())
+  }, [assets.by_category, tools.by_category])
+  const away = ((assets.asset_output || []) as any[]).filter((row) => ["MAINTENANCE", "GRINDING_OUT", "SCRAP"].includes(String(row.status)))
+
+  const toolName = (row: any) => (
+    <span><span className="font-semibold">{row.definition_name || row.tool_name || "Tool"}</span><span className="block text-[11.5px] text-muted-foreground">{[row.asset_no, typeWord(row.category)].filter(Boolean).join(" · ")}</span></span>
+  )
+  const typeColumns: Array<ReportColumn<any>> = [
+    { key: "type", header: "Type", card: "title", sortValue: (row) => typeWord(row.category), cell: (row) => <span className="font-semibold">{typeWord(row.category)}</span> },
+    { key: "tools", header: "Tools", align: "right", card: "value", sortValue: (row) => Number(row.assets || 0), cell: (row) => num(row.assets) },
+    { key: "where", header: "Where they are", card: "fact", cell: (row) => (
+      <MiniBar className="w-28" parts={[
+        { label: "In the store", value: row.available, color: CHART.good },
+        { label: "On a machine", value: row.issued, color: CHART.c2 },
+        { label: "Out for grinding", value: row.grinding_out, color: CHART.warn },
+        { label: "In maintenance", value: row.maintenance, color: CHART.c4 },
+        { label: "Scrapped", value: row.scrap, color: CHART.bad },
+      ]} />
+    ) },
+    { key: "store", header: "In the store", align: "right", card: "fact", hideBelow: "md", sortValue: (row) => Number(row.available || 0), cell: (row) => num(row.available) },
+    { key: "away", header: "Away", align: "right", card: "fact", hideBelow: "md", sortValue: (row) => Number(row.grinding_out || 0) + Number(row.maintenance || 0), cell: (row) => num(Number(row.grinding_out || 0) + Number(row.maintenance || 0)) },
+    { key: "output", header: "Output", align: "right", card: "fact", hideBelow: "lg", sortValue: (row) => Number(row.produced_qty || 0), cell: (row) => qty(row.produced_qty, "pcs") },
+    { key: "defs", header: "Kinds in Masters", align: "right", hideBelow: "xl", sortValue: (row) => Number(row.definitions || 0), cell: (row) => num(row.definitions) },
+  ]
+  const outputColumns: Array<ReportColumn<any>> = [
+    { key: "tool", header: "Tool", card: "title", sortValue: (row) => row.asset_no, cell: toolName },
+    { key: "status", header: "Now", card: "meta", sortValue: (row) => statusWord(row.status), cell: (row) => <span className={row.status === "SCRAP" ? "text-signal-rose-ink" : row.status === "GRINDING_OUT" || row.status === "MAINTENANCE" ? "text-signal-amber-ink" : ""}>{statusWord(row.status)}</span> },
+    { key: "cycle", header: "Sharpened", align: "right", card: "fact", hideBelow: "md", sortValue: (row) => Number(row.grind_version || 0), cell: (row) => `${num(row.grind_version)} time${Number(row.grind_version) === 1 ? "" : "s"}` },
+    { key: "runs", header: "Runs", align: "right", card: "fact", sortValue: (row) => Number(row.usage_count || 0), cell: (row) => num(row.usage_count) },
+    { key: "good", header: "Good output", align: "right", card: "value", sortValue: (row) => Number(row.produced_qty || 0), cell: (row) => <b>{qty(row.produced_qty, "pcs")}</b> },
+    { key: "scrap", header: "Scrap output", align: "right", card: "fact", hideBelow: "lg", sortValue: (row) => Number(row.scrap_qty || 0), cell: (row) => (Number(row.scrap_qty) ? <span className="text-signal-rose-ink">{qty(row.scrap_qty, "pcs")}</span> : "0") },
+  ]
+  const cycleColumns: Array<ReportColumn<any>> = [
+    { key: "tool", header: "Tool", card: "title", sortValue: (row) => row.asset_no, cell: toolName },
+    { key: "cycle", header: "Between sharpenings", card: "meta", sortValue: (row) => Number(row.grind_version || 0), cell: (row) => (Number(row.grind_version) ? `After sharpening ${num(row.grind_version)}` : "Before the first sharpening") },
+    { key: "runs", header: "Runs", align: "right", card: "fact", sortValue: (row) => Number(row.usage_count || 0), cell: (row) => num(row.usage_count) },
+    { key: "good", header: "Good output", align: "right", card: "value", sortValue: (row) => Number(row.produced_qty || 0), cell: (row) => <b>{qty(row.produced_qty, "pcs")}</b> },
+    { key: "scrap", header: "Scrap output", align: "right", card: "fact", hideBelow: "md", sortValue: (row) => Number(row.scrap_qty || 0), cell: (row) => qty(row.scrap_qty, "pcs") },
+    { key: "last", header: "Last used", card: "fact", hideBelow: "lg", sortValue: (row) => row.last_used_at, cell: (row) => whenIst(row.last_used_at) },
+  ]
+  const historyColumns: Array<ReportColumn<any>> = [
+    { key: "when", header: "When", card: "meta", sortValue: (row) => row.created_at, cell: (row) => whenIst(row.created_at) },
+    { key: "tool", header: "Tool", card: "title", sortValue: (row) => row.tool_name, cell: (row) => <span><span className="font-semibold">{row.tool_name}</span><span className="block text-[11.5px] text-muted-foreground">{typeWord(row.category)}</span></span> },
+    { key: "event", header: "What happened", card: "value", sortValue: (row) => eventWord(row.event_type), cell: (row) => <span className={row.event_type === "SCRAP" ? "text-signal-rose-ink" : row.event_type === "MAINTENANCE" ? "text-signal-amber-ink" : ""}>{eventWord(row.event_type)}</span> },
+    { key: "source", header: "From", card: "fact", hideBelow: "md", cell: (row) => <span>{SOURCE[String(row.source_type)] || words(row.source_type)}{row.source_ref ? <span className="block text-[11.5px] text-muted-foreground">{row.source_ref}</span> : null}</span> },
+    { key: "notes", header: "Notes", card: "fact", hideBelow: "lg", cell: (row) => <span className="text-muted-foreground">{row.notes || "—"}</span> },
+  ]
+
+  return (
+    <ReportPage
+      title="Tooling"
+      purpose="Which tools we have and where they are, what each tool made, what it made between sharpenings, and what happened to it. As it stands now."
+      plant={plantName}
+      calculatedAt={assetsQ.dataUpdatedAt ? new Date(assetsQ.dataUpdatedAt).toISOString() : null}
+      onRefresh={() => { void toolsQ.refetch(); void assetsQ.refetch() }}
+      refreshing={toolsQ.isFetching || assetsQ.isFetching}
+      testId="tooling-report-page"
+    >
+      {nothing ? (
+        <ReportPanel title="No tools yet">
+          <EmptyState title="No tools entered yet." hint="Add tools in Masters › Tools to see usage here: tools by type, output per tool and between sharpenings, and each tool's history." action={{ href: "/masters/tools", label: "Masters › Tools" }} />
+        </ReportPanel>
+      ) : (
+        <>
+          <KpiRow cols={6}>
+            <KpiTile label="Tools" scope="now" value={as.total_assets} unit="tools" state={assetsState} testId="kpi-tools"
+              detail={<><b>{num(ts.active)}</b> of {num(ts.total_tools)} kinds in use in Masters</>}
+              info={{ how: "Physical tools received with a QR (each one counted), and the kinds of tool set up in Masters › Tools." }} />
+            <KpiTile label="In the store" scope="now" value={as.available} unit="tools" state={assetsState}
+              detail="ready to issue" visual={<MiniBar parts={[{ label: "In the store", value: as.available, color: CHART.good }]} total={Number(as.total_assets || 0) || undefined} />} />
+            <KpiTile label="On a machine" scope="now" value={as.issued} unit="tools" state={assetsState} detail="issued now" />
+            <KpiTile label="Away" scope="now" value={Number(as.grinding_out || 0) + Number(as.maintenance || 0)} unit="tools" state={assetsState}
+              tone={Number(as.grinding_out || 0) + Number(as.maintenance || 0) > 0 ? "warn" : null}
+              detail={<>{num(as.grinding_out)} out for grinding · {num(as.maintenance)} in maintenance</>} />
+            <KpiTile label="Scrapped" scope="now" value={as.scrap} unit="tools" state={assetsState} detail={<>{num(ts.scrap)} kinds retired in Masters</>} />
+            <KpiTile label="Output on tools" scope="now" value={as.produced_qty} unit="pcs" state={assetsState}
+              detail="good output recorded against the tools, all time"
+              info={{ how: "Good output of the job-card stages a tool was used on, from each tool's usage record. No planned quantity is used." }} />
+          </KpiRow>
+
+          <ReportGrid wide>
+            <ReportPanel title="Tools by type" hint="How many of each type, and where they are now." state={assetsState} action={{ href: "/masters/tools", label: "Manage tools" }}>
+              <ReportTable caption="Tools by type" rows={byType} rowKey={(row) => row.category} columns={typeColumns} pageSize={10}
+                empty={{ title: "No tool received with a QR yet.", action: { href: "/masters/tools", label: "Masters › Tools" } }} />
+            </ReportPanel>
+            <ReportPanel title="Away or retired" hint="Tools out for grinding, in maintenance or scrapped." state={assetsState}>
+              <ReportTable caption="Tools away or retired" rows={away} rowKey={(row) => row.asset_no} pageSize={10}
+                rowTone={(row) => (row.status === "SCRAP" ? "alert" : "warn")}
+                empty={{ title: "Every tool is in the store or on a machine." }}
+                columns={[outputColumns[0], outputColumns[1], outputColumns[4]]} />
+            </ReportPanel>
+          </ReportGrid>
+
+          <ReportGrid wide>
+            <ReportPanel title="Output per tool" hint="Good and scrap output of every tool over its life, the most output first." state={assetsState}>
+              <ReportTable caption="Output per tool" rows={assets.asset_output || []} rowKey={(row: any) => row.asset_no} columns={outputColumns} initialSort={{ key: "good", dir: "desc" }}
+                empty={{ title: "No tool received with a QR yet." }} />
+            </ReportPanel>
+            <ReportPanel title="Most used kinds" hint="How often each kind of tool was chosen or used, from Masters › Tools." state={toolsState}>
+              <BarList unit="times" emptyText="No tool use logged yet."
+                rows={((tools.usage || []) as any[]).slice(0, 10).map((row, index) => ({
+                  key: `${row.category}-${row.tool_name}-${row.event_type}-${index}`,
+                  label: `${typeWord(row.category)}: ${row.tool_name}`,
+                  value: Number(row.count || 0),
+                  color: CHART.c2,
+                  detail: `${eventWord(row.event_type)} · last ${whenIst(row.last_used_at)}`,
+                }))} />
+            </ReportPanel>
+          </ReportGrid>
+
+          <ReportPanel title="Output between sharpenings" hint="Each return from grinding starts the next cycle; what each cycle made." state={assetsState}>
+            <ReportTable caption="Output between sharpenings" rows={assets.grind_cycles || []} rowKey={(row: any) => `${row.asset_no}-${row.grind_version}`} columns={cycleColumns}
+              empty={{ title: "Nothing yet.", hint: "This fills once an issued tool is used on a finished job-card stage." }} />
+          </ReportPanel>
+
+          <ReportPanel title="Tool history" hint="The latest events: chosen on a spec, used in production, status changed." state={toolsState}>
+            <ReportTable caption="Tool history, newest first" rows={tools.recent_logs || []} rowKey={(row: any) => String(row.id)} columns={historyColumns} initialSort={{ key: "when", dir: "desc" }}
+              empty={{ title: "No tool event yet.", hint: "Events show once a spec names a tool or a job card uses one." }} />
+          </ReportPanel>
+        </>
+      )}
+    </ReportPage>
+  )
 }
 
 export default function ToolingReportPage() {
-  const { data, isLoading } = useToolReport()
-  const { data: assetData, isLoading: assetsLoading } = useToolAssetReport()
-  const summary = (data as any)?.summary || {}
-  const byCategory = ((data as any)?.by_category || []) as any[]
-  const usage = ((data as any)?.usage || []) as any[]
-  const recentLogs = ((data as any)?.recent_logs || []) as any[]
-  const maintenanceCount = Number(summary.maintenance || 0)
-  const scrapCount = Number(summary.scrap || 0)
-  const physicalSummary = (assetData as any)?.summary || {}
-  const physicalCategories = ((assetData as any)?.by_category || []) as any[]
-  const assetOutput = ((assetData as any)?.asset_output || []) as any[]
-  const grindCycles = ((assetData as any)?.grind_cycles || []) as any[]
-
   return (
-    <div className="space-y-5 px-6 pb-10 pt-2" data-testid="tooling-report-page">
-      <ReportHero
-        eyebrow="Operations report"
-        title="Tooling Ledger"
-        description="Definition masters, inwarded QR assets, location, issue/return, grinding cycles, and actual production output in one trace."
-        accent="cyan"
-        chips={[
-          { label: `${formatNumber(Number(physicalSummary.total_assets || 0))} physical assets`, tone: "neutral" },
-          { label: `${formatNumber(Number(physicalSummary.available || 0))} available`, tone: physicalSummary.available ? "ok" : "warn" },
-          { label: `${formatNumber(Number(physicalSummary.grinding_out || 0))} grinding out`, tone: physicalSummary.grinding_out ? "warn" : "neutral" },
-        ]}
-      />
-
-      <KpiRail
-        columns={4}
-        items={[
-          { label: "Active definitions", value: formatNumber(Number(summary.active || 0)), tone: "emerald", detail: "Visible in spec dropdowns" },
-          { label: "Available assets", value: formatNumber(Number(physicalSummary.available || 0)), tone: "cyan", detail: "Ready for issue" },
-          { label: "Grinding cycles", value: formatNumber(Number(physicalSummary.grinding_out || 0)), tone: "amber", detail: "Blade assets outside" },
-          { label: "Actual output", value: formatNumber(Number(physicalSummary.produced_qty || 0)), tone: "slate", detail: "Recorded against QR assets" },
-        ]}
-      />
-
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
-        <Panel
-          eyebrow="Availability"
-          title="Category Status Matrix"
-          description="Master definitions stay separate from physical asset status and location."
-          actions={
-            <Link href="/masters/tools" className="text-sm font-semibold text-signal-cyan-ink hover:underline">
-              Manage tools
-            </Link>
-          }
-        >
-          {isLoading ? (
-            <div className="py-6 text-sm text-muted-foreground">Loading tooling report...</div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-border text-left text-[12px] font-semibold text-muted-foreground">
-                    <th className="py-2 pr-3">Category</th>
-                    <th className="py-2 pr-3">Status</th>
-                    <th className="py-2 pr-3 text-right">Count</th>
-                    <th className="py-2 pr-3 text-right">Usage</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {byCategory.map((row, index) => (
-                    <tr key={`${row.category}-${row.status}-${index}`} className="border-b border-border">
-                      <td className="py-2 pr-3 font-medium text-foreground">{CATEGORY_LABELS[row.category] || row.category}</td>
-                      <td className="py-2 pr-3 text-muted-foreground">{row.status}</td>
-                      <td className="py-2 pr-3 text-right font-semibold text-foreground">{formatNumber(Number(row.count || 0))}</td>
-                      <td className="py-2 pr-3 text-right text-muted-foreground">{formatNumber(Number(row.usage_count || 0))}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </Panel>
-
-        <Panel
-          eyebrow="Trace"
-          title="Top Usage"
-          description="Grouped by category, tool value, and event type."
-        >
-          <div className="space-y-3">
-            {usage.slice(0, 10).map((row, index) => (
-              <div key={`${row.category}-${row.tool_name}-${row.event_type}-${index}`} className="rounded-2xl border border-border bg-muted px-4 py-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-sm font-semibold text-foreground">{CATEGORY_LABELS[row.category] || row.category}: {row.tool_name}</p>
-                    <p className={`mt-1 text-xs font-semibold ${eventTone(row.event_type)}`}>{row.event_type}</p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-lg font-semibold text-foreground">{formatNumber(Number(row.count || 0))}</p>
-                    <p className="text-xs text-muted-foreground">{formatNumber(Number(row.production_qty || 0))} planned pcs</p>
-                  </div>
-                </div>
-                <p className="mt-2 text-xs text-muted-foreground">Last event {formatDate(row.last_used_at)}</p>
-              </div>
-            ))}
-            {!usage.length ? (
-              <div className="rounded-2xl border border-border bg-card px-4 py-6 text-sm text-muted-foreground">No tooling usage has been logged yet.</div>
-            ) : null}
-          </div>
-        </Panel>
-      </div>
-
-      <Panel eyebrow="Physical assets" title="Asset output by category" description="Actual completed-stage output is aggregated from QR asset usage events; no planned quantity is substituted.">
-        {assetsLoading ? <div className="py-6 text-sm text-muted-foreground">Loading physical asset report...</div> : <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b border-border text-left text-[12px] font-semibold text-muted-foreground"><th className="py-2 pr-3">Category</th><th className="py-2 pr-3 text-right">Assets</th><th className="py-2 pr-3 text-right">Available</th><th className="py-2 pr-3 text-right">Issued</th><th className="py-2 pr-3 text-right">Grinding</th><th className="py-2 pr-3 text-right">Scrap</th><th className="py-2 text-right">Actual output</th></tr></thead><tbody>{physicalCategories.map((row) => <tr key={row.category} className="border-b border-border"><td className="py-2 pr-3 font-semibold text-foreground">{CATEGORY_LABELS[row.category] || row.category}</td><td className="py-2 pr-3 text-right">{formatNumber(Number(row.assets || 0))}</td><td className="py-2 pr-3 text-right">{formatNumber(Number(row.available || 0))}</td><td className="py-2 pr-3 text-right">{formatNumber(Number(row.issued || 0))}</td><td className="py-2 pr-3 text-right">{formatNumber(Number(row.grinding_out || 0))}</td><td className="py-2 pr-3 text-right">{formatNumber(Number(row.scrap || 0))}</td><td className="py-2 text-right font-semibold">{formatNumber(Number(row.produced_qty || 0))}</td></tr>)}</tbody></table></div>}
-      </Panel>
-
-      <Panel eyebrow="Blade accountability" title="Lifetime output by physical tool" description="Lifetime accepted and scrap output for each permanent QR asset. Use the cycle register below for output between grinding returns.">
-        {assetsLoading ? <div className="py-6 text-sm text-muted-foreground">Loading asset output...</div> : <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-sm"><thead><tr className="border-b border-border text-left text-[12px] font-semibold text-muted-foreground"><th className="py-2 pr-3">Asset / QR</th><th className="py-2 pr-3">Tool</th><th className="py-2 pr-3">Category</th><th className="py-2 pr-3">Version</th><th className="py-2 pr-3 text-right">Usage runs</th><th className="py-2 pr-3 text-right">Good output</th><th className="py-2 pr-3 text-right">Scrap output</th><th className="py-2">Status</th></tr></thead><tbody>{assetOutput.map((row) => <tr key={row.asset_no} className="border-b border-border"><td className="py-2 pr-3"><p className="font-semibold text-foreground">{row.asset_no}</p><p className="text-xs text-muted-foreground">{row.qr_value}</p></td><td className="py-2 pr-3">{row.definition_name}</td><td className="py-2 pr-3">{CATEGORY_LABELS[row.category] || row.category}</td><td className="py-2 pr-3">V{row.grind_version || 0}</td><td className="py-2 pr-3 text-right">{formatNumber(Number(row.usage_count || 0))}</td><td className="py-2 pr-3 text-right font-semibold text-signal-emerald-ink">{formatNumber(Number(row.produced_qty || 0))}</td><td className="py-2 pr-3 text-right text-signal-rose-ink">{formatNumber(Number(row.scrap_qty || 0))}</td><td className="py-2">{row.status}</td></tr>)}</tbody></table>{!assetOutput.length ? <div className="py-5 text-sm text-muted-foreground">No inwarded physical tools yet.</div> : null}</div>}
-      </Panel>
-
-      <Panel eyebrow="Grinding trace" title="Output by blade grinding version" description="Each grinding return starts the next version. This register preserves production completed before and after every sharpening cycle.">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[900px] text-sm">
-            <thead><tr className="border-b border-border text-left text-[12px] font-semibold text-muted-foreground"><th className="py-2 pr-3">Asset</th><th className="py-2 pr-3">Tool</th><th className="py-2 pr-3">Cycle</th><th className="py-2 pr-3 text-right">Runs</th><th className="py-2 pr-3 text-right">Good tubes</th><th className="py-2 pr-3 text-right">Scrap tubes</th><th className="py-2">Last used</th></tr></thead>
-            <tbody>{grindCycles.map((row) => <tr key={`${row.asset_no}-${row.grind_version}`} className="border-b border-border"><td className="py-2 pr-3"><p className="font-semibold text-foreground">{row.asset_no}</p><p className="text-xs text-muted-foreground">{row.qr_value}</p></td><td className="py-2 pr-3">{row.definition_name}</td><td className="py-2 pr-3 font-semibold">Grinding V{row.grind_version || 0}</td><td className="py-2 pr-3 text-right">{formatNumber(Number(row.usage_count || 0))}</td><td className="py-2 pr-3 text-right font-semibold text-signal-emerald-ink">{formatNumber(Number(row.produced_qty || 0))}</td><td className="py-2 pr-3 text-right text-signal-rose-ink">{formatNumber(Number(row.scrap_qty || 0))}</td><td className="py-2 text-muted-foreground">{formatDate(row.last_used_at)}</td></tr>)}</tbody>
-          </table>
-          {!grindCycles.length ? <div className="py-5 text-sm text-muted-foreground">Cycle output will appear after an issued physical tool is used on a completed job-card stage.</div> : null}
-        </div>
-      </Panel>
-
-      <Panel
-        eyebrow="Ledger"
-        title="Recent Tool Trace"
-        description="Definition selections remain as design history. Actual production usage is recorded in the physical asset report above."
-        actions={
-          <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
-            <ClipboardList className="h-4 w-4" />
-            Last {recentLogs.length} events
-          </div>
-        }
-      >
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[900px] text-sm">
-            <thead>
-              <tr className="border-b border-border text-left text-[12px] font-semibold text-muted-foreground">
-                <th className="py-2 pr-3">Time</th>
-                <th className="py-2 pr-3">Category</th>
-                <th className="py-2 pr-3">Tool</th>
-                <th className="py-2 pr-3">Event</th>
-                <th className="py-2 pr-3">Source</th>
-                <th className="py-2 pr-3">Reference</th>
-                <th className="py-2 pr-3">Notes</th>
-              </tr>
-            </thead>
-            <tbody>
-              {recentLogs.map((log) => (
-                <tr key={log.id} className="border-b border-border hover:bg-muted">
-                  <td className="py-2 pr-3 text-muted-foreground">{formatDate(log.created_at)}</td>
-                  <td className="py-2 pr-3 text-muted-foreground">{CATEGORY_LABELS[log.category] || log.category}</td>
-                  <td className="py-2 pr-3 font-medium text-foreground">{log.tool_name}</td>
-                  <td className={`py-2 pr-3 font-semibold ${eventTone(log.event_type)}`}>{log.event_type}</td>
-                  <td className="py-2 pr-3 text-muted-foreground">{log.source_type}</td>
-                  <td className="py-2 pr-3 text-muted-foreground">{log.source_ref || log.source_id || "-"}</td>
-                  <td className="py-2 pr-3 text-muted-foreground">{log.notes || "-"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {!recentLogs.length ? (
-            <div className="mt-3 flex items-center gap-2 rounded-xl border border-signal-amber-line bg-signal-amber-soft px-3 py-2 text-sm text-signal-amber-ink">
-              <AlertTriangle className="h-4 w-4" />
-              Tool logs will appear after spec sheets are saved or production job cards are released.
-            </div>
-          ) : null}
-        </div>
-      </Panel>
-    </div>
+    <ReportBoundary>
+      <Tooling />
+    </ReportBoundary>
   )
 }
