@@ -411,10 +411,10 @@ export function CommandCenter({ role, testId, variant = "landing", header }: { r
       <Card key="output" title="Production output by stage" subtitle="Good output per stage: Winding and Oven in bamboos, Process and Packing in pcs" action={<CardLink href="/reports/production">Throughput</CardLink>}>
         {chartBlock(P, "series", 260) ?? (outputRows.some((row) => row.winder_qty > 0 || row.oven_qty > 0 || row.process_qty > 0 || row.packing_qty > 0) ? (
           <ChartBox height={260}>
-            <BarChart data={outputRows} margin={{ top: 4, right: 4, left: -8, bottom: 0 }}>
+            <BarChart data={outputRows} margin={{ top: 4, right: 4, left: 0, bottom: 0 }} barGap={0} barCategoryGap="12%">
               <CartesianGrid vertical={false} strokeDasharray="3 3" />
               <XAxis dataKey="label" tickLine={false} axisLine={false} minTickGap={16} />
-              <YAxis tickLine={false} axisLine={false} width={48} tickFormatter={(value) => num(value)} />
+              <YAxis tickLine={false} axisLine={false} width={56} tickFormatter={(value) => num(value)} />
               <ChartTooltip />
               <Legend iconType="circle" iconSize={8} />
               {(["winder_qty", "oven_qty", "process_qty", "packing_qty"] as const).map((key) => (
@@ -522,7 +522,7 @@ export function CommandCenter({ role, testId, variant = "landing", header }: { r
     inventory: (
       <Card key="inventory" title="Inventory mix" subtitle={isNum(inv.total_value) ? `${inr(Number(inv.total_value))} by material type, ₹ only` : "Stock value by material type, ₹ only"} action={<CardLink href="/inventory">Stock</CardLink>}>
         {chartBlock(I, "total_value", 170) ?? (inventoryMix.length ? (
-          <div className="flex flex-col items-center gap-4 sm:flex-row">
+          <div className="flex flex-col items-center gap-4">
             <div className="h-[170px] w-[170px] shrink-0">
               <ChartBox height={170}>
                 <PieChart>
@@ -538,7 +538,7 @@ export function CommandCenter({ role, testId, variant = "landing", header }: { r
                 <div key={row.name} className="flex items-center gap-2 text-[13px]">
                   <span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: row.color }} />
                   <dt className="flex-1 text-foreground/80">{row.name}</dt>
-                  <dd className="font-semibold tabular-nums">{inr(row.value)}</dd>
+                  <dd className="whitespace-nowrap font-semibold tabular-nums">{inr(row.value)}</dd>
                   <dd className="w-12 text-right text-[12px] tabular-nums text-muted-foreground">{pct((row.value / Math.max(1, Number(inv.total_value) || inventoryMix.reduce((t, r) => t + r.value, 0))) * 100)}</dd>
                 </div>
               ))}
@@ -577,6 +577,7 @@ export function CommandCenter({ role, testId, variant = "landing", header }: { r
     orderStatus: (
       <Card key="orderStatus" title="Order book by status" subtitle={`${num(salesAggregates?.total_order_count)} sales orders, server totals`} action={<CardLink href="/sales-orders?status=all">Orders</CardLink>}>
         <Donut
+          stacked
           centerLabel="orders"
           slices={[
             { label: "Draft / submitted", value: Number(salesAggregates?.draft_count || 0), color: "hsl(var(--chart-6))", href: "/sales-orders?status=draft" },
@@ -591,6 +592,7 @@ export function CommandCenter({ role, testId, variant = "landing", header }: { r
     stageDonut: (
       <Card key="stageDonut" title="Open job cards by stage" subtitle={`${num(jobs.open_cards)} open · ${num(jobs.completed_cards)} completed`} action={<CardLink href="/production/job-cards">Job cards</CardLink>}>
         <Donut
+          stacked
           centerLabel="open cards"
           slices={(Array.isArray(jobs.stage_counts) ? jobs.stage_counts : []).map((row: any, index: number) => ({ label: String(row.stage || "").charAt(0) + String(row.stage || "").slice(1).toLowerCase(), value: Number(row.count || 0), color: `hsl(var(--chart-${(index % 8) + 1}))`, href: `/production/job-cards?stage=${row.stage}` }))}
         />
