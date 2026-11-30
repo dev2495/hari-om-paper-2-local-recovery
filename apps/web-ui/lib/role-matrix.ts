@@ -45,7 +45,7 @@ export function roleLabel(role: string) {
 }
 
 // Short plain names for sentences ("This page is for the Owner and Goods inward."): no codes.
-const ROLE_PLAIN: Record<string, string> = { GRN: "Goods inward", RMIssue: "Material issue", QC: "Quality", Accounts: "Accounts", Purchase: "Purchase" }
+const ROLE_PLAIN: Record<string, string> = { GRN: "Goods inward", RMIssue: "Material issue", SOApprover: "Order approver", InwardQC: "Inward QC", InProcessQC: "In-process QC", QC: "Quality", Accounts: "Accounts", Purchase: "Purchase" }
 
 export function rolePlainLabel(role: string) {
   return ROLE_PLAIN[role] || roleLabel(role).replace(/([a-z])([A-Z])/g, "$1 $2")

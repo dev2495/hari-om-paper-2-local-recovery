@@ -115,6 +115,8 @@ function MaterialCheck() {
   const matched = materials.filter((row) => row.status === "MATCHED")
   const state = partState(q, "status")
   const monthWord = s.month_word || period.tag
+  // The tiles' period tag in three letters ("Nov", as the period line at the top): a full month name squeezes the label on a phone.
+  const tileTag = /^[A-Z][a-z]+$/.test(monthWord) ? monthWord.slice(0, 3) : monthWord
   const running = s.month_state === "RUNNING"
   const closed = s.month_state === "CLOSED" || s.month_state === "APPROVED"
   const closeHref = s.close_href || "/production/reconciliation"
@@ -271,7 +273,7 @@ function MaterialCheck() {
           <KpiTile
             label="Issued · kg"
             scope="period"
-            periodTag={monthWord}
+            periodTag={tileTag}
             value={kg?.issued}
             unit="kg"
             state={state}
@@ -282,7 +284,7 @@ function MaterialCheck() {
           <KpiTile
             label="Recipe use · kg"
             scope="period"
-            periodTag={monthWord}
+            periodTag={tileTag}
             value={kg?.recipe}
             unit="kg"
             state={state}
@@ -292,7 +294,7 @@ function MaterialCheck() {
           <KpiTile
             label="Provisional gap · kg"
             scope="period"
-            periodTag={monthWord}
+            periodTag={tileTag}
             value={kg && kg.counted_items < kg.active_items ? kg.provisional_gap : null}
             unit="kg"
             state={state}
@@ -303,7 +305,7 @@ function MaterialCheck() {
           <KpiTile
             label="Gap on counted"
             scope="period"
-            periodTag={monthWord}
+            periodTag={tileTag}
             value={s.all_counted ? s.variance_percent : s.counted_variance_percent}
             format="percent"
             state={state}
@@ -318,7 +320,7 @@ function MaterialCheck() {
           <KpiTile
             label="Packing · pcs"
             scope="period"
-            periodTag={monthWord}
+            periodTag={tileTag}
             value={pcs?.issued}
             unit="pcs"
             state={state}
