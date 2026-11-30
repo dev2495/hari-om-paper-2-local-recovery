@@ -37,7 +37,7 @@ Alert policies are a maker-checker control: the person who drafts the numbers ca
 *Figure: The Stock overview page. Four tiles: Inventory value ₹4,99,589; Stock on hand 26,501.39 kg (54 stocked items · 42,362 pcs); Held / blocked 17,162.75 kg; Locations used 22/28. Below them are quick-action cards (Goods inward, Issue reel by scan, Reprint labels, Correct stock, Production issue, Ledger and balances, RM inward calendar), the "Stock in kg by material type" bar chart and the "Usable vs blocked stock" donut.*
 
 What you see:
-1. **Inventory value**: the value of raw material and tracked lots. It opens the Inventory intelligence report for Owner, Admin, Plant Manager, Planner and Store.
+1. **Inventory value**: the value of raw material and tracked lots. (Before 30 Nov 2026 it opened the Inventory intelligence report. That report is retired; its content is now the **Fast and slow movers** section of Stock overview.)
 2. **Stock on hand**: total kg of materials counted in kg, with the number of stocked items and the pieces total beside it. Kg and pcs are never added together. It opens the ledger.
 3. **Held / blocked**: kg on QC hold, blocked or scrap. It opens Holds & inspections.
 4. **Locations used**: racks holding stock out of all racks. It opens Locations.
@@ -101,6 +101,7 @@ Owner, Admin, Store, Planner, Plant Manager, GRN, RM issue.
 4. **Needs attention** lists below reorder, low cover, QC waiting too long, reels not moved for 90+ days, lots with no rack, items with no cost and reels lighter than the bill. Each line opens its list.
 5. Below: **in and out** per week, **stock health**, **age of stock** in kg and ₹, **other materials** (adhesive, parchment, packaging, finished goods, each in its own unit; kg and pcs are never added), the **rack map** and the **latest movements**.
 6. **Low stock** now means below the item's reorder level (by the stock-alert rules). An item with no reorder level is never called low.
+7. **Fast and slow movers** (second release of 30 Nov 2026): the section of Stock overview that replaces **Inventory intelligence**. The old address /reports/inventory opens Stock overview at this section. Set **reorder levels** so low stock and cover are worked out for every item.
 
 ### How to read the stock overview (steps before 30 Nov 2026)
 Owner, Admin, Store, Planner, Plant Manager, GRN, RM issue.
@@ -212,4 +213,4 @@ Owner or Admin, in their own Owner or Admin role.
 - Purchase orders and RM inward calendar
 - Customer complaints (returns)
 - Masters (papers, adhesives, parchments, packaging)
-- Reports: Inventory intelligence
+- Reports (Stock overview now holds Fast and slow movers; Inventory intelligence is retired into it)

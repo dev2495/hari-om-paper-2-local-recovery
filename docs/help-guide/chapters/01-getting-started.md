@@ -84,7 +84,7 @@ The sidebar was regrouped: 64 links became **8 workspaces** (Home, Sales, Produc
 1. Click a workspace. Only the one you are in stays open, so you see 8 lines plus that workspace's pages.
 2. Click the workspace name to open its **home page**: a card for every page in it, with one line on what it is for and its tabs.
 3. Some small pages became tabs of a bigger page: **Job card manager** is the **Manage** tab of Job cards; **Fuel**, **Maintenance** and **Driver pay** are tabs of **Vehicle costs**; **Invoice differences** and **Debit notes** are tabs of **Bills & claims**; **Material standards**, **Stage rules** and **Production season** are tabs of **QC rules**; **Stock alerts** and **Reorder rules** are tabs of the **Stock** pages. Old links and bookmarks still work.
-4. **All reports** (Reports workspace home) replaces the long list of report links. It has search and groups by area; star any report to keep it as a shortcut.
+4. **All reports** (Reports workspace home) replaces the long list of report links. It has search and groups by area; star any report to keep it as a shortcut. Since the second release of 30 Nov 2026 it lists **15 reports** (was 23); the old report addresses still open the page that took them over (see the Reports chapter). The Owner lands on the **Owner daily pack** after signing in.
 5. **My shortcuts**: click the star beside any page to add it at the top of the sidebar. Each role starts with a few. They are saved to your login, so the phone shows the same ones.
 6. A **red dot** on a closed workspace means something waits inside it (for example approvals pending).
 7. The **?** on a page opens that page's chapter in the handbook. **Settings** (Owner and Admin) holds Masters, System, Audit and Job card layout.
@@ -139,7 +139,7 @@ Stock, purchases, receipts, planning and approvals belong to one plant. When the
 
 | Role | Start page after sign-in |
 |---|---|
-| Owner | Owner command centre (Dashboard with Company KPIs and Action center) |
+| Owner | Owner daily pack (Reports, from 30 Nov 2026 second release; before that, Owner command centre, the Dashboard with Company KPIs and Action center) |
 | Admin | Admin workspace (System health) |
 | Plant Manager | Job cards |
 | Planner | Planning board, Winder |
@@ -174,6 +174,8 @@ Every role except Watchman sees **Dashboard**, **Inbox**, **Guide**, **Purchase 
 | Dispatch | Orders, Job Cards, QC desk, Holds & inspections, Customer complaints, Genealogy, Dispatch, Doc Vault, Intelligence, Dispatch & SLA |
 | Watchman (gate) | Gate desk only |
 | Owner, Admin | Everything (plus Gates & QR posters, Specifications, Packing setup, Masters, System, Audit, PO approvals, Opening stock, RM Costing, Owner daily pack, Employee performance) |
+
+Report names in this table are the names before the second release of 30 Nov 2026. Reports are now 15 (Intelligence, Operations command, Throughput, Planning performance and Sales pulse became Owner daily pack, Production, Plan vs actual and Sales); see the Reports chapter.
 
 Seeing a page does not always mean you can change everything on it. For example, Sales can open Dispatch but only the Owner, Admin and Dispatch make a challan.
 
