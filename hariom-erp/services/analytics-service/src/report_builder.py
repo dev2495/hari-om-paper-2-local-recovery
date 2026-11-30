@@ -705,7 +705,7 @@ PERIOD_KEYS: dict[str, tuple[str, ...]] = {
 }
 OWNER_HEADLINE_PERIOD_KEYS = ("dispatch_qty", "dispatch_value", "otif_percent", "adherence_percent", "machine_use_percent")
 # 30 Nov 2026 Reports R1: the owner pack headline's new period figures are compared too (right-now ones are not).
-R1_HEADLINE_PERIOD_KEYS = ("packed_qty", "orders_created", "closed_orders", "order_to_dispatch_days", "sealed_dispatches", "qc_pass_rate", "qc_checked",
+R1_HEADLINE_PERIOD_KEYS = ("packed_qty", "orders_created", "closed_orders", "order_to_dispatch_days", "sealed_dispatches", "qc_pass_percent", "qc_checked",
                            "qc_failed", "runs", "untimed_runs", "timed_runs")
 OWNER_HEADLINE_PERIOD_KEYS = OWNER_HEADLINE_PERIOD_KEYS + R1_HEADLINE_PERIOD_KEYS
 PLANT_ROW_PERIOD_KEYS = ("otif_percent", "dispatch_qty")
@@ -989,7 +989,7 @@ HEADLINE_PARTS = {
     "untimed_runs": "production.series", "timed_runs": "production.series", "orders_created": "sales.orders_created",
     "closed_orders": "sales.closed_orders", "order_to_dispatch_days": "sales.order_to_dispatch_days", "open_value": "sales.open_value",
     "open_orders": "sales.open_orders", "approval_queue": "sales.approval_queue", "delayed_orders": "sales.delayed_orders",
-    "sealed_dispatches": "dispatch.sealed_dispatches", "ready_job_count": "dispatch.ready_job_count", "qc_pass_rate": "quality.pass_rate",
+    "sealed_dispatches": "dispatch.sealed_dispatches", "ready_job_count": "dispatch.ready_job_count", "qc_pass_percent": "quality.pass_rate",
     "qc_checked": "quality.checked", "qc_failed": "quality.failed", "floor_entries_to_review": "exceptions.floor_entries_to_review",
 }
 
@@ -998,7 +998,7 @@ EMPTY_REASONS = {
     "otif_percent": "No order with a due date closed in this period",
     "order_to_dispatch_days": "No order closed in this period",
     "adherence_percent": "No planned machine slot finished in this period",
-    "qc_pass_rate": "No inspection passed or failed in this period",
+    "qc_pass_percent": "No inspection passed or failed in this period",
     "machine_use_percent": "No active machine in this plant",
 }
 
@@ -1047,7 +1047,7 @@ def owner_headline_extra(production: dict[str, Any], sales: dict[str, Any], qual
         "orders_created": s.get("orders_created"), "closed_orders": s.get("closed_orders"), "order_to_dispatch_days": s.get("order_to_dispatch_days"),
         "open_value": s.get("open_value"), "open_orders": s.get("open_orders"), "approval_queue": s.get("approval_queue"),
         "delayed_orders": s.get("delayed_orders"), "sealed_dispatches": d.get("sealed_dispatches"), "ready_job_count": d.get("ready_job_count"),
-        "qc_pass_rate": q.get("pass_rate"), "qc_checked": q.get("checked"), "qc_failed": q.get("failed"),
+        "qc_pass_percent": q.get("pass_rate"), "qc_checked": q.get("checked"), "qc_failed": q.get("failed"),
         "floor_entries_to_review": e.get("floor_entries_to_review"),
     }
 

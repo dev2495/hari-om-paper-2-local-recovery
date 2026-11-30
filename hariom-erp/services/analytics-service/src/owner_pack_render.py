@@ -23,7 +23,7 @@ IST = timezone(timedelta(hours=5, minutes=30))
 STAGES = (("winder_qty", "Winding", "bamboos"), ("oven_qty", "Oven", "bamboos"), ("process_qty", "Process", "pcs"), ("packing_qty", "Packing", "pcs"))
 STAGE_WORDS = {"SLITTING": "Slitting", "WINDER": "Winding", "OVEN": "Oven", "PROCESS": "Process", "PACKING": "Packing", "QC": "QC", "DISPATCH": "Dispatch",
                "INCOMING": "Incoming paper", "FINAL": "Final"}
-TARGETS = {"otif_percent": 95.0, "adherence_percent": 92.0, "qc_pass_rate": 95.0}  # decision 6
+TARGETS = {"otif_percent": 95.0, "adherence_percent": 92.0, "qc_pass_percent": 95.0}  # decision 6
 
 
 # ── words for numbers, money and dates ──────────────────────────────────────────────────────────────────
@@ -245,10 +245,10 @@ def owner_pack_view(report: dict[str, Any], *, report_date: Optional[date] = Non
                   failed=failed("delayed_orders"), reason=why("delayed_orders"), tone="bad" if (_num(headline.get("delayed_orders")) or 0) > 0 else None),
         ]},
         {"title": "Quality & stock", "tiles": [
-            _tile("QC pass rate", tag, headline.get("qc_pass_rate"), pct(headline.get("qc_pass_rate")),
-                  f"{qty(headline.get('qc_checked'), 'checks')} · {en_in(headline.get('qc_failed'))} failed · target 95%", change=changes.get("qc_pass_rate"),
-                  compare_label=vs, kind="points", fmt=pct, failed=failed("qc_pass_rate"), reason=why("qc_pass_rate"),
-                  tone="bad" if (_num(headline.get("qc_pass_rate")) or 100) < TARGETS["qc_pass_rate"] else None),
+            _tile("QC pass rate", tag, headline.get("qc_pass_percent"), pct(headline.get("qc_pass_percent")),
+                  f"{qty(headline.get('qc_checked'), 'checks')} · {en_in(headline.get('qc_failed'))} failed · target 95%", change=changes.get("qc_pass_percent"),
+                  compare_label=vs, kind="points", fmt=pct, failed=failed("qc_pass_percent"), reason=why("qc_pass_percent"),
+                  tone="bad" if (_num(headline.get("qc_pass_percent")) or 100) < TARGETS["qc_pass_percent"] else None),
             _tile("QC holds", "Now", headline.get("active_qc_holds"), en_in(headline.get("active_qc_holds")), "Waiting for a quality decision",
                   failed=failed("active_qc_holds"), reason=why("active_qc_holds")),
             _tile("Stock value", "Now", headline.get("inventory_value"), money(headline.get("inventory_value")),

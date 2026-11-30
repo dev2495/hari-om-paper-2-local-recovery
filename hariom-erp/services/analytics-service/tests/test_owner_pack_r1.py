@@ -79,10 +79,10 @@ def test_headline_has_every_screen_figure_and_keeps_the_old_keys(pack):
     old = {"active_job_cards", "backlog_orders", "dispatch_qty", "dispatch_value", "inventory_value", "otif_percent", "blocked_jobs", "low_stock_items",
            "active_qc_holds", "adherence_percent", "machine_use_percent"}
     new = {"packed_qty", "orders_created", "closed_orders", "order_to_dispatch_days", "open_value", "open_orders", "approval_queue", "delayed_orders",
-           "sealed_dispatches", "ready_job_count", "qc_pass_rate", "qc_checked", "qc_failed", "floor_entries_to_review", "runs", "untimed_runs",
+           "sealed_dispatches", "ready_job_count", "qc_pass_percent", "qc_checked", "qc_failed", "floor_entries_to_review", "runs", "untimed_runs",
            "timed_runs", "machine_use_measured"}
     assert old | new <= set(headline)
-    assert headline["packed_qty"] == 12500 and headline["orders_created"] == 34 and headline["qc_pass_rate"] == 32.97
+    assert headline["packed_qty"] == 12500 and headline["orders_created"] == 34 and headline["qc_pass_percent"] == 32.97
     # every headline key is a number / bool, or has a reason
     for key, value in headline.items():
         assert value is not None or key in pack["headline_reasons"], key
@@ -106,9 +106,10 @@ def test_machine_use_is_measured_once_runs_carry_times(monkeypatch):
 
 def test_new_period_figures_are_compared_and_now_figures_are_not(pack):
     compare = pack["compare"]
-    assert {"packed_qty", "orders_created", "qc_pass_rate"} <= set(compare["summary"])
+    assert {"packed_qty", "orders_created", "qc_pass_percent"} <= set(compare["summary"])
     assert compare["summary"]["orders_created"] == 30
     assert compare["change"]["orders_created"]["delta"] == 4.0
+    assert compare["change"]["qc_pass_percent"]["kind"] == "points" if "qc_pass_percent" in compare["change"] else True
     for key in ("open_value", "approval_queue", "delayed_orders", "ready_job_count", "floor_entries_to_review"):
         assert key in compare["now_keys"] and key not in compare["summary"]
     assert set(OWNER_HEADLINE_PERIOD_KEYS) >= {"dispatch_qty", "dispatch_value", "otif_percent", "adherence_percent", "machine_use_percent"}
