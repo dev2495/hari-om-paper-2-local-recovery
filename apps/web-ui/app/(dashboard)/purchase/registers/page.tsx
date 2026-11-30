@@ -111,6 +111,7 @@ function Registers() {
       breadcrumb={[{ label: "Purchase", href: "/purchase" }]}
       plant={plantName}
       period={allPlants ? undefined : period}
+      compare={false}
       onRefresh={allPlants ? undefined : () => q.refetch()}
       refreshing={q.isFetching}
       onPrint={null}

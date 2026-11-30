@@ -141,6 +141,7 @@ function Slitting() {
       purpose="What went to the slitter, what came back, and which cards are not written."
       plant={plantName}
       period={period}
+      compare={false}
       onRefresh={() => q.refetch()}
       refreshing={q.isFetching}
       onExcel={rows.length ? excel : undefined}

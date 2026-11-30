@@ -96,6 +96,7 @@ export function ExceptionsReport() {
       purpose="What is stuck and who must act: late, stopped, held, short and expiring. Oldest first; tap a row for the record."
       plant={plantName}
       period={period}
+      compare={false}
       calculatedAt={data.meta?.calculated_at}
       onRefresh={() => { void q.refetch(); void agg.refetch() }}
       refreshing={q.isFetching}

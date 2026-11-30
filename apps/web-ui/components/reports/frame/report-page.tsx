@@ -73,6 +73,7 @@ export function ReportPage({
   onPrint,
   actions,
   hasNowFigures = true,
+  compare = true,
   testId,
   className,
   children,
@@ -100,6 +101,8 @@ export function ReportPage({
   actions?: ReactNode
   /** Say what "Now" means on the period line (default on). */
   hasNowFigures?: boolean
+  /** The page's figures are compared with the period before (default on). Off: the period line does not say "compared with …". */
+  compare?: boolean
   testId?: string
   className?: string
   children: ReactNode
@@ -139,7 +142,7 @@ export function ReportPage({
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px] text-muted-foreground">
         {period ? (
           <span>
-            <ScopeTag scope="period" label={period.tag} className="mr-1.5 align-[1px]" />= period: <b className="font-semibold text-foreground">{period.label}</b>, compared with {period.compareRangeLabel}
+            <ScopeTag scope="period" label={period.tag} className="mr-1.5 align-[1px]" />= period: <b className="font-semibold text-foreground">{period.label}</b>{compare ? `, compared with ${period.compareRangeLabel}` : ""}
           </span>
         ) : null}
         {hasNowFigures ? (

@@ -95,7 +95,7 @@ export default function SalesPage() { return <ReportBoundary><Sales /></ReportBo
 
 | Part | Props (main) |
 |---|---|
-| `ReportPage` | `title, purpose, breadcrumb?: Crumb[], plant?, period?, periodPresets?, calculatedAt?, onRefresh?, refreshing?, onExcel?, excelBusy?, onPrint? (null hides), actions?, hasNowFigures?, testId?` |
+| `ReportPage` | `title, purpose, breadcrumb?: Crumb[], plant?, period?, periodPresets?, calculatedAt?, onRefresh?, refreshing?, onExcel?, excelBusy?, onPrint? (null hides), actions?, hasNowFigures?, compare? (false: no "compared with …" on a page with no compare), testId?` |
 | `ReportBoundary` | Suspense wrapper with the page skeleton |
 | `useReportPlant()` | `{ plantId, plantName, allPlants, plantNameOf(id) }` |
 | `PeriodPicker` | `period, presets?` (ReportPage renders it) |

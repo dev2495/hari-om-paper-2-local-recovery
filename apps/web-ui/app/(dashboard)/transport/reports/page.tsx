@@ -319,6 +319,7 @@ function ReportView({ report, onBack }: { report: ReportDef; onBack: () => void 
       breadcrumb={[{ label: "Reports", href: "/workspace/reports" }, { label: "Transport reports", href: "/transport/reports" }]}
       plant={plantName}
       period={isRange ? period : undefined}
+      compare={false}
       hasNowFigures={false}
       onRefresh={() => void query.refetch()}
       refreshing={query.isFetching}
