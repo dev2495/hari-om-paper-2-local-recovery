@@ -1,7 +1,11 @@
 "use client"
 
+import { Search } from "lucide-react"
 import Link from "next/link"
 import { useMemo, useState } from "react"
+
+import { ShortcutStar, useNav } from "@/components/workspace/nav-context"
+import { WORKSPACES, reportAreaLabel, type VisibleReport } from "@/lib/nav-model"
 
 import { PageHeader } from "@/components/workspace/page-header"
 import { Button } from "@/components/ui/button"
@@ -183,5 +187,70 @@ export function IntelligenceReportCatalog() {
         )
       })}
     </section>
+  )
+}
+
+/**
+ * All reports (30 Nov 2026, plan section 11): one searchable list of every report this person may open,
+ * grouped by area, any of them starred into My shortcuts. It replaces the 17 report links of the old sidebar;
+ * the list itself is the sidebar model (lib/nav-model.json), so the sidebar, search and this page agree.
+ */
+export function AllReportsCatalog() {
+  const { reports, isStarred } = useNav()
+  const [query, setQuery] = useState("")
+  const needle = query.trim().toLowerCase()
+  const shown = useMemo(
+    () => reports.filter((report) => !needle || [report.name, report.desc, reportAreaLabel(report.area), ...report.tabs.map((tab) => tab.name)].join(" ").toLowerCase().includes(needle)),
+    [reports, needle],
+  )
+  const areas = WORKSPACES.map((workspace) => workspace.key).filter((area) => shown.some((report) => report.area === area))
+  const starred = reports.filter((report) => isStarred(report.href))
+  return (
+    <section className="space-y-5" data-testid="all-reports">
+      <PageHeader
+        title="All reports"
+        description="Every report you may open, grouped by area. Search, or star a report to put it in My shortcuts. Each workspace home also lists its own reports."
+      />
+      {reports.length ? (
+        <>
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="flex h-10 w-full max-w-md items-center gap-2 rounded-xl border border-input bg-card px-3 text-[13px] focus-within:ring-2 focus-within:ring-ring">
+              <Search size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span className="sr-only">Search reports</span>
+              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search reports" className="min-w-0 flex-1 border-0 bg-transparent outline-none" data-testid="all-reports:search" />
+            </label>
+            <p className="text-xs text-muted-foreground">{shown.length} of {reports.length} report{reports.length === 1 ? "" : "s"}{starred.length ? ` · ${starred.length} starred` : ""}</p>
+          </div>
+          {areas.map((area) => (
+            <div key={area} className="space-y-2">
+              <h2 className="text-[13px] font-semibold text-muted-foreground">{reportAreaLabel(area)}</h2>
+              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                {shown.filter((report) => report.area === area).map((report) => <ReportCard key={report.key} report={report} />)}
+              </div>
+            </div>
+          ))}
+          {!shown.length ? <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">No report matches “{query}”.</p> : null}
+        </>
+      ) : (
+        <p className="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">No reports are open to your role.</p>
+      )}
+    </section>
+  )
+}
+
+export function ReportCard({ report }: { report: VisibleReport }) {
+  return (
+    <div className="flex h-full flex-col gap-2 rounded-xl border border-border bg-card p-4 transition hover:border-signal-cyan-line" data-testid={`report-card:${report.key}`}>
+      <div className="flex items-start gap-2">
+        <Link href={report.href} className="min-w-0 flex-1 text-[14px] font-semibold hover:text-primary">{report.name}</Link>
+        <ShortcutStar href={report.href} label={report.name} className="-mr-1.5 -mt-1.5" />
+      </div>
+      <p className="text-[13px] leading-5 text-muted-foreground">{report.desc}</p>
+      {report.tabs.length ? (
+        <div className="mt-auto flex flex-wrap gap-1.5 pt-1">
+          {report.tabs.map((tab) => <Link key={tab.href} href={tab.href} className="rounded-full border border-border px-2.5 py-1 text-[12px] text-muted-foreground hover:border-signal-cyan-line hover:text-foreground">{tab.name}</Link>)}
+        </div>
+      ) : null}
+    </div>
   )
 }

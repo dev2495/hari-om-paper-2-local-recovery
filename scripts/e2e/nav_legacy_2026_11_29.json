@@ -1,0 +1,1240 @@
+{
+ "source": "946c740 apps/web-ui/app/(dashboard)/layout.tsx navigationUnits + lib/module-navigation.ts MODULE_NAVIGATION",
+ "note": "Owner and Admin pass every entry except ownerOnly; roles null = every signed-in role; a Watchman-only login sees /gate only. A tab with roles null follows its entry.",
+ "entries": [
+  {
+   "group": "Overview",
+   "name": "Dashboard",
+   "href": "/dashboard",
+   "roles": null,
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Overview",
+   "name": "Inbox",
+   "href": "/inbox",
+   "roles": null,
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Overview",
+   "name": "Guide",
+   "href": "/help",
+   "roles": null,
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Operations",
+   "name": "Orders",
+   "href": "/sales-orders",
+   "roles": [
+    "Owner",
+    "Admin",
+    "Sales",
+    "Planner",
+    "PlantManager",
+    "Dispatch"
+   ],
+   "ownerOnly": false,
+   "tabs": [
+    {
+     "name": "Orders",
+     "href": "/sales-orders",
+     "roles": null
+    },
+    {
+     "name": "Order close reasons",
+     "href": "/masters/order-close-reasons",
+     "roles": null
+    }
+   ]
+  },
+  {
+   "group": "Operations",
+   "name": "Job Cards",
+   "href": "/production/job-cards",
+   "roles": [
+    "Owner",
+    "Admin",
+    "Planner",
+    "PlantManager",
+    "QC",
+    "InProcessQC",
+    "Operator",
+    "Sales",
+    "Dispatch"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Operations",
+   "name": "Job card manager",
+   "href": "/production/job-cards/manage",
+   "roles": [
+    "Owner",
+    "Admin",
+    "Planner",
+    "PlantManager"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Operations",
+   "name": "Box labels",
+   "href": "/production/box-labels",
+   "roles": [
+    "Owner",
+    "Admin",
+    "Store",
+    "Planner",
+    "PlantManager"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Operations",
+   "name": "Planner",
+   "href": "/planning/board",
+   "roles": [
+    "Owner",
+    "Admin",
+    "Planner",
+    "PlantManager"
+   ],
+   "ownerOnly": false,
+   "tabs": [
+    {
+     "name": "Planning overview",
+     "href": "/planning/overview",
+     "roles": null
+    },
+    {
+     "name": "Winder planning",
+     "href": "/planning/winder",
+     "roles": null
+    },
+    {
+     "name": "Oven planning",
+     "href": "/planning/oven",
+     "roles": null
+    },
+    {
+     "name": "Process planning",
+     "href": "/planning/process",
+     "roles": null
+    },
+    {
+     "name": "Slitting planning",
+     "href": "/planning/slitting",
+     "roles": null
+    }
+   ]
+  },
+  {
+   "group": "Operations",
+   "name": "Log output",
+   "href": "/production/entry",
+   "roles": [
+    "Owner",
+    "Admin",
+    "PlantManager",
+    "Operator",
+    "Planner"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Operations",
+   "name": "Log QC",
+   "href": "/production/entry?mode=qc",
+   "roles": [
+    "Owner",
+    "Admin",
+    "PlantManager",
+    "Operator",
+    "QC",
+    "InProcessQC"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Operations",
+   "name": "Month-end close",
+   "href": "/production/reconciliation",
+   "roles": [
+    "Owner",
+    "Admin",
+    "PlantManager"
+   ],
+   "ownerOnly": false,
+   "tabs": [
+    {
+     "name": "Month-end close",
+     "href": "/production/reconciliation",
+     "roles": null
+    },
+    {
+     "name": "Usage limits",
+     "href": "/production/reconciliation/limits",
+     "roles": null
+    }
+   ]
+  },
+  {
+   "group": "Quality",
+   "name": "QC desk",
+   "href": "/quality",
+   "roles": [
+    "Owner",
+    "Admin",
+    "PlantManager",
+    "QC",
+    "InwardQC",
+    "InProcessQC",
+    "Dispatch",
+    "Store",
+    "Sales"
+   ],
+   "ownerOnly": false,
+   "tabs": [
+    {
+     "name": "Incoming QC",
+     "href": "/quality/incoming",
+     "roles": null
+    },
+    {
+     "name": "In-process QC",
+     "href": "/quality/stage",
+     "roles": null
+    },
+    {
+     "name": "Holds & inspections",
+     "href": "/quality/results",
+     "roles": null
+    },
+    {
+     "name": "Customer complaints",
+     "href": "/quality/returns",
+     "roles": null
+    },
+    {
+     "name": "Material standards",
+     "href": "/quality/material-standards",
+     "roles": null
+    },
+    {
+     "name": "Process stage rules",
+     "href": "/quality/stage-rules",
+     "roles": null
+    },
+    {
+     "name": "Quality analytics",
+     "href": "/reports/quality",
+     "roles": null
+    }
+   ]
+  },
+  {
+   "group": "Quality",
+   "name": "Incoming QC",
+   "href": "/quality/incoming",
+   "roles": [
+    "Owner",
+    "Admin",
+    "QC",
+    "InwardQC"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Quality",
+   "name": "In-process QC",
+   "href": "/quality/stage",
+   "roles": [
+    "Owner",
+    "Admin",
+    "QC",
+    "InProcessQC",
+    "PlantManager"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Quality",
+   "name": "Holds & inspections",
+   "href": "/quality/results",
+   "roles": [
+    "Owner",
+    "Admin",
+    "QC",
+    "InwardQC",
+    "InProcessQC",
+    "PlantManager",
+    "Store",
+    "Sales",
+    "Dispatch"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Quality",
+   "name": "Customer complaints",
+   "href": "/quality/returns",
+   "roles": [
+    "Owner",
+    "Admin",
+    "QC",
+    "PlantManager",
+    "Store",
+    "Sales",
+    "Dispatch"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Quality",
+   "name": "Material standards",
+   "href": "/quality/material-standards",
+   "roles": [
+    "Owner",
+    "Admin",
+    "QC",
+    "InwardQC"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Quality",
+   "name": "Process stage rules",
+   "href": "/quality/stage-rules",
+   "roles": [
+    "Owner",
+    "Admin",
+    "QC"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Quality",
+   "name": "Production season",
+   "href": "/settings/production-season",
+   "roles": null,
+   "ownerOnly": true,
+   "tabs": []
+  },
+  {
+   "group": "Purchasing",
+   "name": "Purchase planner",
+   "href": "/purchase/scheduler",
+   "roles": [
+    "Owner",
+    "Admin",
+    "Store",
+    "Planner",
+    "PlantManager",
+    "GRN"
+   ],
+   "ownerOnly": false,
+   "tabs": [
+    {
+     "name": "Purchase planner",
+     "href": "/purchase/scheduler",
+     "roles": [
+      "Store",
+      "Planner",
+      "PlantManager",
+      "GRN"
+     ]
+    },
+    {
+     "name": "RM inward calendar",
+     "href": "/purchase/scheduler/calendar",
+     "roles": [
+      "Store",
+      "Planner",
+      "PlantManager",
+      "GRN"
+     ]
+    }
+   ]
+  },
+  {
+   "group": "Purchasing",
+   "name": "Open POs",
+   "href": "/purchase/open-orders",
+   "roles": [
+    "Owner",
+    "Admin",
+    "Store",
+    "Planner",
+    "PlantManager",
+    "GRN"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Purchasing",
+   "name": "Purchase orders",
+   "href": "/purchase",
+   "roles": [
+    "Owner",
+    "Admin",
+    "Store",
+    "Planner",
+    "PlantManager"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Purchasing",
+   "name": "Expected arrivals",
+   "href": "/purchase/supplier-deliveries",
+   "roles": [
+    "Owner",
+    "Admin",
+    "Store",
+    "Planner",
+    "PlantManager",
+    "GRN"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Purchasing",
+   "name": "Create purchase order",
+   "href": "/purchase/new",
+   "roles": [
+    "Owner",
+    "Admin",
+    "Store",
+    "Planner",
+    "PlantManager"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Purchasing",
+   "name": "Purchase requisitions",
+   "href": "/purchase/requisitions",
+   "roles": null,
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Purchasing",
+   "name": "PO approvals",
+   "href": "/purchase/approvals",
+   "roles": [
+    "Owner",
+    "Admin"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Purchasing",
+   "name": "Invoice differences",
+   "href": "/purchase/discrepancies",
+   "roles": [
+    "Owner",
+    "Admin",
+    "Store",
+    "Accounts",
+    "PlantManager"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Purchasing",
+   "name": "Debit notes",
+   "href": "/purchase/debit-notes",
+   "roles": [
+    "Owner",
+    "Admin",
+    "Accounts",
+    "PlantManager"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Purchasing",
+   "name": "Purchase reports",
+   "href": "/purchase/registers",
+   "roles": [
+    "Owner",
+    "Admin",
+    "Store",
+    "Accounts",
+    "Planner",
+    "PlantManager"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Stores & inventory",
+   "name": "Goods inward",
+   "href": "/purchase/inward",
+   "roles": [
+    "Owner",
+    "Admin",
+    "Store",
+    "PlantManager",
+    "GRN",
+    "Accounts",
+    "InwardQC"
+   ],
+   "ownerOnly": false,
+   "tabs": [
+    {
+     "name": "Receive goods",
+     "href": "/purchase/inward",
+     "roles": [
+      "Store",
+      "PlantManager",
+      "GRN"
+     ]
+    },
+    {
+     "name": "GRN register & labels",
+     "href": "/purchase/receipts",
+     "roles": [
+      "Store",
+      "PlantManager",
+      "Accounts",
+      "GRN",
+      "InwardQC"
+     ]
+    }
+   ]
+  },
+  {
+   "group": "Stores & inventory",
+   "name": "Issue to floor",
+   "href": "/inventory/reels/issue",
+   "roles": [
+    "Owner",
+    "Admin",
+    "Store",
+    "PlantManager",
+    "RMIssue",
+    "Planner",
+    "GRN"
+   ],
+   "ownerOnly": false,
+   "tabs": [
+    {
+     "name": "Reels & coils",
+     "href": "/inventory/reels/issue",
+     "roles": [
+      "Store",
+      "PlantManager",
+      "RMIssue"
+     ]
+    },
+    {
+     "name": "Adhesive, parchment, packing",
+     "href": "/inventory/production-issue",
+     "roles": [
+      "Store",
+      "PlantManager",
+      "RMIssue"
+     ]
+    },
+    {
+     "name": "Issue history",
+     "href": "/inventory/issue-history",
+     "roles": [
+      "Store",
+      "PlantManager",
+      "RMIssue",
+      "Planner",
+      "GRN"
+     ]
+    }
+   ]
+  },
+  {
+   "group": "Stores & inventory",
+   "name": "Stock overview",
+   "href": "/inventory",
+   "roles": [
+    "Owner",
+    "Admin",
+    "Store",
+    "Planner",
+    "PlantManager",
+    "GRN",
+    "RMIssue",
+    "Dispatch"
+   ],
+   "ownerOnly": false,
+   "tabs": [
+    {
+     "name": "Overview",
+     "href": "/inventory",
+     "roles": [
+      "Store",
+      "Planner",
+      "PlantManager",
+      "GRN",
+      "RMIssue"
+     ]
+    },
+    {
+     "name": "Materials",
+     "href": "/inventory/items",
+     "roles": [
+      "Store",
+      "Planner",
+      "PlantManager",
+      "GRN",
+      "RMIssue"
+     ]
+    },
+    {
+     "name": "Reel trace",
+     "href": "/inventory/genealogy",
+     "roles": [
+      "Store",
+      "Planner",
+      "PlantManager",
+      "Dispatch",
+      "GRN",
+      "RMIssue"
+     ]
+    }
+   ]
+  },
+  {
+   "group": "Stores & inventory",
+   "name": "Stock counts & book",
+   "href": "/inventory/stock-control",
+   "roles": null,
+   "ownerOnly": false,
+   "tabs": [
+    {
+     "name": "Counts",
+     "href": "/inventory/stock-control?tab=counts",
+     "roles": null
+    },
+    {
+     "name": "Corrections",
+     "href": "/inventory/stock-control?tab=corrections",
+     "roles": null
+    },
+    {
+     "name": "Stock book",
+     "href": "/inventory/stock-control?tab=book",
+     "roles": null
+    },
+    {
+     "name": "Locations",
+     "href": "/inventory/locations",
+     "roles": null
+    },
+    {
+     "name": "Opening stock",
+     "href": "/inventory/opening-stock",
+     "roles": [
+      "Owner",
+      "Admin"
+     ]
+    }
+   ]
+  },
+  {
+   "group": "Stores & inventory",
+   "name": "Stock alerts",
+   "href": "/inventory/stock-alerts",
+   "roles": [
+    "Owner",
+    "Admin",
+    "Store",
+    "Planner",
+    "PlantManager"
+   ],
+   "ownerOnly": false,
+   "tabs": [
+    {
+     "name": "Alerts",
+     "href": "/inventory/stock-alerts",
+     "roles": [
+      "Store",
+      "Planner",
+      "PlantManager"
+     ]
+    },
+    {
+     "name": "Reorder rules",
+     "href": "/inventory/stock-alert-policies",
+     "roles": [
+      "PlantManager",
+      "Store"
+     ]
+    }
+   ]
+  },
+  {
+   "group": "Stores & inventory",
+   "name": "RM costing",
+   "href": "/inventory/rm-costing",
+   "roles": [
+    "Owner",
+    "Admin"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Stores & inventory",
+   "name": "Doc Vault",
+   "href": "/documents",
+   "roles": [
+    "Owner",
+    "Admin",
+    "PlantManager",
+    "Accounts",
+    "Store",
+    "GRN",
+    "InwardQC",
+    "QC",
+    "Dispatch"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Dispatch",
+   "name": "Dispatch",
+   "href": "/logistics/dispatch",
+   "roles": [
+    "Owner",
+    "Admin",
+    "Dispatch",
+    "Sales",
+    "Store",
+    "PlantManager"
+   ],
+   "ownerOnly": false,
+   "tabs": [
+    {
+     "name": "Dispatch",
+     "href": "/logistics/dispatch",
+     "roles": [
+      "Dispatch",
+      "Sales",
+      "Store"
+     ]
+    },
+    {
+     "name": "FG in without a job card",
+     "href": "/inventory/fg-inward",
+     "roles": [
+      "PlantManager"
+     ]
+    }
+   ]
+  },
+  {
+   "group": "Transport",
+   "name": "Trips",
+   "href": "/transport/trips",
+   "roles": [
+    "Transport",
+    "Dispatch",
+    "PlantManager"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Transport",
+   "name": "Fuel",
+   "href": "/transport/fuel",
+   "roles": [
+    "Transport",
+    "PlantManager"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Transport",
+   "name": "Maintenance",
+   "href": "/transport/maintenance",
+   "roles": [
+    "Transport",
+    "PlantManager"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Transport",
+   "name": "Driver pay",
+   "href": "/transport/driver-pay",
+   "roles": [
+    "Transport",
+    "PlantManager"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Transport",
+   "name": "Reports",
+   "href": "/transport/reports",
+   "roles": [
+    "Transport",
+    "PlantManager",
+    "Accounts"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Transport",
+   "name": "Vehicles & drivers",
+   "href": "/masters/transport",
+   "roles": [
+    "Transport",
+    "PlantManager"
+   ],
+   "ownerOnly": false,
+   "tabs": [
+    {
+     "name": "Vehicles",
+     "href": "/masters/transport?tab=vehicles",
+     "roles": null
+    },
+    {
+     "name": "Drivers",
+     "href": "/masters/transport?tab=drivers",
+     "roles": null
+    },
+    {
+     "name": "Transporters",
+     "href": "/masters/transport?tab=transporters",
+     "roles": null
+    },
+    {
+     "name": "Fuel stations",
+     "href": "/masters/transport?tab=stations",
+     "roles": null
+    }
+   ]
+  },
+  {
+   "group": "Gate",
+   "name": "Gate",
+   "href": "/gate",
+   "roles": [
+    "Owner",
+    "Admin",
+    "Watchman",
+    "PlantManager",
+    "Accounts"
+   ],
+   "ownerOnly": false,
+   "tabs": [
+    {
+     "name": "Gate desk",
+     "href": "/gate",
+     "roles": [
+      "Watchman",
+      "PlantManager"
+     ]
+    },
+    {
+     "name": "Bills inbox",
+     "href": "/gate/bills",
+     "roles": [
+      "Accounts",
+      "PlantManager"
+     ]
+    },
+    {
+     "name": "Gate register",
+     "href": "/gate/history",
+     "roles": [
+      "PlantManager"
+     ]
+    },
+    {
+     "name": "Gates & QR posters",
+     "href": "/system/gates",
+     "roles": [
+      "Admin"
+     ]
+    }
+   ]
+  },
+  {
+   "group": "Design",
+   "name": "Specifications",
+   "href": "/specifications",
+   "roles": [
+    "Owner",
+    "Admin"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Design",
+   "name": "Packing setup",
+   "href": "/specifications/packing-setup",
+   "roles": [
+    "Owner",
+    "Admin"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Reports",
+   "name": "Intelligence",
+   "href": "/analytics",
+   "roles": [
+    "Owner",
+    "Admin",
+    "Planner",
+    "PlantManager",
+    "Store",
+    "Dispatch",
+    "Sales",
+    "QC"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Reports",
+   "name": "Owner daily pack",
+   "href": "/reports/owner",
+   "roles": [
+    "Owner",
+    "Admin"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Reports",
+   "name": "Operations command",
+   "href": "/reports/operations",
+   "roles": [
+    "PlantManager",
+    "Planner"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Reports",
+   "name": "Throughput",
+   "href": "/reports/production",
+   "roles": [
+    "PlantManager",
+    "Planner"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Reports",
+   "name": "Planning performance",
+   "href": "/reports/planning",
+   "roles": [
+    "PlantManager",
+    "Planner"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Reports",
+   "name": "Plan vs actual",
+   "href": "/reports/plan-vs-actual",
+   "roles": [
+    "PlantManager",
+    "Planner"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Reports",
+   "name": "Employee performance",
+   "href": "/reports/employees",
+   "roles": [
+    "Owner",
+    "Admin",
+    "PlantManager",
+    "Planner"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Reports",
+   "name": "Sales pulse",
+   "href": "/reports/sales",
+   "roles": [
+    "Sales",
+    "PlantManager"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Reports",
+   "name": "Customer 360",
+   "href": "/reports/customer-360",
+   "roles": [
+    "Sales"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Reports",
+   "name": "Inventory intelligence",
+   "href": "/reports/inventory",
+   "roles": [
+    "Store",
+    "Planner",
+    "PlantManager"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Reports",
+   "name": "Supplier & reels",
+   "href": "/reports/loss",
+   "roles": [
+    "Store",
+    "PlantManager"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Reports",
+   "name": "Slitting report",
+   "href": "/reports/slitting",
+   "roles": [
+    "Store",
+    "PlantManager",
+    "Planner"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Reports",
+   "name": "Quality analytics",
+   "href": "/reports/quality",
+   "roles": [
+    "QC",
+    "InwardQC",
+    "PlantManager"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Reports",
+   "name": "Dispatch & SLA",
+   "href": "/reports/dispatch",
+   "roles": [
+    "Dispatch",
+    "Sales"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Reports",
+   "name": "Tooling ledger",
+   "href": "/reports/tooling",
+   "roles": [
+    "PlantManager"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  },
+  {
+   "group": "Foundation",
+   "name": "Masters",
+   "href": "/masters/papers",
+   "roles": [
+    "Owner",
+    "Admin"
+   ],
+   "ownerOnly": false,
+   "tabs": [
+    {
+     "name": "Papers",
+     "href": "/masters/papers",
+     "roles": null
+    },
+    {
+     "name": "Mandrels",
+     "href": "/masters/mandrels",
+     "roles": null
+    },
+    {
+     "name": "Tube sizes",
+     "href": "/masters/tube-sizes",
+     "roles": null
+    },
+    {
+     "name": "Parchments",
+     "href": "/masters/parchments",
+     "roles": null
+    },
+    {
+     "name": "Adhesives",
+     "href": "/masters/adhesives",
+     "roles": null
+    },
+    {
+     "name": "Packaging",
+     "href": "/masters/packaging",
+     "roles": null
+    },
+    {
+     "name": "Inward QC tolerances",
+     "href": "/masters/inward-qc",
+     "roles": null
+    },
+    {
+     "name": "Physical tools",
+     "href": "/masters/tools",
+     "roles": null
+    },
+    {
+     "name": "Customers",
+     "href": "/masters/customers",
+     "roles": null
+    },
+    {
+     "name": "Vendors",
+     "href": "/masters/vendors",
+     "roles": null
+    },
+    {
+     "name": "Contact directory",
+     "href": "/masters/contact-directory",
+     "roles": null
+    },
+    {
+     "name": "Employees",
+     "href": "/masters/employees",
+     "roles": null
+    },
+    {
+     "name": "Shifts",
+     "href": "/masters/shifts",
+     "roles": null
+    },
+    {
+     "name": "Holidays",
+     "href": "/masters/holidays",
+     "roles": null
+    },
+    {
+     "name": "Reason codes",
+     "href": "/masters/reason-codes",
+     "roles": null
+    },
+    {
+     "name": "Order close reasons",
+     "href": "/masters/order-close-reasons",
+     "roles": null
+    },
+    {
+     "name": "Transport",
+     "href": "/masters/transport",
+     "roles": null
+    }
+   ]
+  },
+  {
+   "group": "Foundation",
+   "name": "System",
+   "href": "/system/users",
+   "roles": [
+    "Owner",
+    "Admin"
+   ],
+   "ownerOnly": false,
+   "tabs": [
+    {
+     "name": "Users",
+     "href": "/system/users",
+     "roles": null
+    },
+    {
+     "name": "Roles & access",
+     "href": "/system/roles",
+     "roles": null
+    },
+    {
+     "name": "Plants",
+     "href": "/system/plants",
+     "roles": null
+    },
+    {
+     "name": "Gates",
+     "href": "/system/gates",
+     "roles": null
+    },
+    {
+     "name": "Machines",
+     "href": "/system/machines",
+     "roles": null
+    },
+    {
+     "name": "Background jobs",
+     "href": "/system/scheduler",
+     "roles": null
+    }
+   ]
+  },
+  {
+   "group": "Foundation",
+   "name": "Audit",
+   "href": "/system/audit",
+   "roles": [
+    "Owner",
+    "Admin"
+   ],
+   "ownerOnly": false,
+   "tabs": []
+  }
+ ]
+}

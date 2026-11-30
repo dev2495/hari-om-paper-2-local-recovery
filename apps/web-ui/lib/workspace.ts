@@ -1,4 +1,5 @@
 import { ROLE_BY_KEY, canOpenScreen } from "./role-matrix"
+import navModel from "./nav-model.json"
 
 export type LandingRole =
   | "Owner"
@@ -213,4 +214,11 @@ export function inboxTargetFor(item: { href?: string | null; action?: string | n
   const href = item.href && canOpenScreen(item.href, roles) ? item.href : "/inbox"
   const action = item.action && href !== "/inbox" && canOpenScreen(ACTION_SCREEN[item.action] || href, roles) ? item.action : null
   return { href, action }
+}
+
+// My shortcuts before a person saves their own (30 Nov 2026, plan section 11): the role's usual pages, e.g. the
+// Store gets Goods inward, Issue to floor and Stock. The list lives in nav-model.json with the workspaces.
+export function defaultShortcutsFor(roles: Array<string | null | undefined>): string[] {
+  const role = resolveLandingRole(roles.filter(Boolean) as string[])
+  return (navModel.defaultShortcuts as Record<string, string[]>)[role] || []
 }

@@ -1,0 +1,331 @@
+{
+  "version": "2026-11-30",
+  "note": "The sidebar (30 Nov 2026, plan section 11, decision 11): 8 workspaces, Settings and Guide at the bottom. Same addresses and the same access as the 64-link sidebar of 946c740. roles null = every signed-in role; Owner and Admin pass every page and tab except ownerOnly ones; a Watchman-only login sees /gate only. A tab with roles null follows its page. 'legacy' names the old sidebar entries that land on a page (scripts/e2e reads this file).",
+  "workspaces": [
+    {
+      "key": "home",
+      "name": "Home",
+      "desc": "Your desk for today, the inbox, your visitors and your requests.",
+      "reportsLabel": "Overview",
+      "pages": [
+        { "key": "my-desk", "name": "My desk", "href": "/dashboard", "roles": null, "desc": "Your role's work for today: queues, due items and shortcuts.", "legacy": ["Dashboard"], "keywords": ["dashboard", "home", "landing"] },
+        { "key": "inbox", "name": "Inbox", "href": "/inbox", "roles": null, "desc": "Notifications with their buttons: approve, send in, decide.", "legacy": ["Inbox"], "keywords": ["notifications", "alerts", "approvals"] },
+        { "key": "my-visitors", "name": "My visitors", "href": "/my-visitors", "roles": null, "isNew": true, "desc": "Visitors waiting for your approval, expected today or inside; invite one with a QR.", "legacy": [], "keywords": ["visitor", "guest", "invite", "approve visitor"] },
+        { "key": "my-requests", "name": "My requests", "href": "/purchase/requisitions", "roles": null, "desc": "Ask for a tool or material; the Owner approves.", "legacy": ["Purchase requisitions"], "keywords": ["purchase requisitions", "requisition", "request"] }
+      ]
+    },
+    {
+      "key": "sales",
+      "name": "Sales",
+      "desc": "Sales orders from the customer PO to the last delivery.",
+      "pages": [
+        {
+          "key": "orders", "name": "Orders", "href": "/sales-orders", "roles": ["Owner", "Admin", "Sales", "Planner", "PlantManager", "Dispatch"],
+          "desc": "Sales orders: due this week, pending release, + New order.", "legacy": ["Orders"], "keywords": ["sales orders", "so", "customer po", "new order"],
+          "tabs": [
+            { "name": "All orders", "href": "/sales-orders" },
+            { "name": "Due this week", "href": "/sales-orders?due=week" },
+            { "name": "Pending release", "href": "/sales-orders?unreleased=1" },
+            { "name": "Close reasons", "href": "/masters/order-close-reasons", "roles": ["Sales", "Planner", "PlantManager"] }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "production",
+      "name": "Production",
+      "desc": "Plan, job cards, floor entry, box labels, specs and the month-end close.",
+      "pages": [
+        {
+          "key": "planner", "name": "Planner", "href": "/planning/board", "roles": ["Owner", "Admin", "Planner", "PlantManager"],
+          "desc": "Plan by stage, machine and shift.", "legacy": ["Planner"], "keywords": ["planning", "schedule", "machine queue", "split plan"],
+          "tabs": [
+            { "name": "Overview", "href": "/planning/overview" },
+            { "name": "Winder", "href": "/planning/winder" },
+            { "name": "Oven", "href": "/planning/oven" },
+            { "name": "Process", "href": "/planning/process" },
+            { "name": "Slitting", "href": "/planning/slitting" }
+          ]
+        },
+        {
+          "key": "job-cards", "name": "Job cards", "href": "/production/job-cards", "roles": ["Owner", "Admin", "Planner", "PlantManager", "QC", "InProcessQC", "Operator", "Sales", "Dispatch"],
+          "desc": "Every card, its runs, QC and print; Manage to split, edit or force close.", "legacy": ["Job Cards", "Job card manager"], "keywords": ["job card manager", "split", "force close", "emergency insert"],
+          "tabs": [
+            { "name": "Cards", "href": "/production/job-cards" },
+            { "name": "Manage", "href": "/production/job-cards/manage", "roles": ["Planner", "PlantManager"] }
+          ]
+        },
+        { "key": "log-output", "name": "Log output", "href": "/production/entry", "roles": ["Owner", "Admin", "PlantManager", "Operator", "Planner"], "desc": "Scan or pick a card and log a run.", "legacy": ["Log output"], "keywords": ["entry", "scan", "run", "floor"] },
+        { "key": "log-qc", "name": "Log QC", "href": "/production/entry?mode=qc", "roles": ["Owner", "Admin", "PlantManager", "Operator", "QC", "InProcessQC"], "desc": "QC readings of a run (2 per check).", "legacy": ["Log QC"], "keywords": ["qc entry", "readings"] },
+        { "key": "box-labels", "name": "Box labels", "href": "/production/box-labels", "roles": ["Owner", "Admin", "Store", "Planner", "PlantManager"], "desc": "Box stickers before packing, with the print record.", "legacy": ["Box labels"], "keywords": ["sticker", "label", "packing", "qr"] },
+        {
+          "key": "specifications", "name": "Specifications", "href": "/specifications", "roles": ["Owner", "Admin"],
+          "desc": "Spec sheets and the packing setup per spec.", "legacy": ["Specifications", "Packing setup"], "keywords": ["spec", "recipe", "packing setup", "box", "fadda"],
+          "tabs": [
+            { "name": "Specs", "href": "/specifications" },
+            { "name": "Packing setup", "href": "/specifications/packing-setup" }
+          ]
+        },
+        {
+          "key": "month-end-close", "name": "Month-end close", "href": "/production/reconciliation", "roles": ["Owner", "Admin", "PlantManager"],
+          "desc": "Counts against the book, gaps and the close; usage limits.", "legacy": ["Month-end close"], "keywords": ["reconciliation", "close", "usage limits", "wastage"],
+          "tabs": [
+            { "name": "Close", "href": "/production/reconciliation" },
+            { "name": "Usage limits", "href": "/production/reconciliation/limits" }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "quality",
+      "name": "Quality",
+      "desc": "What waits for QC, incoming and in-process checks, holds, complaints and the QC rules.",
+      "pages": [
+        { "key": "qc-desk", "name": "QC desk", "href": "/quality", "roles": ["Owner", "Admin", "PlantManager", "QC", "InwardQC", "InProcessQC", "Dispatch", "Store", "Sales"], "desc": "What waits for QC now: batches and holds.", "legacy": ["QC desk"], "keywords": ["quality"] },
+        { "key": "incoming-qc", "name": "Incoming QC", "href": "/quality/incoming", "roles": ["Owner", "Admin", "QC", "InwardQC"], "desc": "Inspect GRN lots; a reading outside its band holds the lot.", "legacy": ["Incoming QC"], "keywords": ["inward qc", "grn lots"] },
+        { "key": "in-process-qc", "name": "In-process QC", "href": "/quality/stage", "roles": ["Owner", "Admin", "QC", "InProcessQC", "PlantManager"], "desc": "Winding, oven and process readings.", "legacy": ["In-process QC"], "keywords": ["stage qc", "winding", "oven"] },
+        { "key": "holds", "name": "Holds & inspections", "href": "/quality/results", "roles": ["Owner", "Admin", "QC", "InwardQC", "InProcessQC", "PlantManager", "Store", "Sales", "Dispatch"], "desc": "Held lots and cards, decisions, return to supplier.", "legacy": ["Holds & inspections"], "keywords": ["hold", "inspection", "results"] },
+        { "key": "complaints", "name": "Complaints", "href": "/quality/returns", "roles": ["Owner", "Admin", "QC", "PlantManager", "Store", "Sales", "Dispatch"], "desc": "Customer complaints and returns, followed to closure.", "legacy": ["Customer complaints"], "keywords": ["customer complaints", "returns", "rejection"] },
+        {
+          "key": "qc-rules", "name": "QC rules", "href": "/quality/material-standards", "roles": ["Owner", "Admin", "QC", "InwardQC"],
+          "desc": "Material standards, stage rules and the production season.", "legacy": ["Material standards", "Process stage rules", "Production season"], "keywords": ["material standards", "process stage rules", "production season", "tolerance", "bands"],
+          "tabs": [
+            { "name": "Material standards", "href": "/quality/material-standards", "roles": ["QC", "InwardQC"] },
+            { "name": "Stage rules", "href": "/quality/stage-rules", "roles": ["QC"] },
+            { "name": "Season", "href": "/settings/production-season", "ownerOnly": true }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "purchase",
+      "name": "Purchase",
+      "desc": "Plan purchases, open POs, purchase orders, arrivals, approvals and vendor bills.",
+      "pages": [
+        {
+          "key": "purchase-planner", "name": "Purchase planner", "href": "/purchase/scheduler", "roles": ["Owner", "Admin", "Store", "Planner", "PlantManager", "GRN"],
+          "desc": "Open PO balances, need per grade; book dated POs.", "legacy": ["Purchase planner"], "keywords": ["rm inward calendar", "mrp", "shortage", "call off"],
+          "tabs": [
+            { "name": "Planner", "href": "/purchase/scheduler", "roles": ["Store", "Planner", "PlantManager", "GRN"] },
+            { "name": "RM inward calendar", "href": "/purchase/scheduler/calendar", "roles": ["Store", "Planner", "PlantManager", "GRN"] }
+          ]
+        },
+        { "key": "open-pos", "name": "Open POs", "href": "/purchase/open-orders", "roles": ["Owner", "Admin", "Store", "Planner", "PlantManager", "GRN"], "desc": "Vendor agreements: rates, total kg, called off, balance.", "legacy": ["Open POs"], "keywords": ["open po", "blanket", "rate contract"] },
+        {
+          "key": "purchase-orders", "name": "Purchase orders", "href": "/purchase", "roles": ["Owner", "Admin", "Store", "Planner", "PlantManager"],
+          "desc": "Every PO, + New PO, print and revisions.", "legacy": ["Purchase orders", "Create purchase order"], "keywords": ["po", "create purchase order", "new po"],
+          "tabs": [
+            { "name": "Orders", "href": "/purchase" },
+            { "name": "+ New PO", "href": "/purchase/new" }
+          ]
+        },
+        { "key": "expected-arrivals", "name": "Expected arrivals", "href": "/purchase/supplier-deliveries", "roles": ["Owner", "Admin", "Store", "Planner", "PlantManager", "GRN"], "desc": "Overdue, today, this week; Make GRN.", "legacy": ["Expected arrivals"], "keywords": ["supplier deliveries", "arrivals", "make grn"] },
+        { "key": "approvals", "name": "Approvals", "href": "/purchase/approvals", "roles": ["Owner", "Admin"], "desc": "Arrivals, requisitions and PO revisions to approve.", "legacy": ["PO approvals"], "keywords": ["po approvals", "approve"] },
+        {
+          "key": "bills-claims", "name": "Bills & claims", "href": "/purchase/discrepancies", "roles": ["Owner", "Admin", "Store", "Accounts", "PlantManager"],
+          "desc": "Invoice differences and debit notes.", "legacy": ["Invoice differences", "Debit notes"], "keywords": ["invoice differences", "debit notes", "claims", "rate difference"],
+          "tabs": [
+            { "name": "Invoice differences", "href": "/purchase/discrepancies", "roles": ["Store", "Accounts", "PlantManager"] },
+            { "name": "Debit notes", "href": "/purchase/debit-notes", "roles": ["Accounts", "PlantManager"] }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "stores",
+      "name": "Stores",
+      "desc": "Goods inward, issue to the floor, stock, counts and the Doc Vault.",
+      "pages": [
+        {
+          "key": "goods-inward", "name": "Goods inward", "href": "/purchase/inward", "roles": ["Owner", "Admin", "Store", "PlantManager", "GRN", "Accounts", "InwardQC"],
+          "desc": "Receive goods, the GRN register, labels and GRN print.", "legacy": ["Goods inward"], "keywords": ["grn", "receipt", "inward", "reel label"],
+          "tabs": [
+            { "name": "Receive goods", "href": "/purchase/inward", "roles": ["Store", "PlantManager", "GRN"] },
+            { "name": "GRN register & labels", "href": "/purchase/receipts", "roles": ["Store", "PlantManager", "Accounts", "GRN", "InwardQC"] }
+          ]
+        },
+        {
+          "key": "issue-to-floor", "name": "Issue to floor", "href": "/inventory/reels/issue", "roles": ["Owner", "Admin", "Store", "PlantManager", "RMIssue", "Planner", "GRN"],
+          "desc": "Reels, coils and materials by shift; the history of every issue.", "legacy": ["Issue to floor"], "keywords": ["reel issue", "coil", "adhesive", "parchment"],
+          "tabs": [
+            { "name": "Reels & coils", "href": "/inventory/reels/issue", "roles": ["Store", "PlantManager", "RMIssue"] },
+            { "name": "Adhesive, parchment, packing", "href": "/inventory/production-issue", "roles": ["Store", "PlantManager", "RMIssue"] },
+            { "name": "Issue history", "href": "/inventory/issue-history", "roles": ["Store", "PlantManager", "RMIssue", "Planner", "GRN"] }
+          ]
+        },
+        {
+          "key": "stock", "name": "Stock", "href": "/inventory", "roles": ["Owner", "Admin", "Store", "Planner", "PlantManager", "GRN", "RMIssue", "Dispatch"],
+          "desc": "What is in stock and where, reel trace, alerts and reorder rules.", "legacy": ["Stock overview", "Stock alerts"], "keywords": ["stock overview", "inventory", "stock alerts", "reorder", "genealogy", "low stock"],
+          "tabs": [
+            { "name": "Overview", "href": "/inventory", "roles": ["Store", "Planner", "PlantManager", "GRN", "RMIssue"] },
+            { "name": "Materials", "href": "/inventory/items", "roles": ["Store", "Planner", "PlantManager", "GRN", "RMIssue"] },
+            { "name": "Reel trace", "href": "/inventory/genealogy", "roles": ["Store", "Planner", "PlantManager", "Dispatch", "GRN", "RMIssue"] },
+            { "name": "Alerts", "href": "/inventory/stock-alerts", "roles": ["Store", "Planner", "PlantManager"] },
+            { "name": "Reorder rules", "href": "/inventory/stock-alert-policies", "roles": ["PlantManager", "Store"] }
+          ]
+        },
+        {
+          "key": "counts-book", "name": "Counts & book", "href": "/inventory/stock-control", "roles": null,
+          "desc": "Counts, corrections, the stock book, locations and opening stock.", "legacy": ["Stock counts & book"], "keywords": ["stock count", "correction", "stock book", "rack", "locations", "opening stock"],
+          "tabs": [
+            { "name": "Counts", "href": "/inventory/stock-control?tab=counts", "also": ["/inventory/counts"], "defaultTab": true },
+            { "name": "Corrections", "href": "/inventory/stock-control?tab=corrections" },
+            { "name": "Stock book", "href": "/inventory/stock-control?tab=book" },
+            { "name": "Locations", "href": "/inventory/locations" },
+            { "name": "Opening stock", "href": "/inventory/opening-stock", "roles": ["Owner", "Admin"] }
+          ]
+        },
+        { "key": "doc-vault", "name": "Doc Vault", "href": "/documents", "roles": ["Owner", "Admin", "PlantManager", "Accounts", "Store", "GRN", "InwardQC", "QC", "Dispatch"], "desc": "Every bill, challan and photo.", "legacy": ["Doc Vault"], "keywords": ["documents", "bill", "challan", "photo"] },
+        { "key": "rm-costing", "name": "RM costing", "href": "/inventory/rm-costing", "roles": ["Owner", "Admin"], "desc": "Standard cost versions of raw materials.", "legacy": ["RM costing"], "keywords": ["cost", "standard cost"] }
+      ]
+    },
+    {
+      "key": "dispatch",
+      "name": "Dispatch & transport",
+      "desc": "Dispatch, trips, vehicle costs, the fleet and the gate.",
+      "pages": [
+        {
+          "key": "dispatch", "name": "Dispatch", "href": "/logistics/dispatch", "roles": ["Owner", "Admin", "Dispatch", "Sales", "Store", "PlantManager"],
+          "desc": "Packing handoff, boxes, challans; FG in without a card.", "legacy": ["Dispatch"], "keywords": ["challan", "packing", "boxes", "fg"],
+          "tabs": [
+            { "name": "Dispatch", "href": "/logistics/dispatch", "roles": ["Dispatch", "Sales", "Store"] },
+            { "name": "FG in without a job card", "href": "/inventory/fg-inward", "roles": ["PlantManager"] }
+          ]
+        },
+        { "key": "trips", "name": "Trips", "href": "/transport/trips", "roles": ["Transport", "Dispatch", "PlantManager"], "desc": "Open trips to close with km and expenses.", "legacy": ["Trips"], "keywords": ["trip", "km", "vehicle"] },
+        {
+          "key": "vehicle-costs", "name": "Vehicle costs", "href": "/transport/fuel", "roles": ["Transport", "PlantManager"],
+          "desc": "Fuel, maintenance, tyres, batteries and driver pay.", "legacy": ["Fuel", "Maintenance", "Driver pay"], "keywords": ["fuel", "maintenance", "driver pay", "tyres", "service"],
+          "tabs": [
+            { "name": "Fuel", "href": "/transport/fuel" },
+            { "name": "Maintenance", "href": "/transport/maintenance" },
+            { "name": "Driver pay", "href": "/transport/driver-pay" }
+          ]
+        },
+        {
+          "key": "vehicles-drivers", "name": "Vehicles & drivers", "href": "/masters/transport", "roles": ["Transport", "PlantManager"],
+          "desc": "Vehicles, drivers, transporters and fuel stations.", "legacy": ["Vehicles & drivers"], "keywords": ["fleet", "transporter", "fuel station"],
+          "tabs": [
+            { "name": "Vehicles", "href": "/masters/transport?tab=vehicles", "defaultTab": true },
+            { "name": "Drivers", "href": "/masters/transport?tab=drivers" },
+            { "name": "Transporters", "href": "/masters/transport?tab=transporters" },
+            { "name": "Fuel stations", "href": "/masters/transport?tab=stations" }
+          ]
+        },
+        {
+          "key": "gate", "name": "Gate", "href": "/gate", "roles": ["Owner", "Admin", "Watchman", "PlantManager", "Accounts"],
+          "desc": "Visitors, bills in, goods out; the bills inbox and the register.", "legacy": ["Gate"], "keywords": ["visitor", "watchman", "goods out", "bill in"],
+          "tabs": [
+            { "name": "Gate desk", "href": "/gate", "roles": ["Watchman", "PlantManager"] },
+            { "name": "Bills inbox", "href": "/gate/bills", "roles": ["Accounts", "PlantManager"] },
+            { "name": "Gate register", "href": "/gate/history", "roles": ["PlantManager"] },
+            { "name": "Gates & QR posters", "href": "/system/gates", "roles": ["Admin"] }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "reports",
+      "name": "Reports",
+      "desc": "Every report you may open, in one list.",
+      "pages": [
+        { "key": "all-reports", "name": "All reports", "href": "/workspace/reports", "reports": true, "isNew": true, "desc": "One searchable list of every report you may open, by area. Star the ones you use.", "legacy": [], "keywords": ["report", "analytics", "kpi"] }
+      ]
+    },
+    {
+      "key": "settings",
+      "name": "Settings",
+      "bottom": true,
+      "desc": "Masters, system setup, the job card layout and the audit trail.",
+      "pages": [
+        {
+          "key": "masters", "name": "Masters", "href": "/masters/papers", "roles": ["Owner", "Admin"],
+          "desc": "Materials, parties, people and time, and the lists.", "legacy": ["Masters"], "keywords": ["papers", "vendors", "customers", "employees", "reason codes"],
+          "tabs": [
+            { "name": "Papers", "href": "/masters/papers" },
+            { "name": "Mandrels", "href": "/masters/mandrels" },
+            { "name": "Tube sizes", "href": "/masters/tube-sizes" },
+            { "name": "Parchments", "href": "/masters/parchments" },
+            { "name": "Adhesives", "href": "/masters/adhesives" },
+            { "name": "Packaging", "href": "/masters/packaging" },
+            { "name": "Inward QC tolerances", "href": "/masters/inward-qc" },
+            { "name": "Physical tools", "href": "/masters/tools" },
+            { "name": "Customers", "href": "/masters/customers" },
+            { "name": "Vendors", "href": "/masters/vendors" },
+            { "name": "Contact directory", "href": "/masters/contact-directory" },
+            { "name": "Employees", "href": "/masters/employees" },
+            { "name": "Shifts", "href": "/masters/shifts" },
+            { "name": "Holidays", "href": "/masters/holidays" },
+            { "name": "Reason codes", "href": "/masters/reason-codes" },
+            { "name": "Order close reasons", "href": "/masters/order-close-reasons" },
+            { "name": "Transport", "href": "/masters/transport" }
+          ]
+        },
+        {
+          "key": "system", "name": "System", "href": "/system/users", "roles": ["Owner", "Admin"],
+          "desc": "Users, roles, plants, gates, machines and background jobs.", "legacy": ["System"], "keywords": ["users", "roles", "plants", "machines", "scheduler"],
+          "tabs": [
+            { "name": "Users", "href": "/system/users" },
+            { "name": "Roles & access", "href": "/system/roles" },
+            { "name": "Plants", "href": "/system/plants" },
+            { "name": "Gates", "href": "/system/gates" },
+            { "name": "Machines", "href": "/system/machines" },
+            { "name": "Background jobs", "href": "/system/scheduler" }
+          ]
+        },
+        { "key": "job-card-layout", "name": "Job card layout", "href": "/system/job-card-layout", "roles": ["Owner", "Admin"], "isNew": true, "desc": "Header fields, sections and print options of the job card.", "legacy": [], "keywords": ["job card print", "layout", "design"] },
+        { "key": "audit", "name": "Audit", "href": "/system/audit", "roles": ["Owner", "Admin"], "desc": "Who changed what, and when.", "legacy": ["Audit"], "keywords": ["trail", "log", "history"] }
+      ]
+    }
+  ],
+  "guide": { "key": "guide", "name": "Guide", "href": "/help", "roles": null, "legacy": ["Guide"] },
+  "reports": [
+    { "key": "intelligence", "name": "Intelligence", "href": "/analytics", "area": "home", "roles": ["Owner", "Admin", "Planner", "PlantManager", "Store", "Dispatch", "Sales", "QC"], "desc": "Live KPIs for the period and the report library.", "legacy": "Intelligence" },
+    { "key": "owner-pack", "name": "Owner daily pack", "href": "/reports/owner", "area": "home", "roles": ["Owner", "Admin"], "desc": "Board pack: order book, dispatch, OTIF, production, stock.", "legacy": "Owner daily pack" },
+    { "key": "operations-command", "name": "Operations command", "href": "/reports/operations", "area": "production", "roles": ["PlantManager", "Planner"], "desc": "Stage throughput, adherence and blockers.", "legacy": "Operations command" },
+    { "key": "throughput", "name": "Throughput", "href": "/reports/production", "area": "production", "roles": ["PlantManager", "Planner"], "desc": "Output per stage and per machine.", "legacy": "Throughput" },
+    { "key": "planning-performance", "name": "Planning performance", "href": "/reports/planning", "area": "production", "roles": ["PlantManager", "Planner"], "desc": "How well the plan held: slots done in their shift, machine load, missed slots.", "legacy": "Planning performance" },
+    { "key": "plan-vs-actual", "name": "Plan vs actual", "href": "/reports/plan-vs-actual", "area": "production", "roles": ["PlantManager", "Planner"], "desc": "Did each run happen on the planned day, shift and machine?", "legacy": "Plan vs actual" },
+    { "key": "employee-performance", "name": "Employee performance", "href": "/reports/employees", "area": "production", "roles": ["Owner", "Admin", "PlantManager", "Planner"], "desc": "Per operator: runs, made, good, rejected, flagged QC readings and shifts.", "legacy": "Employee performance" },
+    { "key": "tooling-ledger", "name": "Tooling ledger", "href": "/reports/tooling", "area": "production", "roles": ["PlantManager"], "desc": "Tool assets, grinding and the usage trail.", "legacy": "Tooling ledger" },
+    { "key": "sales-pulse", "name": "Sales pulse", "href": "/reports/sales", "area": "sales", "roles": ["Sales", "PlantManager"], "desc": "Order flow, OTIF, lead time and customers.", "legacy": "Sales pulse" },
+    { "key": "customer-360", "name": "Customer 360", "href": "/reports/customer-360", "area": "sales", "roles": ["Sales"], "desc": "Per customer: demand, delivery and risk.", "legacy": "Customer 360" },
+    { "key": "quality-analytics", "name": "Quality analytics", "href": "/reports/quality", "area": "quality", "roles": ["QC", "InwardQC", "PlantManager"], "desc": "Pass rates by stage and material, flagged readings, holds and complaints.", "legacy": "Quality analytics" },
+    { "key": "supplier-reels", "name": "Supplier & reels", "href": "/reports/loss", "area": "purchase", "roles": ["Store", "PlantManager"], "desc": "Supplier and reel performance, losses.", "legacy": "Supplier & reels" },
+    { "key": "purchase-reports", "name": "Purchase reports", "href": "/purchase/registers", "area": "purchase", "roles": ["Owner", "Admin", "Store", "Accounts", "Planner", "PlantManager"], "desc": "Excel exports and printable purchase registers.", "legacy": "Purchase reports" },
+    { "key": "inventory-intelligence", "name": "Inventory intelligence", "href": "/reports/inventory", "area": "stores", "roles": ["Store", "Planner", "PlantManager"], "desc": "Stock value, ageing and velocity.", "legacy": "Inventory intelligence" },
+    { "key": "slitting-report", "name": "Slitting report", "href": "/reports/slitting", "area": "stores", "roles": ["Store", "PlantManager", "Planner"], "desc": "Reels to the slitter: coils made, wastage and pending slitting cards.", "legacy": "Slitting report" },
+    { "key": "dispatch-sla", "name": "Dispatch & SLA", "href": "/reports/dispatch", "area": "dispatch", "roles": ["Dispatch", "Sales"], "desc": "Dispatch volume, readiness and SLA.", "legacy": "Dispatch & SLA" },
+    {
+      "key": "transport-reports", "name": "Transport reports", "href": "/transport/reports", "area": "dispatch", "roles": ["Transport", "PlantManager", "Accounts"], "desc": "₹/kg per customer, cost per vehicle, mileage, km, tyre life, transporter payable.", "legacy": "Reports",
+      "tabs": [
+        { "name": "₹/kg per customer", "href": "/transport/reports?report=customer-cost" },
+        { "name": "Cost per vehicle", "href": "/transport/reports?report=vehicle-monthly" },
+        { "name": "Mileage", "href": "/transport/reports?report=mileage" },
+        { "name": "Km run", "href": "/transport/reports?report=km" },
+        { "name": "Driver benefit", "href": "/transport/reports?report=driver-benefit" },
+        { "name": "Maintenance history", "href": "/transport/reports?report=maintenance-history" },
+        { "name": "Tyre life", "href": "/transport/reports?report=tyre-life" },
+        { "name": "Transporter payable", "href": "/transport/reports?report=transporter-payable" }
+      ]
+    }
+  ],
+  "defaultShortcuts": {
+    "Owner": ["/reports/owner", "/purchase/approvals", "/sales-orders", "/production/job-cards"],
+    "Admin": ["/system/users", "/masters/papers", "/purchase/approvals", "/production/job-cards"],
+    "PlantManager": ["/production/job-cards", "/planning/board", "/quality", "/logistics/dispatch"],
+    "Planner": ["/planning/board", "/sales-orders", "/purchase/scheduler"],
+    "Store": ["/purchase/inward", "/inventory/reels/issue", "/inventory"],
+    "GRN": ["/purchase/inward", "/purchase/supplier-deliveries"],
+    "RMIssue": ["/inventory/reels/issue", "/inventory"],
+    "QC": ["/quality", "/quality/stage"],
+    "InwardQC": ["/quality/incoming", "/purchase/inward"],
+    "InProcessQC": ["/quality", "/quality/stage"],
+    "Sales": ["/sales-orders", "/logistics/dispatch"],
+    "Dispatch": ["/logistics/dispatch", "/transport/trips"],
+    "Transport": ["/transport/trips", "/transport/fuel"],
+    "Accounts": ["/purchase/discrepancies", "/gate"],
+    "Operator": ["/production/entry", "/production/entry?mode=qc", "/production/job-cards"],
+    "Watchman": ["/gate"]
+  }
+}
