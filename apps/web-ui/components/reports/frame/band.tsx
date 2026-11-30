@@ -7,6 +7,7 @@ import Link from "next/link"
 import { DataLine, type DataNote } from "@/components/reports/kpi-info"
 import { cn } from "@/lib/utils"
 
+import { unitWord } from "./format"
 import { Skeleton } from "./motion"
 import { PartError, type PartState } from "./states"
 
@@ -18,6 +19,12 @@ export type HeadlineChip = {
   detail?: ReactNode
   tone?: "alert" | "warn" | "good" | null
   href?: string
+}
+
+/** "1 card", not "1 cards": the chip's value is words, so read it back as a number. */
+function chipUnit(chip: HeadlineChip): string {
+  const text = typeof chip.value === "number" || typeof chip.value === "string" ? String(chip.value).replace(/,/g, "") : ""
+  return unitWord(chip.unit || "", text !== "" && Number.isFinite(Number(text)) ? Number(text) : null)
 }
 
 /**
@@ -50,13 +57,14 @@ export function HeadlineBand({ title, sentence, chips, state, className }: {
               ) : (
                 <span className={cn("block whitespace-nowrap text-[16px] font-extrabold tabular-nums", chip.tone === "alert" && "text-signal-rose-ink", chip.tone === "warn" && "text-signal-amber-ink", chip.tone === "good" && "text-signal-emerald-ink")}>
                   {chip.value}
-                  {chip.unit ? <small className="ml-1 text-[12px] font-semibold text-muted-foreground">{chip.unit}</small> : null}
+                  {chip.unit ? <small className="ml-1 text-[12px] font-semibold text-muted-foreground">{chipUnit(chip)}</small> : null}
                 </span>
               )}
               {chip.detail && !state?.loading ? <span className="block text-[12px] leading-5 text-muted-foreground">{chip.detail}</span> : null}
             </>
           )
-          const cell = cn("min-w-0 flex-[1_1_150px] px-4 py-2.5", index < chips.length - 1 && "border-r border-border", "max-sm:basis-1/2 max-sm:border-b max-sm:[&:nth-last-child(-n+2)]:border-b-0")
+          // six chips fit beside the title on a laptop at 150 px; more get narrower cells so none wraps alone
+          const cell = cn("min-w-0 px-4 py-2.5", chips.length > 6 ? "flex-[1_1_112px] px-3" : "flex-[1_1_150px]", index < chips.length - 1 && "border-r border-border", "max-sm:basis-1/2 max-sm:border-b max-sm:[&:nth-last-child(-n+2)]:border-b-0")
           return chip.href && !state?.loading ? (
             <Link key={chip.label} href={chip.href} className={cn(cell, "rf-row rf-focus")}>{body}</Link>
           ) : (

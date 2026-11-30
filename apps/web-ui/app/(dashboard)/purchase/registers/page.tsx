@@ -45,8 +45,10 @@ type Row = Record<string, unknown>
 const DATE_KEYS = ["received_date", "po_date", "inward_date", "note_date", "date", "plan_date", "effective_date", "created_at"]
 const IDENTITY = ["grn_no", "po_no", "at_no", "debit_note_no", "item_code", "plan"]
 const isoDay = (value: unknown) => (typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : null)
+// Register columns come from the server's keys: say them as words, with the trade's own short forms.
+const HEADER_WORDS: Record<string, string> = { grn: "GRN", po: "PO", gst: "GST", gstin: "GSTIN", ait: "AIT", at: "AT", qc: "QC", moq: "MOQ", rm: "RM", fg: "FG", uom: "Unit", inr: "₹", id: "ID", no: "no.", kg: "kg" }
 const header = (column: string) => {
-  const text = column.replace(/_/g, " ").replace(/\bno\b/i, "no.").replace(/\bkg\b/i, "kg")
+  const text = column.split("_").filter(Boolean).map((part) => HEADER_WORDS[part.toLowerCase()] ?? part.toLowerCase()).join(" ")
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
 function cellText(column: string, value: unknown): string {
@@ -55,7 +57,9 @@ function cellText(column: string, value: unknown): string {
   const day = isoDay(value)
   if (day && (column.endsWith("_date") || column.endsWith("_at") || column === "date")) return dateWords(day)
   if (typeof value === "number") return num(value, 2)
-  if (typeof value === "string" && /^[A-Z][A-Z0-9_]+$/.test(value) && value.includes("_")) return words(value)
+  if (typeof value === "string" && /(^|_)(uom|unit)$/.test(column)) return value.toLowerCase()
+  // status / kind codes (PO_LINKED, MANUAL, QC_HOLD) as words; codes with digits (AIT numbers, item codes) stay
+  if (typeof value === "string" && /^[A-Z][A-Z_]+$/.test(value) && value.length > 2 && !column.endsWith("_code") && !column.endsWith("_no")) return words(value)
   return String(value)
 }
 

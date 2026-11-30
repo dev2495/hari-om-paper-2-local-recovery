@@ -27,6 +27,7 @@ import {
   type PartState,
 } from "@/components/reports/frame"
 import { useExceptionReport } from "@/hooks/use-analytics"
+import { canonicalShift } from "@/lib/shift"
 import { useSalesOrderAggregates } from "@/hooks/use-sales"
 
 type Kind = "all" | "late" | "stopped" | "held" | "short" | "review" | "expiring"
@@ -188,7 +189,7 @@ export function ExceptionsReport() {
                   { key: "check", header: "Check", card: "title", cell: (row: any) => row.check || "Review", sortValue: (row: any) => row.check },
                   { key: "card", header: "Job card", card: "meta", cell: (row: any) => row.job_card_no || "—", sortValue: (row: any) => row.job_card_no },
                   { key: "stage", header: "Stage", card: "fact", cell: (row: any) => stageWords(row.stage) },
-                  { key: "date", header: "Date", card: "fact", cell: (row: any) => `${dateWords(row.business_date)}${row.shift_code ? ` · shift ${row.shift_code}` : ""}`, sortValue: (row: any) => isoDay(row.business_date) },
+                  { key: "date", header: "Date", card: "fact", cell: (row: any) => `${dateWords(row.business_date)}${canonicalShift(row.shift_code) ? ` · Shift ${canonicalShift(row.shift_code).slice(-1)}` : row.shift_code ? ` · ${row.shift_code}` : ""}`, sortValue: (row: any) => isoDay(row.business_date) },
                   { key: "who", header: "Operator", hideBelow: "md", cell: (row: any) => row.operator_name || "—" },
                   { key: "why", header: "Note", hideBelow: "lg", cell: (row: any) => row.reason || "—" },
                 ]} />
