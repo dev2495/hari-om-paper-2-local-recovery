@@ -108,6 +108,9 @@ app.include_router(reports.router)
 app.include_router(deep_cuts.router)
 app.include_router(jobs.router)
 app.include_router(mrp.router)
+# 30 Nov Reports R4: Suppliers & paper (/reports/suppliers).
+from src.routers import material as _material_r4  # noqa: E402
+app.include_router(_material_r4.router)
 
 
 @app.on_event("startup")
