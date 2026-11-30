@@ -199,14 +199,14 @@ export function FlowChart({ weeks, expected }: { weeks: StockSummary["flow_weeks
   const expectedWords = expected.map((row) => `${row.label}: ${kg(row.kg)} due${row.overdue_kg ? ` (${kg(row.overdue_kg)} overdue)` : ""}`).join(" · ")
   return (
     <>
-      <div className="h-[210px]" role="img" aria-label={`Paper received and issued per week, in kg. ${expectedWords}`}>
+      <div className="h-[270px]" role="img" aria-label={`Paper received and issued per week, in kg. ${expectedWords}`}>
         {nothing ? (
           <p className="grid h-full place-items-center text-[13px] text-muted-foreground">No paper received or issued in the last 5 weeks.</p>
         ) : (
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={data} margin={{ top: 6, right: 4, left: 0, bottom: 0 }} barGap={2}>
               <CartesianGrid vertical={false} strokeDasharray="3 3" stroke="hsl(var(--chart-grid))" />
-              <XAxis dataKey="label" tick={{ fontSize: 10.5, fill: "hsl(var(--muted-foreground))" }} tickLine={false} axisLine={false} interval={0} />
+              <XAxis dataKey="label" tick={{ fontSize: 10.5, fill: "hsl(var(--muted-foreground))" }} tickLine={false} axisLine={false} interval={0} angle={-35} textAnchor="end" height={84} />
               <YAxis tick={{ fontSize: 10.5, fill: "hsl(var(--muted-foreground))" }} tickLine={false} axisLine={false} width={44} tickFormatter={(value) => (Number(value) >= 1000 ? `${num(Number(value) / 1000)}t` : num(value))} />
               <Tooltip cursor={{ fill: "hsl(var(--muted) / .6)" }} content={<ChartTooltip />} />
               <Bar dataKey="Received" fill={STOCK_COLORS.received} radius={[3, 3, 0, 0]} maxBarSize={22} />
@@ -235,6 +235,7 @@ export function HealthDonut({ health }: { health: StockSummary["health"] }) {
   return (
     <Donut
       size={150}
+      stacked
       centerLabel="usable"
       centerValue={total > 0 ? `${num((health.usable_kg / total) * 100)}%` : "—"}
       format={(value) => kg(value)}
@@ -384,9 +385,9 @@ export function MovementsTable({ rows, today }: { rows: StockMovement[]; today?:
             {rows.map((row, index) => (
               <tr key={`${row.kind}-${row.at}-${index}`}>
                 <td className="whitespace-nowrap px-2 py-2 text-muted-foreground">{whenIst(row.at, today)}</td>
-                <td className="px-2 py-2">{row.what}</td>
+                <td className="min-w-[13rem] px-2 py-2">{row.what}</td>
                 <td className={cn("whitespace-nowrap px-2 py-2 text-right font-semibold tabular-nums", tone(row))}>{signedQty(row)}</td>
-                <td className="max-w-[220px] truncate px-2 py-2">
+                <td className="max-w-[150px] truncate px-2 py-2" title={row.document || undefined}>
                   <Link href={row.href} className="text-primary hover:underline">{row.document || "Stock book"}</Link>
                 </td>
               </tr>

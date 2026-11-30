@@ -40,8 +40,10 @@ export function RadialGauge({ value, label, detail, color = "hsl(var(--chart-1))
 export type DonutSlice = { label: string; value: number; color: string; href?: string }
 
 /** SVG donut with animated sweep, hover focus and an interactive legend. */
-export function Donut({ slices, centerLabel, centerValue, size = 168, format = (value: number) => value.toLocaleString("en-IN") }: {
+export function Donut({ slices, centerLabel, centerValue, size = 168, format = (value: number) => value.toLocaleString("en-IN"), stacked = false }: {
   slices: DonutSlice[]; centerLabel: string; centerValue?: string; size?: number; format?: (value: number) => string
+  /** Legend always under the ring (narrow cards, e.g. a third of the page). */
+  stacked?: boolean
 }) {
   const uid = useId().replace(/:/g, "")
   const [focus, setFocus] = useState<number | null>(null)
@@ -56,7 +58,7 @@ export function Donut({ slices, centerLabel, centerValue, size = 168, format = (
     return <p className="py-10 text-center text-[13px] text-muted-foreground">Nothing to show for this period.</p>
   }
   return (
-    <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-center">
+    <div className={cn("flex flex-col items-center gap-4", !stacked && "sm:flex-row sm:items-center")}>
       <div className="relative shrink-0" style={{ width: size, height: size }}>
         <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90" role="img" aria-label={`${centerLabel}: ${data.map((slice) => `${slice.label} ${format(slice.value)}`).join(", ")}`}>
           <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="hsl(var(--muted))" strokeWidth={stroke} />
@@ -99,7 +101,7 @@ export function Donut({ slices, centerLabel, centerValue, size = 168, format = (
             <>
               <span className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: slice.color }} />
               <span className="min-w-0 flex-1 truncate text-foreground/85">{slice.label}</span>
-              <span className="font-semibold tabular-nums">{format(slice.value)}</span>
+              <span className="whitespace-nowrap font-semibold tabular-nums">{format(slice.value)}</span>
               <span className="w-11 text-right text-[11.5px] tabular-nums text-muted-foreground">{share.toLocaleString("en-IN", { maximumFractionDigits: 0 })}%</span>
             </>
           )
