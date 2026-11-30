@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { useAuth } from "@/context/AuthContext"
 import { useCreateMachine, useDeleteMachine, useMachines, useUpdateMachine } from "@/hooks/use-master-data"
 import { Building2, Factory, PowerOff, RotateCcw, Users2, Wrench } from "lucide-react"
+import { ovenActualText, useOvenBatchActuals } from "@/components/system/oven-batch-time"
 
 function SystemSetupNav() {
     const items = [
@@ -54,7 +55,7 @@ function capacitySummary(row: any) {
         const batchSize = Number(row.batch_bamboo_capacity || 0)
         const cycleHours = Number(row.cycle_time_hours || 0)
         const bambooPerShift = value * batchSize
-        return `${value || "-"} batch cycles/shift · ${batchSize || "-"} bamboo/batch · ${cycleHours || "-"}h cycle · ${bambooPerShift || 0} bamboo/shift · ${(bambooPerShift * 2) || 0} bamboo/day`
+        return `${value || "-"} batches/shift · ${batchSize || "-"} bamboo/batch · ${cycleHours || "-"} h per batch (oven batch time) · ${bambooPerShift || 0} bamboo/shift · ${(bambooPerShift * 2) || 0} bamboo/day`
     }
     if (department === "WINDER") return `${value || "-"} meters/shift · ${daily || 0} meters/day`
     if (department === "SLITTING") return `${value || "-"} reels/shift · ${daily || 0} reels/day`
@@ -68,6 +69,7 @@ export default function MachinesPage() {
     const updateMutation = useUpdateMachine()
     const deleteMutation = useDeleteMachine()
     const writeBlocked = activePlant === "ALL"
+    const ovenActuals = useOvenBatchActuals(30, (Array.isArray(data) ? data : []).some((row: any) => String(row?.department || "").toUpperCase() === "OVEN"))
 
     const setMachineState = (row: any, state: "UP" | "MAINT" | "DOWN" | "DISABLED") => {
         const disabled = state === "DISABLED"
@@ -87,7 +89,13 @@ export default function MachinesPage() {
         {
             header: "Capacity",
             accessorKey: "capacity_value",
-            render: (_val: any, row: any) => <span className="text-sm leading-6 text-muted-foreground">{capacitySummary(row)}</span>,
+            render: (_val: any, row: any) => (
+                <span className="text-sm leading-6 text-muted-foreground">
+                    {capacitySummary(row)}
+                    {/* 30 Nov 2026 (plan section 6): the real average from the oven log, to correct the master. */}
+                    {String(row.department || "").toUpperCase() === "OVEN" ? <span className="block text-xs text-foreground/80" data-testid="machine-oven-actual">{ovenActualText(ovenActuals.data?.machines?.[String(row.id)])}</span> : null}
+                </span>
+            ),
         },
         {
             header: "Status",

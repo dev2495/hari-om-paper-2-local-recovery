@@ -9,7 +9,7 @@ import { useAuth } from "@/context/AuthContext"
 import { useVendors } from "@/hooks/use-master-data"
 import { usePlants } from "@/hooks/use-system"
 import { buildScanUrl } from "@/lib/app-url"
-import { fitSize, labelHeading, millName, type PlantReelFacts } from "@/lib/reel-label"
+import { fitSize, gsmNumber, labelHeading, millName, type PlantReelFacts } from "@/lib/reel-label"
 
 /** The plant heading and the mill names the labels of this plant print (plant master, vendor master). */
 export function usePlantLabelContext() {
@@ -52,7 +52,7 @@ export function PlantReelLabel({ facts, qrValue, heading, mill }: { facts: Plant
         <Cell size={4.1} style={{ gridColumn: "3 / -1" }}>GSM</Cell>
         <Cell size={fitSize(facts.plybond, 7.4, 21)} testId="reel-label-plybond">{value(facts.plybond)}</Cell>
         <Cell size={fitSize(facts.variety, 7, 30)} testId="reel-label-variety">{value(facts.variety)}</Cell>
-        <Cell size={fitSize(facts.gsm, 6.6, 43)} style={{ gridColumn: "3 / -1" }} testId="reel-label-gsm">{value(facts.gsm)}</Cell>
+        <Cell size={fitSize(gsmNumber(facts.gsm), 6.6, 43)} style={{ gridColumn: "3 / -1" }} testId="reel-label-gsm">{gsmNumber(facts.gsm)}</Cell>
         <Cell size={fitSize("ROLL NO.", 4.1, 21)}>ROLL NO.</Cell>
         <Cell size={fitSize(facts.roll_no, 6.6, 49)} style={{ gridColumn: "2 / span 2" }} testId="reel-label-roll">{value(facts.roll_no)}</Cell>
         <div className="plant-reel-label__cell plant-reel-label__qr">

@@ -63,8 +63,8 @@ def test_label_lines_are_the_plant_layout_and_nothing_more():
     facts = reel_label_facts(None, _reel(), item)["facts"]
     assert facts["serial"] == "AIT 06243"
     assert (facts["mill"], facts["invoice_no"], facts["received_date"]) == ("AKSHAT", "2525", "28-Oct-26")
-    # GSM prints the variety (paper code) when incoming QC has not measured it, as the plant's label does.
-    assert (facts["plybond"], facts["variety"], facts["gsm"]) == ("400", "351", "351")
+    # 30 Nov 2026 (plan section 5): VARIETY is our material code, GSM only the grade's GSM number.
+    assert (facts["plybond"], facts["variety"], facts["gsm"]) == ("400", "351", "350")
     assert (facts["roll_no"], facts["weight_kg"]) == ("65686", "1161")
     assert not any("(spec)" in value for value in facts.values())
     assert {"bf", "width_mm", "item", "reel_no"}.isdisjoint(facts)
@@ -76,6 +76,19 @@ def test_a_challan_only_receipt_prints_the_challan_number_and_old_reels_have_no_
     assert facts["invoice_no"] == "VPI/1686/2026-27"
     assert facts["mill"] == "" and facts["vendor"] == "Akshat Paper Mills Pvt Ltd"
     assert facts["plybond"] == ""  # nobody gave a polybond: blank, never 0
+    assert facts["gsm"] == "350"  # no GSM in the master: the GSM saved on the reel at inward
+
+
+def test_label_gsm_is_the_grade_number_never_text_and_variety_is_our_code():
+    # The mill's variety stays on the reel record; a reel with no GSM number anywhere prints a blank GSM.
+    reel = _reel(gsm=None, inward_metadata={"amigo_no": "AIT 06397", "mill_variety": "350CEDAR"})
+    facts = reel_label_facts(None, reel, SimpleNamespace(item_code="KRAFT-230-100BF", name="Kraft 230", qc_nominals={}))["facts"]
+    assert (facts["variety"], facts["gsm"]) == ("KRAFT-230-100BF", "")
+    facts = reel_label_facts(None, reel, SimpleNamespace(item_code="KRAFT-230-100BF", name="Kraft 230", qc_nominals={"gsm": 230.0}))["facts"]
+    assert (facts["variety"], facts["gsm"]) == ("KRAFT-230-100BF", "230")
+    # The paper master snapshot kept at inward is used when the material has no GSM now.
+    reel = _reel(gsm=None, inward_metadata={"amigo_no": "AIT 06398", "paper_master_snapshot": {"gsm": "301"}})
+    assert reel_label_facts(None, reel, SimpleNamespace(item_code="K301", name="Kraft 301", qc_nominals={}))["facts"]["gsm"] == "301"
 
 
 def test_pdf_label_prints_the_plant_rows_and_no_old_words(monkeypatch):

@@ -100,8 +100,8 @@ def test_owner_sets_the_next_number_once_then_receipts_count_on_from_it():
         # The plant label's lines, worked out at print time.
         facts = receipt["created_lots"][0]["label"]["facts"]
         assert facts == {**facts, "serial": "AIT 06280", "mill": "AKSHAT", "invoice_no": "2525", "received_date": "28-Oct-26",
-                         "plybond": "400", "variety": "351", "gsm": "351", "roll_no": "65686", "weight_kg": "1161", "form": "REEL"}
-        # Incoming QC measured GSM: the label prints the measured average instead of the variety.
+                         "plybond": "400", "variety": "351", "gsm": "350", "roll_no": "65686", "weight_kg": "1161", "form": "REEL"}
+        # Incoming QC measured GSM: it stays on the QC record; the label keeps the grade's GSM (plan section 5).
         reel.actual_qty = reel.inward_weight_kg  # 6 Nov 2026: Accept needs QC's actual weight first
         db.commit()
         with patch("src.routers.quality.emit_audit_event", create=True):
@@ -109,7 +109,7 @@ def test_owner_sets_the_next_number_once_then_receipts_count_on_from_it():
                                                               readings={"gsm": 353, "ply_bond": 410}), db, plant, QC)
         db.expire_all()
         lot = next(row for row in get_governed_receipt(uuid.UUID(receipt["id"]), db, plant, MAKER)["lots"] if row["id"] == str(reel.id))
-        assert lot["label"]["facts"]["gsm"] == "353" and lot["label"]["facts"]["plybond"] == "410"
+        assert lot["label"]["facts"]["gsm"] == "350" and lot["label"]["facts"]["plybond"] == "410"
 
         # After serials are on reels the number can only go up, never down; each change is kept.
         with pytest.raises(HTTPException) as lower:

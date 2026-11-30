@@ -1278,6 +1278,11 @@ app.include_router(dispatch.router)
 app.include_router(reservations.router)
 app.include_router(locations.router)
 app.include_router(purchase.router)
+# 30 Nov Stream A: GRN print with reels (+ grn_print_log, alembic 020_grn_print_log) and vendor material facts
+# (last rate / last received per vendor and material, purchase history for the vendor materials seed).
+from .routers import grn_print, vendor_material_facts  # noqa: E402
+app.include_router(grn_print.router)
+app.include_router(vendor_material_facts.router)
 from .routers import purchase_open; app.include_router(purchase_open.router)  # noqa: E402,E702 open POs (R2, 29 Nov 2026)
 app.include_router(requisitions.router)
 from .routers import manual_receipts  # registers routes on the shared procurement router

@@ -13,6 +13,8 @@ import { ProcurementShell, Field, MessageBar, WorkPanel, areaClass, fieldClass, 
 import { ReasonPicker, useReasonChoice } from "@/components/reasons"
 import { useInventoryItems } from "@/hooks/use-inventory"
 import { useVendors } from "@/hooks/use-master-data"
+import { useVendorMaterialScope } from "@/hooks/use-vendor-materials"
+import { LastRateHint, NoLinksHint, NotSuppliedHint, VendorMaterialSelect } from "@/components/procurement/vendor-material-select"
 import { useOpenOrder } from "@/hooks/use-open-orders"
 import { api, purchaseApi } from "@/lib/api"
 import { vendorAddress } from "@/lib/party-formats"
@@ -94,6 +96,8 @@ export default function PurchaseOrderEditor({ orderId }: { orderId?: string }) {
   const [lines, setLines] = useState<LineDraft[]>([emptyLine()])
   const [error, setError] = useState("")
   const selectedVendor = vendors.find((vendor: any) => String(vendor.id) === header.supplier_id)
+  // The picked vendor's own materials first (30 Nov 2026, plan section 3); a dated PO keeps its open PO's grades.
+  const materialScope = useVendorMaterialScope(header.supplier_id || null)
   const quantities = Object.entries(lines.reduce((totals, line) => ({ ...totals, [line.uom]: (totals[line.uom] || 0) + Number(line.qty_ordered || 0) }), {} as Record<string, number>)).map(([uom, qty]) => `${qty.toLocaleString("en-IN")} ${unitWord(uom)}`).join(" + ")
   const totalValue = lines.reduce((sum, line) => sum + Number(line.qty_ordered || 0) * Number(line.unit_cost || 0), 0)
 
@@ -195,15 +199,21 @@ export default function PurchaseOrderEditor({ orderId }: { orderId?: string }) {
 
         <WorkPanel title="Material lines" description="One line for each material and rate. Goods inward receives against the ordered quantity of each line."
           action={<button type="button" className={secondaryButton} onClick={() => setLines((current) => [...current, emptyLine()])}><Plus className="h-4 w-4" /> Add line</button>}>
+          {!dated ? <NoLinksHint scope={materialScope} className="mb-3" /> : null}
           {itemsQuery.isError ? <MessageBar tone="error">Materials could not be loaded: {String((itemsQuery.error as any)?.response?.data?.detail || (itemsQuery.error as any)?.message || "server error")}. Retry by reloading the page.</MessageBar> : null}
           <div className="space-y-4">{lines.map((line, index) => (
             <article key={line.key} className="rounded-xl border border-border bg-muted/60 p-4">
               <div className="mb-3 flex items-center justify-between"><h3 className="text-sm font-semibold text-foreground">Line {index + 1}</h3><button type="button" aria-label={`Remove line ${index + 1}`} disabled={lines.length === 1 || Boolean(existing?.lines.find((row: any) => row.logical_line_id === line.logical_line_id)?.qty_received)} onClick={() => setLines((current) => current.filter((row) => row.key !== line.key))} className="flex h-11 w-11 items-center justify-center rounded-lg sm:h-10 sm:w-10 text-muted-foreground hover:bg-signal-rose-soft hover:text-signal-rose-ink disabled:opacity-30"><Trash2 className="h-4 w-4" /></button></div>
               <div className={`grid gap-3 md:grid-cols-2 ${orderId ? "xl:grid-cols-5" : "xl:grid-cols-6"}`}>
-                <Field label="Material" hint={dated ? "grades of the open PO" : undefined}><select className={inputClass} required aria-label={`Line ${index + 1} material`} disabled={dated && Boolean(line.logical_line_id)} value={line.item_id} onChange={(e) => { const item = items.find((row: any) => String(row.id) === e.target.value); const agreed = dated ? openLineByItem[e.target.value]?.rate : undefined; setLine(line.key, { item_id: e.target.value, description: item?.name || line.description, uom: item?.uom || "KG", ...(dated ? { unit_cost: agreed === null || agreed === undefined ? "0" : String(agreed) } : {}) }) }}><option value="">{itemsQuery.isLoading || (dated && openOrderQuery.isLoading) ? "Loading materials…" : items.length ? "Select material" : dated ? "No grade of the open PO" : "No materials yet — add them in Masters"}</option>{items.map((item: any) => <option key={item.id} value={item.id}>{item.item_code} · {item.name}</option>)}</select></Field>
+                <Field label="Material" hint={dated ? "grades of the open PO" : undefined}>{dated
+                  ? <select className={inputClass} required aria-label={`Line ${index + 1} material`} disabled={dated && Boolean(line.logical_line_id)} value={line.item_id} onChange={(e) => { const item = items.find((row: any) => String(row.id) === e.target.value); const agreed = dated ? openLineByItem[e.target.value]?.rate : undefined; setLine(line.key, { item_id: e.target.value, description: item?.name || line.description, uom: item?.uom || "KG", ...(dated ? { unit_cost: agreed === null || agreed === undefined ? "0" : String(agreed) } : {}) }) }}><option value="">{itemsQuery.isLoading || openOrderQuery.isLoading ? "Loading materials…" : items.length ? "Select material" : "No grade of the open PO"}</option>{items.map((item: any) => <option key={item.id} value={item.id}>{item.item_code} · {item.name}</option>)}</select>
+                  : <VendorMaterialSelect scope={materialScope} items={items} vendorName={selectedVendor?.name} className={inputClass} required ariaLabel={`Line ${index + 1} material`} value={line.item_id}
+                      placeholder={itemsQuery.isLoading ? "Loading materials…" : items.length ? "Select material" : "No materials yet — add them in Masters"} optionLabel={(item) => `${item.item_code} · ${item.name}`}
+                      onChange={(itemId, item) => setLine(line.key, { item_id: itemId, description: item?.name || line.description, uom: item?.uom || "KG" })} />}
+                  {!dated ? <NotSuppliedHint scope={materialScope} item={items.find((row: any) => String(row.id) === line.item_id)} vendorName={selectedVendor?.name} /> : null}</Field>
                 <Field label="Description"><input className={inputClass} value={line.description} onChange={(e) => setLine(line.key, { description: e.target.value })} /></Field>
                 <Field label={`Ordered quantity · ${unitWord(line.uom)}`}><input aria-label={`Line ${index + 1} ordered quantity`} className={inputClass} required min={line.uom === "PCS" ? "1" : "0.001"} step={line.uom === "PCS" ? "1" : "0.001"} type="number" value={line.qty_ordered} onChange={(e) => setLine(line.key, { qty_ordered: e.target.value })} /></Field>
-                <Field label={`Rate / ${rateUnit(line.uom)}`} hint={datedRateLocked ? "from the open PO" : undefined}><input className={inputClass} required min="0" step="0.0001" type="number" value={line.unit_cost} readOnly={datedRateLocked} disabled={datedRateLocked} onChange={(e) => setLine(line.key, { unit_cost: e.target.value })} /></Field>
+                <Field label={`Rate / ${rateUnit(line.uom)}`} hint={datedRateLocked ? "from the open PO" : undefined}><input className={inputClass} required min="0" step="0.0001" type="number" value={line.unit_cost} readOnly={datedRateLocked} disabled={datedRateLocked} onChange={(e) => setLine(line.key, { unit_cost: e.target.value })} /><LastRateHint scope={materialScope} itemId={line.item_id} /></Field>
                 {!orderId ? <Field label="Arrives on" hint="optional"><input aria-label={`Line ${index + 1} arrives on`} className={inputClass} type="date" min={header.po_date} value={line.delivery_date || ""} placeholder={header.expected_date} onChange={(e) => setLine(line.key, { delivery_date: e.target.value })} /></Field> : null}
                 <div className="rounded-lg bg-card px-3 py-2"><p className="text-[11.5px] font-semibold text-muted-foreground">Line amount</p><p className="mt-2 font-semibold tabular-nums text-foreground">₹{(Number(line.qty_ordered || 0) * Number(line.unit_cost || 0)).toLocaleString("en-IN", { maximumFractionDigits: 2 })}</p></div>
               </div>
