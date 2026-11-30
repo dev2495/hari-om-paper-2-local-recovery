@@ -63,8 +63,8 @@ export function HeadlineBand({ title, sentence, chips, state, className }: {
               {chip.detail && !state?.loading ? <span className="block text-[12px] leading-5 text-muted-foreground">{chip.detail}</span> : null}
             </>
           )
-          // six chips fit beside the title on a laptop at 150 px; more get narrower cells so none wraps alone
-          const cell = cn("min-w-0 px-4 py-2.5", chips.length > 6 ? "flex-[1_1_112px] px-3" : "flex-[1_1_150px]", index < chips.length - 1 && "border-r border-border", "max-sm:basis-1/2 max-sm:border-b max-sm:[&:nth-last-child(-n+2)]:border-b-0")
+          // five chips fit beside the title on a laptop at 150 px; six or more get narrower cells so none wraps alone
+          const cell = cn("min-w-0 py-2.5", chips.length > 5 ? "flex-[1_1_112px] px-3" : "flex-[1_1_150px] px-4", index < chips.length - 1 && "border-r border-border", "max-sm:basis-1/2 max-sm:border-b max-sm:[&:nth-last-child(-n+2)]:border-b-0")
           return chip.href && !state?.loading ? (
             <Link key={chip.label} href={chip.href} className={cn(cell, "rf-row rf-focus")}>{body}</Link>
           ) : (
