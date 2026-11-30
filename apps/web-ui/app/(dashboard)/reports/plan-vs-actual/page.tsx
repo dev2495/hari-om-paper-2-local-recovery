@@ -33,6 +33,8 @@ import {
   stageWords,
   useReportPeriod,
   useReportPlant,
+  timeIst,
+  todayIst,
   whenIst,
   type ReportColumn,
 } from "@/components/reports/frame"
@@ -69,6 +71,8 @@ type Exception = {
   actual: string
   why: string
   when: string
+  /** Late cards: "Late by 3 days · due 26 Nov" (the planned finish the late rule compares with). */
+  status?: string
 }
 const KIND_WORDS: Record<Exception["kind"], string> = {
   NOT_RUN: "Not run",
@@ -76,6 +80,13 @@ const KIND_WORDS: Record<Exception["kind"], string> = {
   OPEN_LATE: "Open past its planned finish",
   OFF_PLAN: "Different from plan",
   UNPLANNED: "Run before planning",
+}
+
+/** planned_finish / finished_at come as IST wall times with no zone (planning_overview.py): read them as IST, not UTC. */
+function istWall(value?: string | null): string | null {
+  if (!value) return null
+  const text = String(value)
+  return /[zZ]|[+-]\d{2}:?\d{2}$/.test(text) || /^\d{4}-\d{2}-\d{2}$/.test(text) ? text : `${text}+05:30`
 }
 
 function deviationWords(row: any): string {
@@ -155,10 +166,18 @@ function PlanVsActual() {
     }
     for (const card of (plan.cards || []) as any[]) {
       if (card.status !== "LATE" && card.status !== "OPEN_LATE") continue
-      const lateDays = Number(card.late_days || 0)
+      // The late rule compares the close (or now) with planned_finish: say how late and the due day it used.
+      const due = istWall(card.planned_finish)
+      const finished = istWall(card.finished_at)
+      const dueAt = due ? new Date(due) : null
+      const dueDay = dueAt && !Number.isNaN(dueAt.getTime()) ? dueAt.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) : null
+      const openDays = card.status === "OPEN_LATE" && dueDay ? Math.max(0, Math.round((Date.parse(`${todayIst()}T00:00:00Z`) - Date.parse(`${dueDay}T00:00:00Z`)) / 86_400_000)) : 0
+      const lateDays = Number(card.late_days || 0) || openDays
+      const status = !dueDay ? "Late · no due date" : `${lateDays ? `Late by ${lateDays} day${lateDays === 1 ? "" : "s"}` : "Late"} · due ${dateShort(dueDay)}`
       out.push({
+        status,
         key: `card:${card.job_card_id}:${card.stage}`, kind: card.status, rank: 2, cardId: card.job_card_id, cardNo: card.job_card_no || "Job card", customer: card.customer_name || "",
-        stage: card.stage, planned: `finish by ${whenIst(card.planned_finish)}`, actual: card.finished_at ? `finished ${whenIst(card.finished_at)}` : "Not finished yet",
+        stage: card.stage, planned: due ? `finish by ${dateShort(due)}, ${timeIst(due)}` : "No due date", actual: finished ? `finished ${whenIst(finished)}` : "Not finished yet",
         why: lateDays ? `${lateDays} day${lateDays === 1 ? "" : "s"} late` : card.status === "OPEN_LATE" ? "Past its planned finish" : "Finished after its slot", when: String(card.planned_finish || ""),
       })
     }
@@ -192,7 +211,10 @@ function PlanVsActual() {
       <span><span className="font-semibold text-primary">{row.cardNo}</span><span className="block text-[11.5px] text-muted-foreground">{row.customer}</span></span>
     ) },
     { key: "kind", header: "What happened", card: "meta", sortValue: (row) => row.rank, cell: (row) => (
-      <span className={row.rank <= 2 ? "font-semibold text-signal-rose-ink" : "font-semibold text-signal-amber-ink"}>{KIND_WORDS[row.kind]}</span>
+      <span className={row.rank <= 2 ? "font-semibold text-signal-rose-ink" : "font-semibold text-signal-amber-ink"}>
+        {row.status || KIND_WORDS[row.kind]}
+        {row.status ? <span className="block text-[11.5px] font-normal text-muted-foreground">{KIND_WORDS[row.kind]}</span> : null}
+      </span>
     ) },
     { key: "stage", header: "Stage", card: "fact", sortValue: (row) => stageWords(row.stage), cell: (row) => stageWords(row.stage) },
     { key: "planned", header: "Planned", card: "fact", hideBelow: "md", sortValue: (row) => row.when, cell: (row) => <span className="whitespace-nowrap">{row.planned}</span> },
