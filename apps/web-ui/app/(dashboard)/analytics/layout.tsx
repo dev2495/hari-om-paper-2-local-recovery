@@ -1,12 +1,17 @@
 "use client"
 
 import React from "react"
+import { usePathname } from "next/navigation"
 
 import { Label } from "@/components/ui/label"
 import { AnalyticsProvider, useAnalyticsContext } from "@/components/providers/analytics-provider"
+import { REPORT_REDIRECTS } from "@/lib/nav-model"
 
 function AnalyticsLayoutContent({ children }: { children: React.ReactNode }) {
   const { startDate, endDate, setStartDate, setEndDate } = useAnalyticsContext()
+  // 30 Nov 2026 Reports R1: an absorbed address only sends the person on; no date panel flashes above it.
+  const pathname = usePathname()
+  if (REPORT_REDIRECTS.some((row) => row.from === pathname)) return <>{children}</>
 
   return (
     <div className="mx-auto max-w-[1600px] space-y-6 pb-12">

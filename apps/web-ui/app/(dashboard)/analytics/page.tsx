@@ -1,35 +1,9 @@
 "use client"
 
-import { IntelligenceReportCatalog } from "@/components/reports/catalog"
-import { ReportHero } from "@/components/reports/primitives"
-import { CommandCenter } from "@/components/workspace/command-center"
-import { RoleGate } from "@/components/workspace/role-gate"
+// 30 Nov 2026 Reports R1: Intelligence (/analytics) is absorbed (plan section 11). This address opens the page that
+// answers the same question now, per lib/nav-model.json reportRedirects (period and plant kept).
+import { ReportRedirect } from "@/components/reports/owner/role-redirect"
 
-export default function AnalyticsLandingWrapper() {
-  return (
-    <RoleGate allow={["PlantManager", "Planner", "Store", "Dispatch", "Sales", "QC"]}>
-      <AnalyticsLandingPage />
-    </RoleGate>
-  )
-}
-
-function AnalyticsLandingPage() {
-  return (
-    <div className="space-y-5 pb-10" data-testid="analytics-landing-page">
-      <CommandCenter
-        role="Owner"
-        variant="analytics"
-        testId="analytics-snapshot"
-        header={
-          <ReportHero
-            eyebrow="Intelligence"
-            title="How the business is running"
-            description="Live KPIs for the selected period from the analytics owner pack, sales and job-card aggregates. Every figure opens its source report below."
-            accent="violet"
-          />
-        }
-      />
-      <IntelligenceReportCatalog />
-    </div>
-  )
+export default function AbsorbedReportPage() {
+  return <ReportRedirect from="/analytics" />
 }
