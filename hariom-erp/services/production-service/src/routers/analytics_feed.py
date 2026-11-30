@@ -37,6 +37,14 @@ FLOOR_STAGES = ("SLITTING", "WINDER", "OVEN", "PROCESS", "PACKING")
 STAGE_WORDS = {"SLITTING": "Slitting", "WINDER": "Winding", "OVEN": "Oven", "PROCESS": "Process", "PACKING": "Packing"}
 CLOSED_CARD = {"COMPLETED", "CANCELLED", "CLOSED"}
 ADHERENCE_ROLES = {"PlantManager", "Planner", "Production", "QC"}
+# Who may read this feed at all: the roles that may open a report built from it (Throughput / Operations,
+# Quality analytics, Variance, Plant comparison and Exceptions under Reports, the Owner pack on the plant
+# head's and planner's home). Any other login (Operator, Watchman, GRN, RMIssue, Transport, Accounts) gets
+# 403, which the analytics service shows as "Not available for your role", never as 0.
+FEED_ROLES = {"PlantManager", "SupervisorEntry", "Planner", "Production", "QC", "InwardQC", "InProcessQC", "Store", "Dispatch",
+              "Sales", "SOApprover"}
+# Operator names and their output (Employee performance, Operations) only for the roles that open those reports.
+OPERATOR_ROLES = {"PlantManager", "SupervisorEntry", "Planner", "Production"}
 SECTIONS = ("cards", "floor", "quality", "adherence")
 MAX_RANGE_DAYS = 400
 IST_OFFSET = timedelta(hours=5, minutes=30)
@@ -448,6 +456,9 @@ def production_feed(
     plant_scope: dict = Depends(get_current_plant_scope),
     user: dict = Depends(get_current_user),
 ):
+    roles = set(user.get("roles") or [])
+    if not (roles & SUPER_ROLES or roles & FEED_ROLES):
+        raise HTTPException(status_code=403, detail="Production figures are for the roles that open the production, quality and plant reports.")
     end = date_to or plant_today()
     start = date_from or (end - timedelta(days=29))
     if start > end:
@@ -470,6 +481,9 @@ def production_feed(
         began = time.perf_counter()
         try:
             payload[name] = builder()
+            if name == "floor" and not (roles & SUPER_ROLES or roles & OPERATOR_ROLES):
+                payload[name]["operators"] = []
+                payload[name]["operators_hidden"] = True
             payload["parts"][name] = {"ok": True, "ms": round((time.perf_counter() - began) * 1000)}
         except PermissionError as exc:
             payload[name] = None

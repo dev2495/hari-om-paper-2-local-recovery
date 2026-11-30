@@ -47,3 +47,17 @@ def test_operators_and_stage_days():
     assert ops["Ravi"]["runs"] == 2 and ops["Ravi"]["shifts_worked"] == 2 and ops["Ravi"]["cards"] == 1
     days = stage_days(runs, {("c1", "WINDER"): True, ("c2", "OVEN"): False}, date(2026, 11, 1), date(2026, 11, 30))
     assert days == [{"stage": "WINDER", "label": "Winding", "avg_days": 3.0, "samples": 1}]  # 2–4 Nov; the open oven stage is left out
+
+
+def test_feed_refuses_roles_that_open_no_report_built_from_it():
+    import pytest
+    from fastapi import HTTPException
+
+    from src.routers.analytics_feed import FEED_ROLES, OPERATOR_ROLES, production_feed
+
+    for role in ("Operator", "Watchman", "GRN", "RMIssue", "Transport", "Accounts"):
+        with pytest.raises(HTTPException) as caught:
+            production_feed(date_from=None, date_to=None, sections=None, db=None, plant_scope={}, user={"roles": [role]})
+        assert caught.value.status_code == 403
+    assert {"Planner", "QC", "Store", "PlantManager"} <= FEED_ROLES
+    assert "QC" not in OPERATOR_ROLES and "Store" not in OPERATOR_ROLES

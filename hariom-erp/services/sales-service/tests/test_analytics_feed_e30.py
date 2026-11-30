@@ -40,3 +40,16 @@ def test_orders_without_rate_are_counted_for_the_data_line():
     order = _order("norate", status="approved")
     result = summarise([order], {"norate": [_line("norate", fulfilled=0, rate=None)]}, {}, date(2026, 11, 1), date(2026, 11, 30), date(2026, 11, 30))
     assert result["summary"]["open_without_rate"] == 1
+
+
+def test_feed_refuses_roles_that_open_no_report_built_from_it():
+    import pytest
+    from fastapi import HTTPException
+
+    from src.routers.analytics_feed import FEED_ROLES, sales_feed
+
+    for role in ("Operator", "Watchman", "GRN", "Transport", "Accounts"):
+        with pytest.raises(HTTPException) as caught:
+            sales_feed(date_from=None, date_to=None, db=None, plant_scope={}, current_user={"roles": [role]})
+        assert caught.value.status_code == 403
+    assert {"Sales", "Dispatch", "Planner", "Store", "PlantManager"} <= FEED_ROLES

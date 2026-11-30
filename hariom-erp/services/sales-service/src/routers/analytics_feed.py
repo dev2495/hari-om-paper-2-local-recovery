@@ -29,7 +29,7 @@ from ..database import get_db
 from ..due_risk import plant_today
 from ..models import SalesOrder, SalesOrderDispatchLog, SalesOrderLine
 from ..order_closure import CANCELLED as CLOSURE_CANCELLED
-from ..utils.auth import apply_plant_scope, get_current_plant_scope, get_current_user
+from ..utils.auth import SUPER_ROLES, apply_plant_scope, get_current_plant_scope, get_current_user
 
 router = APIRouter(prefix="/analytics-feed", tags=["analytics-feed"])
 
@@ -38,6 +38,11 @@ OPEN_STATUSES = {"approved", "released", "partially_released", "partially_dispat
 BACKLOG_STATUSES = {"released", "partially_released", "partially_dispatched"}
 APPROVAL_STATUSES = {"draft", "submitted"}
 MAX_RANGE_DAYS = 400
+# Who may read this feed: the roles that may open a report built from it (Sales pulse, Dispatch & SLA,
+# Plant comparison and Exceptions under Reports, the Owner pack on the plant head's and planner's home).
+# Others (Operator, Watchman, GRN, RMIssue, Transport, Accounts) get 403, shown as "Not available for your role".
+FEED_ROLES = {"Sales", "SOApprover", "PlantManager", "SupervisorEntry", "Planner", "Production", "Dispatch", "Store", "QC", "InwardQC",
+              "InProcessQC"}
 
 
 def _status(order: Any) -> str:
@@ -197,6 +202,9 @@ def sales_feed(
     plant_scope: dict = Depends(get_current_plant_scope),
     current_user: dict = Depends(get_current_user),
 ):
+    roles = set(current_user.get("roles") or [])
+    if not (roles & SUPER_ROLES or roles & FEED_ROLES):
+        raise HTTPException(status_code=403, detail="Sales figures are for the roles that open the sales, dispatch and plant reports.")
     today = plant_today()
     end = date_to or today
     start = date_from or (end - timedelta(days=29))
