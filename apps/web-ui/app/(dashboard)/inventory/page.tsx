@@ -3,7 +3,7 @@
 // Stock overview (30 Nov 2026 Stream E, plan section 13; layout of the 29 Nov sample). One server call
 // (GET /api/inventory/stock/summary) works out every figure: no row caps, kg and pcs never added, items with
 // no cost listed instead of counted as ₹0, low stock from reorder levels and the stock-alert rules.
-import { useMemo, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import Link from "next/link"
 import { RotateCw, Search } from "lucide-react"
 
@@ -25,6 +25,7 @@ import {
   StockPanel,
   type PartState,
 } from "@/components/inventory/stock-overview/panels"
+import { MoversPanel } from "@/components/inventory/stock-overview/movers"
 import { displayPlantScope } from "@/lib/plant-scope"
 import { cn } from "@/lib/utils"
 
@@ -93,13 +94,21 @@ function Tile({ label, value, unit, detail, href, info, bar, tone, state }: Tile
 export default function InventoryOverviewPage() {
   const { user, activeRole, activePlant } = useAuth()
   const myRoles = new Set([activeRole, user?.role, ...(user?.roles || [])].filter(Boolean) as string[])
-  const valueHref = VALUE_REPORT_ROLES.some((role) => myRoles.has(role)) ? "/reports/inventory" : undefined
+  // 30 Nov Reports R4: Inventory intelligence is retired into this page (its movers are the panel below).
+  const valueHref = VALUE_REPORT_ROLES.some((role) => myRoles.has(role)) ? "/inventory/balances" : undefined
   const summary = useStockSummary()
   const plants = usePlants()
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("ALL")
   const [search, setSearch] = useState("")
 
   const data = summary.data as StockSummary | undefined
+  // /reports/inventory opens this page at #movers: scroll there once the figures above it have their height.
+  const scrolledToMovers = useRef(false)
+  useEffect(() => {
+    if (scrolledToMovers.current || !data || typeof window === "undefined" || window.location.hash !== "#movers") return
+    scrolledToMovers.current = true
+    window.requestAnimationFrame(() => document.getElementById("movers")?.scrollIntoView({ block: "start" }))
+  }, [data])
   const state: PartState = {
     loading: summary.isLoading,
     error: summary.isError ? partErrorReason(summary.error) : null,
@@ -359,7 +368,7 @@ export default function InventoryOverviewPage() {
           <StockPanel title="Stock health" sub="All paper reels and coils by state." state={state}>
             {data ? <HealthDonut health={data.health} /> : null}
           </StockPanel>
-          <StockPanel title="Age of stock" sub="Days since the GRN, in kg and value." more={valueHref ? { href: valueHref, label: "Inventory report" } : undefined} state={state}>
+          <StockPanel title="Age of stock" sub="Days since the GRN, in kg and value." more={valueHref ? { href: valueHref, label: "Stock balances" } : undefined} state={state}>
             {data ? <AgeBars age={data.age} noCostNote={data.value.no_cost.items.some((item) => item.type === "PAPER") ? "Paper with no cost is left out of the ₹ figures." : null} /> : null}
           </StockPanel>
         </div>
@@ -370,6 +379,20 @@ export default function InventoryOverviewPage() {
           <OtherMaterials cards={otherCards} />
         </StockPanel>
       ) : null}
+
+      <StockPanel
+        id="movers"
+        title="Fast and slow movers"
+        sub="What went out in the last 30 days against what we hold, each in its own unit: moving fast, moving slowly, not moving."
+        more={{ href: "/inventory/balances", label: "Stock balances" }}
+        state={state}
+      >
+        {data?.movers ? (
+          <MoversPanel movers={data.movers} plantName={allPlants ? plantName : undefined} />
+        ) : data ? (
+          <p className="py-3 text-[13px] text-muted-foreground">The movers need the latest stock service; refresh after the update.</p>
+        ) : null}
+      </StockPanel>
 
       <div className="grid gap-3 xl:grid-cols-2">
         <StockPanel title="Racks" sub="How much is on each rack. Tap a rack to see what is on it." more={{ href: "/inventory/locations", label: "Locations" }} state={state}>
