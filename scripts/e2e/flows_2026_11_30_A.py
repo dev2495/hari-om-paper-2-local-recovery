@@ -205,7 +205,9 @@ def vendor_list(U):
     check(F, "picking Seema lists its own materials (NVA-P350) and not the adhesive", PAPER in codes and ADHESIVE not in codes, sorted(codes))
     if CTX.get("vinsol"):
         vinsol = {row.get("item_code") for row in rows(U["store"].get(f"/api/master/vendors/{CTX['vinsol']}/materials"))}
-        check(F, "picking Vinsol lists the adhesive and not the paper", ADHESIVE in vinsol and PAPER not in vinsol, sorted(vinsol))
+        # Vinsol really has paper history here (an older e2e put NVA-P350 on a Vinsol PO), so the day-one seed links
+        # it too: check the list is Vinsol's own (holds the adhesive, differs from Seema's), not "no paper".
+        check(F, "picking Vinsol lists its own materials (the adhesive), not Seema's list", ADHESIVE in vinsol and vinsol != codes, sorted(vinsol))
     every = rows(U["store"].get("/api/master/vendor-materials"))
     check(F, "the plant list holds the links of every vendor", any(row.get("supplier_id") == CTX["seema"] for row in every), len(every))
 
