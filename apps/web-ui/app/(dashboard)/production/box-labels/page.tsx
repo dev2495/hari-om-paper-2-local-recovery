@@ -112,7 +112,7 @@ const LABEL_CSS = `
 `
 const pageCss = (size: Size) => `@media print { @page { size: ${size === "100x100" ? "100mm 100mm" : "A4 portrait"}; margin: ${size === "100x100" ? "2mm" : "8mm"}; } }`
 
-function PackLabel({ row, plan, heading, plantTag, origin }: { row: LabelPlanRow; plan: LabelPlan; heading: string; plantTag: string; origin: string }) {
+function PackLabel({ row, plan, heading, origin }: { row: LabelPlanRow; plan: LabelPlan; heading: string; plantTag?: string; origin: string }) {
   const url = `${origin}/production/boxes/${encodeURIComponent(row.box_code)}`
   return (
     <article className="pl-label" data-testid="pack-label" data-seq={row.seq}>
@@ -121,7 +121,7 @@ function PackLabel({ row, plan, heading, plantTag, origin }: { row: LabelPlanRow
       <div className="pl-tag">{TAGLINE}</div>
       <div className="pl-mail">Email :- {EMAIL}</div>
       <div className="pl-top">
-        <div className="pl-serial">{plantTag ? <span className="pl-plant" data-testid="pack-label-plant"><em>PLANT</em>{plantTag}</span> : null}Box no.<b data-testid="pack-label-serial">{row.seq}</b><small>of {plan.planned_boxes}{row.kind === "SPARE" ? " · spare" : ""}</small></div>
+        <div className="pl-serial">Box no.<b data-testid="pack-label-serial">{row.seq}</b><small>of {plan.planned_boxes}{row.kind === "SPARE" ? " · spare" : ""}</small></div>
         <div className="pl-qr"><QRCodeSVG value={url} size={180} level="M" bgColor="#ffffff" fgColor="#000000" /></div>
       </div>
       <div className="pl-table">
@@ -131,10 +131,8 @@ function PackLabel({ row, plan, heading, plantTag, origin }: { row: LabelPlanRow
         <div>Qty.</div><div className={cn("pl-big", row.qty == null && "pl-blank")}>{row.qty == null ? "—" : fmt(row.qty)}</div>
         <div>LOT NO.</div><div className="pl-big" data-testid="pack-label-lot">{plan.lot_no || plan.job_card_no || ""}</div>
       </div>
-      <div className="pl-code">
-        <span>{row.box_code}</span>
-        <span>{row.kind === "PART" ? <span className="pl-part">PART BOX</span> : plan.denier ? `Denier ${plan.denier}` : plan.sales_order_no || ""}</span>
-      </div>
+      {/* Client 30 Nov: no plant tag and no bottom line (box code / SO no.) on the sticker; the QR still holds the box code. */}
+      {row.kind === "PART" ? <div className="pl-code"><span /><span><span className="pl-part">PART BOX</span></span></div> : null}
       </div>
     </article>
   )
