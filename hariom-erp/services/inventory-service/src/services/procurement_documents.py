@@ -460,6 +460,17 @@ def render_debit_note_pdf(note: Any, discrepancy_rows: Iterable[dict[str, Any]],
     return buffer.getvalue()
 
 
+def _gsm_number(value: Any) -> str:
+    """A GSM cell prints a number only ("230", "351.5"); text or nothing prints blank (plan section 5)."""
+    try:
+        number = float(str(value).strip())
+    except (TypeError, ValueError):
+        return ""
+    if number != number or number <= 0:
+        return ""
+    return str(int(number)) if number == int(number) else f"{number:.1f}".rstrip("0").rstrip(".")
+
+
 # The plant's own reel label (owner decision 6, 1 Nov 2026; their Excel "REEL PRINT."), as row fractions of
 # the label height (top to bottom) and column fractions of its width. The QR sits right of the last three
 # rows (roll no, serial, weight).
@@ -523,7 +534,7 @@ def _draw_plant_reel_label(pdf, label: dict[str, Any], w: float, h: float, headi
         centred(heading_text, cols[index], cols[index + 1], tops[3], tops[2], 11)
     centred(facts.get("plybond"), cols[0], cols[1], tops[4], tops[3], 20)
     centred(facts.get("variety"), cols[1], cols[2], tops[4], tops[3], 19)
-    centred(facts.get("gsm"), cols[2], cols[3], tops[4], tops[3], 17)
+    centred(_gsm_number(facts.get("gsm")), cols[2], cols[3], tops[4], tops[3], 17)
     centred("ROLL NO.", cols[0], cols[1], tops[5], tops[4], 11)
     centred(facts.get("roll_no"), cols[1], text_right, tops[5], tops[4], 19)
     centred(facts.get("serial") or label.get("amigo_no") or label.get("code"), x0, text_right, tops[6], tops[5], 40)
@@ -582,7 +593,8 @@ def build_lot_label_pdf(labels: list[dict[str, Any]], copies: int = 1, profile: 
         text(_label_date(label.get("inward_date")), w * .64, top - 5 * mm, w * .32, 8)
         grn = label.get("grn_no") or meta.get("grn_no")
         text(f"Bill: {label.get('bill_no') or meta.get('invoice_no') or '-'}" + (f"   GRN: {grn}" if grn else ""), left, top - 9 * mm, w - 6 * mm, 8)
-        text((label.get("item_name") or label.get("item_code")) if is_batch else f"PLYBOND {label.get('ply_bond') or '-'}   VARIETY {label.get('variety') or label.get('item_code') or '-'}   GSM {label.get('gsm') or '-'}", left, top - 14 * mm, w - 6 * mm, 8, True)
+        # Older lot label (plan section 5): VARIETY is our material code, GSM only the grade's number (blank if unknown).
+        text((label.get("item_name") or label.get("item_code")) if is_batch else f"PLYBOND {label.get('ply_bond') or '-'}   VARIETY {label.get('item_code') or label.get('label_variety') or '-'}   GSM {_gsm_number(label.get('grade_gsm') or label.get('gsm'))}", left, top - 14 * mm, w - 6 * mm, 8, True)
         text(f"BATCH {label.get('batch_no') or '-'}" if is_batch else f"ROLL NO. {label.get('source_reel_no') or '-'}", left, top - 19 * mm, w - 6 * mm, 9, True)
         text(label.get("amigo_no") or label.get("code"), left, top - 28 * mm, w - 25 * mm, 23, True)
         text(f"{label.get('inward_qty', label.get('qty', 0))} {label.get('uom') or 'KG'}", left, top - 37 * mm, w - 26 * mm, 22, True)

@@ -32,9 +32,12 @@ def scan_url(qr_value: str | None) -> str | None:
 # plus a QR. Rows: heading (plant master "label heading", drawn by the caller) · MILL NAME | Inv No. | Date ·
 # PLYBOND | VARIETY | GSM headers and values · ROLL NO. | mill's roll no · the AIT serial very large ·
 # WEIGHT | kg. Nothing more: no vendor / received / GRN / PO / QC words, no "(spec)" marks.
-# Polybond and GSM come from the reel's incoming QC readings (the average of its samples) when QC measured
-# them; otherwise polybond from the PO line / material master and GSM is the variety (paper code), as the
-# plant prints it. A value nobody gave stays blank, never 0.
+# Polybond comes from the reel's incoming QC readings (the average of its samples) when QC measured it, else
+# from the PO line / material master. A value nobody gave stays blank, never 0.
+# 30 Nov 2026 (plan section 5, decisions 2 and 3): VARIETY is our material code (the same code as on the PO and
+# in stock) and GSM is only the grade's GSM number from the paper master (e.g. 230), the same on every reprint;
+# blank when no number is known, never text. The GSM QC measures stays on the QC record and in reel trace, and
+# the mill's own variety name stays on the reel record, off the label.
 LABEL_QC_KEYS = (("gsm", ("gsm",)), ("ply_bond", ("ply_bond", "plybond")))
 FACT_ORDER = ("mill", "invoice_no", "received_date", "plybond", "variety", "gsm", "roll_no", "serial", "weight_kg")
 FACT_LABELS = {
@@ -60,6 +63,22 @@ def _number_text(value: float) -> str:
     """Plain digits as the plant prints them (1161, 400, 351.5): no thousands comma."""
     rounded = round(float(value), 1)
     return f"{rounded:.1f}".rstrip("0").rstrip(".") if rounded != int(rounded) else str(int(rounded))
+
+
+def grade_gsm(reel: Any, item: Any = None) -> str:
+    """The grade's GSM number as the label prints it ("230"): the paper master's GSM on the material, else the
+    paper master snapshot kept at inward, else the GSM saved on the reel. "" when none is a number above 0."""
+    resolved_item = item if item is not None else getattr(reel, "paper", None)
+    nominals = (getattr(resolved_item, "qc_nominals", None) or {}) if resolved_item is not None else {}
+    metadata = getattr(reel, "inward_metadata", None) or {}
+    snapshot = metadata.get("paper_master_snapshot") or {}
+    for value in (nominals.get("gsm") if isinstance(nominals, dict) else None,
+                  snapshot.get("gsm") if isinstance(snapshot, dict) else None,
+                  getattr(reel, "gsm", None)):
+        number = _positive(value)
+        if number is not None:
+            return _number_text(number)
+    return ""
 
 
 def _readings_average(inspections: list[Any], keys: tuple[str, ...]) -> tuple[float | None, int]:
@@ -150,10 +169,8 @@ def reel_label_facts(db, reel: PaperReel, item: ItemMaster | None = None, *, ven
                 break  # a slit coil or concession child reel was measured as its parent
 
     item_code = str(getattr(resolved_item, "item_code", None) or "").strip()
-    paper_variety = item_code or str(snapshot.get("variety") or metadata.get("variety") or "").strip()
-    # A reel kept from the plant's register prints the mill's variety as the register wrote it (``350CEDAR``);
-    # GSM stays the paper's own code (``350``).
-    variety = str(metadata.get("mill_variety") or "").strip() or paper_variety
+    # VARIETY is our material code (plan section 5); the mill's variety (``mill_variety``) stays on the reel record.
+    variety = item_code or str(snapshot.get("variety") or metadata.get("variety") or "").strip()
     facts: dict[str, str] = {}
     sources: dict[str, str | None] = {}
 
@@ -171,11 +188,9 @@ def reel_label_facts(db, reel: PaperReel, item: ItemMaster | None = None, *, ven
                 break
         facts["plybond"], sources["plybond"] = (_number_text(spec), "SPEC") if spec is not None else ("", None)
 
-    measured_gsm, _ = _readings_average(inspections, ("gsm",))
-    if measured_gsm is not None:
-        facts["gsm"], sources["gsm"] = _number_text(measured_gsm), "QC"
-    else:
-        facts["gsm"], sources["gsm"] = (paper_variety, "VARIETY") if paper_variety else ("", None)
+    # GSM: the grade's number only (decision 2), never the measured GSM and never text.
+    gsm_text = grade_gsm(reel, resolved_item)
+    facts["gsm"], sources["gsm"] = (gsm_text, "GRADE") if gsm_text else ("", None)
 
     weight = _positive(getattr(reel, "inward_weight_kg", None)) or _positive(getattr(reel, "net_weight_kg", None))
     kept_day = str(metadata.get("received_on") or "")[:10]
@@ -286,6 +301,9 @@ def reel_label_payload(reel: PaperReel, item: ItemMaster | None = None) -> dict[
         "ply_bond": quality_snapshot.get("ply_bond") or metadata.get("plybond"),
         "bulk_factor": quality_snapshot.get("bulk_factor") or metadata.get("bulk_factor"),
         "variety": quality_snapshot.get("variety") or metadata.get("variety"),
+        # The label's VARIETY / GSM cells (plan section 5): our material code and the grade's GSM number.
+        "label_variety": item_code or quality_snapshot.get("variety") or metadata.get("variety") or "",
+        "grade_gsm": grade_gsm(reel, resolved_item),
         "qty": round(float(reel.current_weight_kg or 0.0), 3),
         "inward_qty": round(float(reel.inward_weight_kg or 0.0), 3),
         "uom": "KG",

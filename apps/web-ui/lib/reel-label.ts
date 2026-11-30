@@ -3,8 +3,8 @@
  *
  *   heading (plant master "label heading")
  *   MILL NAME | Inv No. | Date (28-Oct-26)
- *   PLYBOND   | VARIETY | GSM
- *   400       | 351     | 351
+ *   PLYBOND   | VARIETY         | GSM
+ *   400       | KRAFT-230-100BF | 230      (our material code; the grade's GSM number only, 30 Nov 2026)
  *   ROLL NO.  | 65686
  *   AIT 06243   (very large)
  *   WEIGHT    | 1161
@@ -81,4 +81,16 @@ export function fitSize(text: string | undefined | null, base: number, room: num
   const em = textEm(value)
   if (!em) return base
   return Math.round(Math.min(base, (room * 0.92) / em) * 100) / 100
+}
+
+/**
+ * The GSM cell prints the grade's GSM number only (plan section 5, 30 Nov 2026): "230", "351.5". Anything that is
+ * not a number above 0 (an older snapshot that carried the material code) prints blank, never text.
+ */
+export function gsmNumber(value: string | number | null | undefined): string {
+  const text = String(value ?? "").trim()
+  if (!/^\d+(\.\d+)?$/.test(text)) return ""
+  const number = Number(text)
+  if (!(number > 0)) return ""
+  return Number.isInteger(number) ? String(number) : String(Math.round(number * 10) / 10)
 }

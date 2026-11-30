@@ -501,7 +501,9 @@ def test_reels_from_the_plant_register_keep_their_ait_number_and_receipt_facts()
         assert label["code"] == "AIT 00528" and label["qr_value"].endswith("|AIT 00528")
         assert (facts["serial"], facts["mill"], facts["invoice_no"], facts["received_date"], facts["roll_no"]) == (
             "AIT 00528", "AKSHAT", "116", "12-Apr-26", "3407")
-        assert (facts["variety"], facts["gsm"], facts["plybond"]) == ("350CEDAR", "351", "400")
+        # 30 Nov 2026 (plan section 5): VARIETY is our code; the mill's variety stays on the reel record and the
+        # material has no GSM number, so GSM is blank (never text).
+        assert (facts["variety"], facts["gsm"], facts["plybond"]) == ("351", "", "400")
 
         # Taken numbers are refused at the check and at the post.
         again = preview_opening_load(PreviewPayload(effective_date=GO_LIVE, lines=[
