@@ -294,6 +294,10 @@ from src.routes import analytics_e30 as _analytics_e30  # noqa: E402
 from src.routes import stock_summary_e30 as _stock_summary_e30  # noqa: E402
 app.include_router(_analytics_e30.router, prefix="/api/analytics", tags=["Analytics"])
 app.include_router(_stock_summary_e30.router, prefix="/api/inventory", tags=["Inventory"])
+# 30 Nov Stock balances: the register page in one read-only call.
+from src.routes import stock_register_balances as _stock_register_balances  # noqa: E402
+app.include_router(_stock_register_balances.router, prefix="/api/inventory", tags=["Inventory"])
+# end 30 Nov Stock balances
 
 
 @app.get("/")

@@ -1318,6 +1318,9 @@ from .routers import documents; app.include_router(documents.router)  # noqa: E4
 # 30 Nov Stream E: stock summary
 from .routers import stock_summary as stock_summary_routes  # noqa: E402
 app.include_router(stock_summary_routes.router)
+# 30 Nov Stock balances: the register page (rows, racks, movements, item drawer) in one call.
+from .routers import stock_register as stock_register_routes  # noqa: E402
+app.include_router(stock_register_routes.router)
 
 
 @app.get("/")
