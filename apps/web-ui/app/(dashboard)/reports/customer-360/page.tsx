@@ -233,7 +233,7 @@ function Customer360() {
             </div>
           ) : null}
           <div className="mb-3 flex flex-wrap items-center gap-2">
-            <Segmented<Chip> ariaLabel="Which customers" value={chip} onChange={setChip} options={[
+            <Segmented<Chip> wrap ariaLabel="Which customers" value={chip} onChange={setChip} options={[
               { key: "all", label: "All", count: chips.all ?? rows.length },
               { key: "late_now", label: "Late now", count: chips.late_now },
               { key: "at_risk", label: "At risk", count: chips.at_risk },

@@ -11,13 +11,15 @@ import { useSlidingIndicator } from "./motion"
 export type SegmentOption<K extends string = string> = { key: K; label: ReactNode; title?: string; count?: number | null; disabled?: boolean }
 
 /** Buttons in one box; the selected one sits on a dark pill that slides to it. */
-export function Segmented<K extends string>({ options, value, onChange, ariaLabel, className, size = "md" }: {
+export function Segmented<K extends string>({ options, value, onChange, ariaLabel, className, size = "md", wrap }: {
   options: Array<SegmentOption<NoInfer<K>>>
   value: K | null
   onChange: (key: NoInfer<K>) => void
   ariaLabel: string
   className?: string
   size?: "sm" | "md"
+  /** Below `sm` the options wrap onto a second line instead of scrolling sideways (long chip rows). */
+  wrap?: boolean
 }) {
   const ref = useRef<HTMLDivElement | null>(null)
   const indicator = useSlidingIndicator(ref, value)
@@ -26,7 +28,7 @@ export function Segmented<K extends string>({ options, value, onChange, ariaLabe
       ref={ref}
       role="group"
       aria-label={ariaLabel}
-      className={cn("relative inline-flex max-w-full overflow-x-auto rounded-lg border border-border bg-card p-0.5 [scrollbar-width:none]", className)}
+      className={cn("relative inline-flex max-w-full overflow-x-auto rounded-lg border border-border bg-card p-0.5 [scrollbar-width:none]", wrap && "max-sm:flex-wrap max-sm:overflow-visible", className)}
     >
       <span aria-hidden="true" className="rf-seg-indicator pointer-events-none absolute left-0 rounded-md bg-foreground shadow-sm" style={indicator} />
       {options.map((option) => {
