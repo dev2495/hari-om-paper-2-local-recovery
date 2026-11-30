@@ -71,6 +71,8 @@ export function usePurchaseRegister(key: string, enabled: boolean) {
 export type SupplierRow = {
   supplier_key: string
   supplier_id: string | null
+  /** One mill has a vendor id per plant (plant isolation); All plants adds them up by name. */
+  supplier_ids: string[]
   supplier_name: string
   plants: string[]
   reels: number

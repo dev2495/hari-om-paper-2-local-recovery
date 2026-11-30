@@ -147,6 +147,13 @@ def test_suppliers_add_up_per_plant():
     assert merged["rate_trend"] == [{"month": "2026-11", "Kraft 350": 60.0}]
 
 
+def test_one_mill_with_an_id_per_plant_is_one_supplier():
+    other = dict(FEED, suppliers=[dict(FEED["suppliers"][0], supplier_key="s2", supplier_id="s2")], reels=[{"reel_code": "AIT 9", "supplier_key": "s2"}])
+    merged = merge_suppliers({A: dict(FEED, reels=[{"reel_code": "AIT 1", "supplier_key": "s1"}]), B: other}, NAMES)
+    assert len(merged["suppliers"]) == 1 and merged["suppliers"][0]["supplier_ids"] == ["s1", "s2"]
+    assert {reel["supplier_key"] for reel in merged["reels"]} == {merged["suppliers"][0]["supplier_key"]}
+
+
 def test_suppliers_report_reads_none_when_a_plant_fails():
     part = _part("suppliers", {A: FEED}, {B: "Not available for your role."})
     report = suppliers_report({"suppliers": part}, [A, B], NAMES, date(2026, 11, 1), date(2026, 11, 30))

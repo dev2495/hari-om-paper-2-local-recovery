@@ -395,10 +395,12 @@ def enrich_variance(report: dict[str, Any], closes: dict[str, Any], month_ends: 
             notes.insert(0, {"key": "actual_missing", "count": missing,
                              "text": f"Actual use is not counted for {missing} of {len(active)} {'material' if len(active) == 1 else 'materials'} used in {month_label}",
                              "href": f"{CLOSE_HREF}?month={month_start:%Y-%m}"})
+        many = len(closes) > 1
         for row in rows:
+            where = f"{plant_names.get(row['plant_id'], row['plant_id'])}: " if many else ""
             for reason in row["reasons"]:
                 if reason["key"] == "slitting_card_missing":
-                    notes.append({"key": f"slitting:{row['plant_id']}:{row['code']}", "count": 1, "text": reason["text"], "href": SLITTING_HREF})
+                    notes.append({"key": f"slitting:{row['plant_id']}:{row['code']}", "count": 1, "text": where + reason["text"], "href": SLITTING_HREF})
                 if reason["key"] == "general_code" and row["general_code"] and reason.get("href"):
                     notes.append({"key": f"general:{row['code']}", "count": 1, "text": f"{reason['text']} · {reason.get('href_label') or 'Fix'}", "href": reason["href"]})
     if not month_end_ok and month_end_error:
@@ -435,14 +437,21 @@ def merge_suppliers(feeds: dict[str, dict[str, Any]], plant_names: dict[str, str
     no_rate_reels = 0
     unknown_supplier_reels = 0
     for plant_id, feed in feeds.items():
+        # Vendors are copied per plant (plant isolation, 3 Nov 2026): one mill has an id per plant, so the plants
+        # are added up by the supplier's name; the reels and GRNs follow the merged key.
+        keys: dict[str, str] = {}
         for row in (feed or {}).get("suppliers") or []:
-            key = str(row.get("supplier_key") or row.get("supplier_name") or "?")
-            target = suppliers.setdefault(key, {"supplier_key": key, "supplier_id": row.get("supplier_id"), "supplier_name": row.get("supplier_name") or "Unknown supplier",
+            name = str(row.get("supplier_name") or "").strip()
+            key = name.lower() if name else str(row.get("supplier_key") or "?")
+            keys[str(row.get("supplier_key"))] = key
+            target = suppliers.setdefault(key, {"supplier_key": key, "supplier_id": row.get("supplier_id"), "supplier_ids": [], "supplier_name": name or "Unknown supplier",
                                                 "plants": [], "grades": defaultdict(lambda: {"kg": 0.0, "reels": 0}),
                                                 **{k: 0.0 if k in FLOAT_KEYS else 0 for k in SUPPLIER_SUM_KEYS}})
             for k in SUPPLIER_SUM_KEYS:
                 target[k] += _f(row.get(k)) if k in FLOAT_KEYS else int(row.get(k) or 0)
             target["plants"].append(plant_names.get(plant_id, plant_id))
+            if row.get("supplier_id") and row.get("supplier_id") not in target["supplier_ids"]:
+                target["supplier_ids"].append(row.get("supplier_id"))
             for grade in row.get("grades") or []:
                 cell = target["grades"][str(grade.get("grade") or "?")]
                 cell["kg"] += _f(grade.get("kg"))
@@ -461,9 +470,9 @@ def merge_suppliers(feeds: dict[str, dict[str, Any]], plant_names: dict[str, str
             cell["kg"] += _f(row.get("rated_kg"))
             cell["value"] += _f(row.get("value_inr"))
         for row in (feed or {}).get("reels") or []:
-            reels.append({**row, "plant_id": plant_id})
+            reels.append({**row, "plant_id": plant_id, "supplier_key": keys.get(str(row.get("supplier_key")), row.get("supplier_key"))})
         for row in (feed or {}).get("grns") or []:
-            grns.append({**row, "plant_id": plant_id})
+            grns.append({**row, "plant_id": plant_id, "supplier_key": keys.get(str(row.get("supplier_key")), row.get("supplier_key"))})
         no_rate_reels += int(((feed or {}).get("notes") or {}).get("reels_without_rate") or 0)
         unknown_supplier_reels += int(((feed or {}).get("notes") or {}).get("reels_without_supplier") or 0)
 
