@@ -214,8 +214,8 @@ export default function JobCardLayoutPage() {
             <WorkPanel title="Layout" description="Fixed blocks with options. Changes show in the preview at once and print only after you save.">
               <div>
                 <p className="text-[13px] font-semibold text-foreground">Header: 12 boxes in 2 rows</p>
-                <p className="text-[12px] text-muted-foreground">Drag a box to move it, or use the arrows. Pick what each box shows.</p>
-                <ol className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6" data-testid="layout-header-boxes">
+                <p className="text-[12px] text-muted-foreground">Boxes 1 to 6 print on the top row, 7 to 12 below. Drag a box to move it, or use the arrows. Pick what each box shows.</p>
+                <ol className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3 2xl:grid-cols-6" data-testid="layout-header-boxes">
                   {draft.header.map((box, index) => (
                     <li
                       key={index}
@@ -308,7 +308,7 @@ export default function JobCardLayoutPage() {
               </div>
 
               {!fitsOneSheet(draft) ? <div className="mt-3"><MessageBar tone="info">Some rows will be trimmed on save so the card stays on one A4 sheet.</MessageBar></div> : null}
-              <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+              <div className="mt-4 space-y-3">
                 <Field label="What changed (optional)">
                   <input className={cn(fieldClass, "max-sm:h-11")} value={note} maxLength={300} onChange={(event) => setNote(event.target.value)} placeholder="For example: more oven rows" />
                 </Field>
