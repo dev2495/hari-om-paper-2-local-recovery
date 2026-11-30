@@ -11,7 +11,7 @@ import Link from "next/link"
 import { KpiInfo, PartError, type KpiInfoSpec } from "@/components/reports/kpi-info"
 import { cn } from "@/lib/utils"
 
-import { compareWords, inrShort, inrWords, num, pct, type CompareKind } from "./format"
+import { compareWords, inrShort, inrWords, num, pct, unitWord, type CompareKind } from "./format"
 import { Skeleton, Stagger, useCountUp } from "./motion"
 import { ScopeTag, type Scope } from "./scope-tag"
 import { NotMeasured, type NotMeasuredSpec, type PartState } from "./states"
@@ -127,7 +127,7 @@ export function KpiTile({
   const shown = useCountUp(measured ? Number(value) : null)
   const clickable = !loading && !failed && (href || onOpen)
   const parts = shown !== null && measured ? formatValue(shown, format, digits, Number(value)) : null
-  const shownUnit = parts?.unit || (format === "number" ? unit : "")
+  const shownUnit = parts?.unit || (format === "number" && unit ? unitWord(unit, Number(value)) : "") // "1 card", not "1 cards"
 
   return (
     <div

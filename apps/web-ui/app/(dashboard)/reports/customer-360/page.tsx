@@ -195,10 +195,10 @@ function Customer360() {
       <Refreshing busy={query.isPlaceholderData}>
         <KpiRow cols={6}>
           <KpiTile label="Dispatched" scope="period" periodTag={period.tag} format="inr" value={s.dispatched_value} state={state} testId="kpi-c360-dispatched"
-            detail={<><b>{qty(s.dispatched_qty, "pcs")}</b> · {num(s.customers_served)} customers</>} compare={{ ...vs, previous: before.dispatched_value }}
+            detail={<><b>{qty(s.dispatched_qty, "pcs")}</b> · {num(s.customers_served)} {Number(s.customers_served) === 1 ? "customer" : "customers"}</>} compare={{ ...vs, previous: before.dispatched_value }}
             info={info("Pieces on the dispatch logs of the period × the line's rate, all customers.")} />
           <KpiTile label="Open order book" scope="now" format="inr" value={s.open_value} state={state} testId="kpi-c360-open"
-            detail={<>{num(s.open_orders)} orders · {num(s.open_customers)} customers</>} info={info("Pieces still to send on approved and released orders × rate, as it stands now.", true)} />
+            detail={<>{num(s.open_orders)} {Number(s.open_orders) === 1 ? "order" : "orders"} · {num(s.open_customers)} {Number(s.open_customers) === 1 ? "customer" : "customers"}</>} info={info("Pieces still to send on approved and released orders × rate, as it stands now.", true)} />
           <KpiTile label="On time, in full" scope="period" periodTag={period.tag} format="percent" value={s.otif_percent} state={state} testId="kpi-c360-otif"
             detail={<><b>{num(s.otif_orders)}</b> of {num(s.otif_measured)} closed · target {OTIF_TARGET}%</>} compare={{ ...vs, previous: before.otif_percent }}
             tone={Number(s.otif_percent) < OTIF_TARGET ? "warn" : null}

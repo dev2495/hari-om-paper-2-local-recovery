@@ -28,7 +28,7 @@ const UNIT_DIGITS: Record<string, number> = { kg: 0, pcs: 0, bamboos: 0, reels: 
 /** One unit word, singular when the value is 1 ("1 order", "3 orders"; kg and pcs never change). */
 export function unitWord(unit: string, value?: number | null): string {
   if (value !== 1) return unit
-  const singular: Record<string, string> = { orders: "order", cards: "card", reels: "reel", boxes: "box", challans: "challan", bamboos: "bamboo", lots: "lot", items: "item", runs: "run", days: "day", customers: "customer" }
+  const singular: Record<string, string> = { orders: "order", cards: "card", reels: "reel", boxes: "box", challans: "challan", bamboos: "bamboo", lots: "lot", items: "item", runs: "run", days: "day", customers: "customer", trips: "trip", vehicles: "vehicle", materials: "material", coils: "coil", operators: "operator", machines: "machine", checks: "check", holds: "hold", tools: "tool", suppliers: "supplier" }
   return singular[unit] || unit
 }
 

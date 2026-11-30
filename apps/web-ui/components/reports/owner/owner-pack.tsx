@@ -197,7 +197,7 @@ export function OwnerPack({ embedded = false }: { embedded?: boolean }) {
           <KpiGroup title="Orders & money" hint={`₹ in lakh and crore; tap for the orders. ${tag} figures compare with ${vs}.`}>
             <KpiRow cols={6}>
               <KpiTile testId="kpi-order-book" label="Open order book" scope="now" format="inr" value={agg.open_order_book_value} state={aggState}
-                detail={<><b>{num(agg.open_order_count)}</b> open orders · <b>{qty(agg.open_qty, "pcs")}</b></>}
+                detail={<><b>{num(figure(pack, "open_orders") ?? agg.open_order_count)}</b> open orders · <b>{qty(agg.open_qty, "pcs")}</b></>}
                 note={figure(pack, "approval_queue") ? `${num(figure(pack, "approval_queue"))} waiting for approval` : undefined} noteTone="warn"
                 info={kpiInfo("open_order_book_value", aggMeta)} href="/sales-orders" />
               <KpiTile testId="kpi-booked" label="Booked to date" scope="now" format="inr" value={agg.booked_value} state={aggState}

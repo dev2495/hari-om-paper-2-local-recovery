@@ -212,10 +212,12 @@ function Sales() {
         <ReportPanel title="Order → dispatch, step by step" hint={`Orders closed in ${period.tag}. The two steps add up to the whole.`} state={partState(query, "order_to_dispatch_days")}>
           {flowKnown && Number(s.closed_orders) > 0 ? (
             <div className="space-y-3">
-              <StackedBar format={(v) => days(v)} parts={[
-                { label: "Order → released", value: toRelease, color: CHART.c2 },
-                { label: "Released → last dispatch", value: releaseToDispatch, color: CHART.c1 },
-              ]} />
+              {Number(toRelease) + Number(releaseToDispatch) > 0 ? (
+                <StackedBar format={(v) => days(v)} parts={[
+                  { label: "Order → released", value: toRelease, color: CHART.c2 },
+                  { label: "Released → last dispatch", value: releaseToDispatch, color: CHART.c1 },
+                ]} />
+              ) : null}
               <p className="text-[12.5px] text-muted-foreground">
                 On average <b className="text-foreground">{days(s.order_to_dispatch_days)}</b> from order to last dispatch over {num(s.closed_orders)} closed orders
                 {p50 !== null && p50 !== undefined ? <>; half the orders in <b className="text-foreground">{days(p50, 0)}</b> or less, the slowest tenth over <b className="text-foreground">{days(p90, 0)}</b></> : null}.

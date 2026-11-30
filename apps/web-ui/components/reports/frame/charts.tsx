@@ -180,7 +180,7 @@ export function ReportBarChart({
               {series.map((s, index) => (
                 <Bar key={s.key} dataKey={s.key} name={s.label} fill={s.color || SERIES[index % SERIES.length]} stackId={s.stack} radius={s.stack ? undefined : [3, 3, 0, 0]} maxBarSize={28} {...motion} />
               ))}
-              {line ? <Line type="monotone" dataKey={line.key} name={line.label} stroke={line.color || CHART.plan} strokeWidth={2} strokeDasharray={line.dashed ? "5 4" : undefined} dot={false} {...motion} /> : null}
+              {line ? <Line type="linear" dataKey={line.key} name={line.label} stroke={line.color || CHART.plan} strokeWidth={2} strokeDasharray={line.dashed ? "5 4" : undefined} dot={false} {...motion} /> : null}
               {target ? <ReferenceLine y={target.value} stroke={CHART.plan} strokeDasharray="4 4" ifOverflow="extendDomain" label={{ value: target.label, position: "insideTopRight", fill: CHART.axis, fontSize: 11 }} /> : null}
             </ComposedChart>
           </ResponsiveContainer>

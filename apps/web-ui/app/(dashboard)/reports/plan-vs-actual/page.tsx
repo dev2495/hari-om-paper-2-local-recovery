@@ -220,27 +220,24 @@ function PlanVsActual() {
     { key: "before", header: "Before planning", align: "right", card: "fact", sortValue: (row) => Number(row.unplanned || 0), cell: (row) => num(row.unplanned) },
   ]
 
+  // The three breakdown tables sit three across: name, slots and one "done" cell (bar, %, and the slots not run
+  // under it) so nothing is cut at the right; the machine's planned load goes under its name.
   const doneBar = (row: any) => (
-    <span className="flex min-w-[110px] items-center justify-end gap-2">
-      <MiniBar className="w-16" parts={[{ label: "Done in slot", value: Number(row.done || 0), color: CHART.good }, { label: "Different", value: Number(row.partly || 0) + Number(row.moved || 0), color: CHART.warn }, { label: "Not run", value: Number(row.not_run || 0), color: CHART.bad }]} />
-      <b className={Number(row.adherence_pct) < TARGET ? "tabular-nums text-signal-amber-ink" : "tabular-nums"}>{pct(row.adherence_pct)}</b>
+    <span className="inline-flex flex-col items-end gap-0.5">
+      <span className="flex items-center justify-end gap-2">
+        <MiniBar className="w-12" parts={[{ label: "Done in slot", value: Number(row.done || 0), color: CHART.good }, { label: "Different", value: Number(row.partly || 0) + Number(row.moved || 0), color: CHART.warn }, { label: "Not run", value: Number(row.not_run || 0), color: CHART.bad }]} />
+        <b className={Number(row.adherence_pct) < TARGET ? "tabular-nums text-signal-amber-ink" : "tabular-nums"}>{pct(row.adherence_pct)}</b>
+      </span>
+      {Number(row.not_run) ? <span className="text-[11.5px] font-semibold text-signal-rose-ink">{num(row.not_run)} not run</span> : null}
     </span>
   )
-  const breakdownColumns = (first: ReportColumn<any>, withLoad = false): Array<ReportColumn<any>> => [
+  const loadWords = (row: any) => (row.avg_load_pct === null || row.avg_load_pct === undefined ? null : (
+    <span className={Number(row.avg_load_pct) > 100 ? "font-semibold text-signal-rose-ink" : ""}> · load {pct(row.avg_load_pct, 0)}</span>
+  ))
+  const breakdownColumns = (first: ReportColumn<any>): Array<ReportColumn<any>> => [
     first,
     { key: "slots", header: "Slots", align: "right", card: "fact", sortValue: (row) => Number(row.slots || 0), cell: (row) => num(row.slots) },
     { key: "kept", header: "Done in slot", align: "right", card: "value", sortValue: (row) => row.adherence_pct, cell: doneBar },
-    { key: "notrun", header: "Not run", align: "right", card: "fact", hideBelow: "md", sortValue: (row) => Number(row.not_run || 0), cell: (row) => <span className={Number(row.not_run) ? "font-semibold text-signal-rose-ink" : ""}>{num(row.not_run)}</span> },
-    ...(withLoad
-      ? [{ key: "load", header: "Load", align: "right" as const, card: "fact" as const, hideBelow: "lg" as const, sortValue: (row: any) => row.avg_load_pct, cell: (row: any) => (
-          row.avg_load_pct === null || row.avg_load_pct === undefined ? <span className="text-muted-foreground">—</span> : (
-            <span className="flex min-w-[96px] items-center justify-end gap-2">
-              <MiniBar className="w-12" total={Math.max(100, Number(row.avg_load_pct))} parts={[{ label: "Planned load", value: Number(row.avg_load_pct), color: Number(row.avg_load_pct) > 100 ? CHART.bad : CHART.c2 }]} />
-              <span className={Number(row.avg_load_pct) > 100 ? "font-semibold tabular-nums text-signal-rose-ink" : "tabular-nums"}>{pct(row.avg_load_pct, 0)}</span>
-            </span>
-          )
-        ) }]
-      : []),
   ]
 
   const excel = async () => {
@@ -408,7 +405,7 @@ function PlanVsActual() {
           <ReportPanel title="By machine" hint="Slots done in their slot, and the average planned load." state={planState} reveal={false}>
             <ReportTable caption="Planned slots by machine" rows={plan.by_machine || []} rowKey={(row: any) => row.machine_id} pageSize={10}
               empty={{ title: "No machine had a planned slot in this period." }}
-              columns={breakdownColumns({ key: "machine", header: "Machine", card: "title", sortValue: (row) => machineName(row.machine_id), cell: (row) => <span className="font-semibold">{machineName(row.machine_id)}<span className="block text-[11.5px] font-normal text-muted-foreground">{stageWords(row.stage)}</span></span> }, true)} />
+              columns={breakdownColumns({ key: "machine", header: "Machine", card: "title", sortValue: (row) => machineName(row.machine_id), cell: (row) => <span className="font-semibold">{machineName(row.machine_id)}<span className="block text-[11.5px] font-normal text-muted-foreground">{stageWords(row.stage)}{loadWords(row)}</span></span> })} />
           </ReportPanel>
         </ReportGrid>
 
