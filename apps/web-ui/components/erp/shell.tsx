@@ -7,6 +7,7 @@ import type { ReactNode } from "react"
 import { getAppearance, MODULE_APPEARANCES, type ModuleAppearance } from "@/lib/erp-appearance"
 import { cn } from "@/lib/utils"
 import { PageHeader } from "@/components/workspace/page-header"
+import { KpiInfo, PartError, type KpiInfoSpec } from "@/components/reports/kpi-info"
 
 export function ExecutiveHero({
   appearance,
@@ -131,6 +132,10 @@ export function MetricCard({
   spark,
   href,
   progress,
+  info,
+  error,
+  loading,
+  onRetry,
 }: {
   label: string
   value: string | number
@@ -147,29 +152,43 @@ export function MetricCard({
   href?: string
   /** 0–100 fill for a thin progress track under the value. */
   progress?: number | null
+  /** 30 Nov Stream E: the ⓘ, and a failed or loading part (never shown as a false 0). */
+  info?: KpiInfoSpec
+  error?: string | null
+  loading?: boolean
+  onRetry?: () => void
 }) {
   const palette = METRIC_TONES[tone] || METRIC_TONES.slate
   const body = (
     <>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="tube-kpi-label truncate">{label}</p>
-          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-            <p className="tube-kpi-value">{value}</p>
-            <TrendPill value={trend} invert={invertTrend} label={trendLabel} />
+          <div className="flex items-center gap-1.5">
+            <p className="tube-kpi-label truncate">{label}</p>
+            {info ? <KpiInfo label={label} spec={info} /> : null}
           </div>
+          {error ? (
+            <div className="mt-1"><PartError reason={error} onRetry={onRetry} compact /></div>
+          ) : loading ? (
+            <p className="mt-1 text-[15px] font-medium text-muted-foreground" role="status">Loading…</p>
+          ) : (
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+              <p className="tube-kpi-value">{value}</p>
+              <TrendPill value={trend} invert={invertTrend} label={trendLabel} />
+            </div>
+          )}
         </div>
         <span className={cn("tube-kpi-icon ring-1 ring-inset", palette.chip)}>
           <Icon aria-hidden="true" />
         </span>
       </div>
-      {typeof progress === "number" && Number.isFinite(progress) ? (
+      {typeof progress === "number" && Number.isFinite(progress) && !error && !loading ? (
         <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true">
           <div className="h-full rounded-full transition-[width] duration-700 ease-out" style={{ width: `${Math.max(0, Math.min(100, progress))}%`, background: palette.stroke }} />
         </div>
       ) : null}
       {spark && spark.length > 1 ? <Sparkline values={spark} stroke={palette.stroke} className="mt-2" /> : null}
-      {detail ? <p className="mt-2 line-clamp-2 text-[12.5px] leading-5 text-muted-foreground">{detail}</p> : null}
+      {detail && !error && !loading ? <p className="mt-2 line-clamp-2 text-[12.5px] leading-5 text-muted-foreground">{detail}</p> : null}
     </>
   )
   if (href) {
