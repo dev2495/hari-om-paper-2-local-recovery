@@ -95,7 +95,7 @@ export function GlobalSearch({
         <button className="tube-command sm:ml-auto" aria-label="Search pages and records" data-testid="global-search-open"><Search size={16} /><span>Search pages and records</span><kbd>Ctrl K</kbd></button>
       </DialogTrigger>
       <DialogContent className="!top-[12vh] !translate-y-0 gap-0 overflow-hidden !p-0 sm:max-w-xl">
-        <div className="flex items-center gap-2 border-b border-border px-4">
+        <div className="flex items-center gap-2 border-b border-border pl-4 pr-14 sm:pr-12">
           <Search size={16} className="shrink-0 text-muted-foreground" aria-hidden="true" />
           <DialogTitle className="sr-only">Search pages and records</DialogTitle>
           <DialogDescription className="sr-only">Find a page or tab, or a record: order number, job card number, AIT reel number, GRN number, vendor or customer.</DialogDescription>
