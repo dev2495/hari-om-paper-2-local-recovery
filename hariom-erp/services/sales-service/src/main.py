@@ -289,3 +289,8 @@ def detailed_health():
 from .routers import analytics_feed as _analytics_feed  # noqa: E402
 
 app.include_router(_analytics_feed.router)
+
+# 30 Nov Reports R2: per-customer figures for Customer 360 (no caps; one customer's page).
+from .routers import analytics_customers as _analytics_customers  # noqa: E402
+
+app.include_router(_analytics_customers.router)

@@ -95,13 +95,33 @@ def order_state(order: Any, lines: list[Any], logs_by_line: dict[str, list[Any]]
     }
 
 
+def booked_of(lines: list[Any]) -> tuple[float, float]:
+    """₹ and pcs of an order as booked (qty × rate; a line with no rate adds its pcs, not ₹)."""
+    value = sum(float(line.qty or 0) * float(line.rate_per_pc or 0) for line in lines)
+    return value, sum(float(line.qty or 0) for line in lines)
+
+
+def open_qty_of(lines: list[Any]) -> float:
+    return sum(max(0.0, float(line.qty or 0) - float(line.fulfilled_qty or 0) - float(line.short_closed_qty or 0) - float(line.hold_qty or 0)) for line in lines)
+
+
+def percentile(values: list[float], p: float) -> Optional[float]:
+    """Nearest rank: p50 = half the orders took this many days or fewer, p90 = the slowest tenth took more."""
+    if not values:
+        return None
+    ordered = sorted(values)
+    rank = max(1, -(-len(ordered) * p // 100))  # ceil
+    return float(ordered[int(rank) - 1])
+
+
 def summarise(orders: list[Any], lines_by_order: dict[str, list[Any]], logs_by_line: dict[str, list[Any]], start: date, end: date, today: date) -> dict[str, Any]:
     """The period figures (pure, unit-tested)."""
     days: dict[str, dict[str, Any]] = {}
 
     def bucket(day: date) -> dict[str, Any]:
         key = day.isoformat()
-        return days.setdefault(key, {"date": key, "orders_created": 0, "orders_closed": 0, "dispatch_qty": 0.0, "dispatch_value": 0.0})
+        return days.setdefault(key, {"date": key, "orders_created": 0, "orders_closed": 0, "dispatch_qty": 0.0, "dispatch_value": 0.0,
+                                     "booked_value": 0.0, "booked_qty": 0.0})
 
     closed_rows: list[dict[str, Any]] = []
     delayed_rows: list[dict[str, Any]] = []
@@ -112,6 +132,8 @@ def summarise(orders: list[Any], lines_by_order: dict[str, list[Any]], logs_by_l
     dispatch_qty = 0.0
     dispatch_value = 0.0
     open_value = 0.0
+    # 30 Nov 2026 Reports R2: booked in the period (orders dated in it, not cancelled) in ₹ and pcs; late value.
+    booked_value = booked_qty = late_value = 0.0
     for order in orders:
         lines = lines_by_order.get(str(order.id), [])
         state = order_state(order, lines, logs_by_line, today)
@@ -132,6 +154,14 @@ def summarise(orders: list[Any], lines_by_order: dict[str, list[Any]], logs_by_l
         if made_day and start <= made_day <= end:
             bucket(made_day)["orders_created"] += 1
             counts["created"] += 1
+            if not state["cancelled"]:
+                order_value, order_qty = booked_of(lines)
+                row = bucket(made_day)
+                row["booked_value"] = round(row["booked_value"] + order_value, 2)
+                row["booked_qty"] = round(row["booked_qty"] + order_qty, 2)
+                booked_value += order_value
+                booked_qty += order_qty
+                counts["booked"] += 1
         for line in lines:
             rate = float(line.rate_per_pc or 0)
             for log in logs_by_line.get(str(line.id), []):
@@ -147,14 +177,17 @@ def summarise(orders: list[Any], lines_by_order: dict[str, list[Any]], logs_by_l
             bucket(state["closed_day"])["orders_closed"] += 1
             counts["closed"] += 1
             measured = bool(state["final_dispatch"] and state["earliest_due"])
+            if not measured:
+                counts["closed_without_due"] += 1
             if measured:
                 counts["otif_measured"] += 1
                 if state["on_time"] and state["in_full"]:
                     counts["otif"] += 1
                 if state["on_time"]:
                     counts["on_time"] += 1
-            if state["final_dispatch"] and made_day and state["final_dispatch"] >= made_day:
-                lead_days.append((state["final_dispatch"] - made_day).days)
+            lead = (state["final_dispatch"] - made_day).days if state["final_dispatch"] and made_day and state["final_dispatch"] >= made_day else None
+            if lead is not None:
+                lead_days.append(lead)
             if state["final_dispatch"] and state["released_day"] and state["final_dispatch"] >= state["released_day"]:
                 release_to_dispatch.append((state["final_dispatch"] - state["released_day"]).days)
             if state["released_day"] and made_day and state["released_day"] >= made_day:
@@ -162,11 +195,15 @@ def summarise(orders: list[Any], lines_by_order: dict[str, list[Any]], logs_by_l
             closed_rows.append({"order_id": str(order.id), "order_no": order.order_no, "customer_id": str(order.customer_id),
                                 "closed_on": state["closed_day"].isoformat(), "due_date": state["earliest_due"].isoformat() if state["earliest_due"] else None,
                                 "last_dispatch": state["final_dispatch"].isoformat() if state["final_dispatch"] else None,
-                                "on_time": state["on_time"], "in_full": state["in_full"], "plant_id": str(order.plant_id or "").lower()})
+                                "on_time": state["on_time"], "in_full": state["in_full"], "plant_id": str(order.plant_id or "").lower(),
+                                "lead_days": lead})
         if state["delayed"]:
+            late_value += state["open_value"]
             delayed_rows.append({"order_id": str(order.id), "order_no": order.order_no, "customer_id": str(order.customer_id),
                                  "due_date": state["open_due"].isoformat(), "days_late": (today - state["open_due"]).days,
-                                 "status": state["status"], "plant_id": str(order.plant_id or "").lower()})
+                                 "status": state["status"], "plant_id": str(order.plant_id or "").lower(),
+                                 "open_value": round(state["open_value"], 2), "open_qty": round(open_qty_of(lines), 2),
+                                 "po_number": getattr(order, "po_number", None)})
     delayed_rows.sort(key=lambda row: row["due_date"])
 
     def avg(values: list[float]) -> Optional[float]:
@@ -175,7 +212,8 @@ def summarise(orders: list[Any], lines_by_order: dict[str, list[Any]], logs_by_l
     series = []
     cursor = start
     while cursor <= end:
-        series.append(days.get(cursor.isoformat()) or {"date": cursor.isoformat(), "orders_created": 0, "orders_closed": 0, "dispatch_qty": 0.0, "dispatch_value": 0.0})
+        series.append(days.get(cursor.isoformat()) or {"date": cursor.isoformat(), "orders_created": 0, "orders_closed": 0, "dispatch_qty": 0.0, "dispatch_value": 0.0,
+                                                       "booked_value": 0.0, "booked_qty": 0.0})
         cursor += timedelta(days=1)
     return {
         "summary": {
@@ -187,6 +225,10 @@ def summarise(orders: list[Any], lines_by_order: dict[str, list[Any]], logs_by_l
             "delayed_orders": len(delayed_rows), "dispatch_qty": round(dispatch_qty, 2), "dispatch_value": round(dispatch_value, 2),
             "open_value": round(open_value, 2), "open_without_rate": counts["open_without_rate"], "open_without_due": counts["open_without_due"],
             "cancelled_orders": counts["cancelled"],
+            # 30 Nov 2026 Reports R2 (added; nothing above changed)
+            "booked_orders": counts["booked"], "booked_value": round(booked_value, 2), "booked_qty": round(booked_qty, 2),
+            "late_value": round(late_value, 2), "closed_without_due": counts["closed_without_due"],
+            "order_to_dispatch_p50_days": percentile(lead_days, 50), "order_to_dispatch_p90_days": percentile(lead_days, 90),
         },
         "series": series,
         "delayed_rows": delayed_rows,
