@@ -1,0 +1,108 @@
+/*
+ * 30 Nov 2026 Reports R0: the report frame's motion and print rules (imported once by motion.tsx).
+ * Theme tokens only. Everything here is off under prefers-reduced-motion and in print. Nothing loops except
+ * the loading shimmer (the app's .skeleton).
+ */
+
+/* ── entrance: fade and rise ─────────────────────────────────────────────────────────────────── */
+@keyframes rf-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes rf-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes rf-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes rf-grow-x { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes rf-grow-y { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes rf-ring { from { stroke-dasharray: 0 var(--rf-circ, 999); } }
+@keyframes rf-drawer-in { from { transform: translateX(100%); } to { transform: none; } }
+@keyframes rf-drawer-out { from { transform: none; } to { transform: translateX(100%); } }
+@keyframes rf-sheet-up { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes rf-sheet-down { from { transform: none; } to { transform: translateY(100%); } }
+@keyframes rf-fade-out { from { opacity: 1; } to { opacity: 0; } }
+
+.rf-reveal { opacity: 0; transform: translateY(8px); }
+.rf-reveal.is-in { animation: rf-rise 280ms var(--ease-workspace) both; animation-delay: var(--rf-delay, 0ms); opacity: 1; transform: none; }
+
+/* Stagger: direct children rise one after the other, 40 ms apart (the first 12; the rest with the 12th). */
+.rf-stagger:not(.is-in) > * { opacity: 0; }
+.rf-stagger.is-in > * { animation: rf-rise 280ms var(--ease-workspace) both; }
+.rf-stagger.is-in > :nth-child(2) { animation-delay: 40ms; }
+.rf-stagger.is-in > :nth-child(3) { animation-delay: 80ms; }
+.rf-stagger.is-in > :nth-child(4) { animation-delay: 120ms; }
+.rf-stagger.is-in > :nth-child(5) { animation-delay: 160ms; }
+.rf-stagger.is-in > :nth-child(6) { animation-delay: 200ms; }
+.rf-stagger.is-in > :nth-child(7) { animation-delay: 240ms; }
+.rf-stagger.is-in > :nth-child(8) { animation-delay: 280ms; }
+.rf-stagger.is-in > :nth-child(9) { animation-delay: 320ms; }
+.rf-stagger.is-in > :nth-child(10) { animation-delay: 360ms; }
+.rf-stagger.is-in > :nth-child(11) { animation-delay: 400ms; }
+.rf-stagger.is-in > :nth-child(n + 12) { animation-delay: 440ms; }
+
+/* ── data change: keep the old numbers, dim them a little, cross-fade to the new ones ─────────── */
+.rf-refresh { transition: opacity 220ms ease; }
+.rf-refresh[aria-busy="true"] { opacity: .58; }
+.rf-swap { animation: rf-fade 260ms ease both; }
+
+/* ── hover lift on clickable cards and rows ──────────────────────────────────────────────────── */
+.rf-lift { transition: transform 160ms var(--ease-workspace), box-shadow 160ms ease, border-color 160ms ease, background-color 160ms ease; }
+.rf-lift:hover { transform: translateY(-1px); box-shadow: var(--shadow-premium-hover); border-color: hsl(var(--primary) / .35); }
+.rf-lift:active { transform: translateY(0); }
+.rf-lift:focus-visible, .rf-focus:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+.rf-row { transition: background-color 140ms ease; }
+.rf-row:hover, .rf-row:focus-visible { background: hsl(var(--primary) / .045); }
+.rf-row:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: -2px; }
+
+/* ── segmented control / tabs: the sliding indicator ─────────────────────────────────────────── */
+.rf-seg-indicator { transition: transform 260ms var(--ease-workspace), width 260ms var(--ease-workspace), opacity 160ms ease; will-change: transform, width; }
+.rf-tab-indicator { transition: transform 260ms var(--ease-workspace), width 260ms var(--ease-workspace); will-change: transform, width; }
+
+/* ── charts: draw-in ─────────────────────────────────────────────────────────────────────────── */
+.rf-spark-line { stroke-dasharray: 1; stroke-dashoffset: 0; }
+.rf-in .rf-spark-line, .rf-spark-line.rf-draw { animation: rf-draw 700ms var(--ease-workspace) both; animation-delay: 120ms; }
+.rf-spark-area { animation: rf-fade 600ms ease both; animation-delay: 300ms; }
+.rf-bar-x { transform-origin: left center; animation: rf-grow-x 620ms var(--ease-workspace) both; animation-delay: var(--rf-delay, 0ms); }
+.rf-bar-y { transform-origin: center bottom; transform-box: fill-box; animation: rf-grow-y 620ms var(--ease-workspace) both; animation-delay: var(--rf-delay, 0ms); }
+.rf-ring-arc { animation: rf-ring 900ms var(--ease-workspace) both; animation-delay: var(--rf-delay, 0ms); }
+
+/* ── the drawer ──────────────────────────────────────────────────────────────────────────────── */
+.rf-backdrop[data-state="open"] { animation: rf-fade 200ms ease both; }
+.rf-backdrop[data-state="closing"] { animation: rf-fade-out 180ms ease both; }
+.rf-drawer[data-state="open"] { animation: rf-drawer-in 280ms var(--ease-workspace) both; }
+.rf-drawer[data-state="closing"] { animation: rf-drawer-out 200ms ease both; }
+@media (max-width: 639px) {
+  .rf-drawer[data-state="open"] { animation-name: rf-sheet-up; }
+  .rf-drawer[data-state="closing"] { animation-name: rf-sheet-down; }
+}
+
+/* ── phone ───────────────────────────────────────────────────────────────────────────────────── */
+.rf-page { min-width: 0; }
+@media (max-width: 639px) {
+  /* No sideways scrolling of the page: wide content scrolls inside its own panel. */
+  .rf-page { overflow-x: clip; }
+  .rf-touch { min-height: 44px; }
+}
+
+/* ── reduced motion: instant ─────────────────────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .rf-reveal, .rf-reveal.is-in, .rf-stagger > *, .rf-stagger.is-in > *, .rf-swap, .rf-spark-line, .rf-spark-area, .rf-bar-x, .rf-bar-y, .rf-ring-arc,
+  .rf-backdrop, .rf-drawer { animation: none !important; opacity: 1; transform: none; }
+  .rf-stagger:not(.is-in) > * { opacity: 1; }
+  .rf-lift, .rf-lift:hover, .rf-seg-indicator, .rf-tab-indicator, .rf-refresh, .rf-row { transition: none !important; transform: none; }
+}
+
+/* ── print: A4, no motion, no navigation, no buttons ─────────────────────────────────────────── */
+.rf-print-only { display: none; }
+@media print {
+  .rf-print-only { display: block; }
+  .rf-print-hide, .rf-drawer, .rf-backdrop { display: none !important; }
+  .rf-reveal, .rf-stagger > *, .rf-swap, .rf-spark-line, .rf-spark-area, .rf-bar-x, .rf-bar-y, .rf-ring-arc { animation: none !important; opacity: 1 !important; transform: none !important; }
+  .rf-stagger:not(.is-in) > * { opacity: 1 !important; }
+  .rf-refresh[aria-busy="true"] { opacity: 1; }
+  .rf-lift, .rf-lift:hover { transform: none !important; box-shadow: none !important; }
+  .rf-page { font-size: 11px; overflow: visible !important; }
+  .rf-page .rf-panel, .rf-page .rf-kpi, .rf-page .rf-band { break-inside: avoid; box-shadow: none !important; }
+  .rf-page .rf-kpi-row { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+  .rf-page .rf-grid { display: block !important; }
+  .rf-page .rf-grid > * { margin-bottom: 8px; }
+  .rf-page .rf-table-wrap { max-height: none !important; overflow: visible !important; }
+  .rf-page .rf-table thead th { position: static !important; }
+  .rf-page .rf-cards { display: none !important; }
+  .rf-page .rf-table-desktop { display: block !important; }
+}
