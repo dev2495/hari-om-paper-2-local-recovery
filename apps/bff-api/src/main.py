@@ -273,6 +273,11 @@ app.include_router(_gate.router, prefix="/api/gate", tags=["Gate"])
 app.include_router(_gate.public_router, prefix="/api/public/visit", tags=["Gate public"])
 from src.routes import transport as _transport  # noqa: E402  Transport & vehicle maintenance (R3, 2026-11-29)
 app.include_router(_transport.router, prefix="/api/transport", tags=["Transport"])
+# 30 Nov Stream E: real numbers (analytics summaries) and the Stock overview summary.
+from src.routes import analytics_e30 as _analytics_e30  # noqa: E402
+from src.routes import stock_summary_e30 as _stock_summary_e30  # noqa: E402
+app.include_router(_analytics_e30.router, prefix="/api/analytics", tags=["Analytics"])
+app.include_router(_stock_summary_e30.router, prefix="/api/inventory", tags=["Inventory"])
 
 
 @app.get("/")

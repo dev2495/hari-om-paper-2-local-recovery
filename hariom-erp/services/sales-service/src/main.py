@@ -284,3 +284,8 @@ def detailed_health():
         "service": "sales-service",
         "database": "connected",
     }
+
+# 30 Nov Stream E: sales figures for the analytics reports in one call (no caps, follows the period).
+from .routers import analytics_feed as _analytics_feed  # noqa: E402
+
+app.include_router(_analytics_feed.router)

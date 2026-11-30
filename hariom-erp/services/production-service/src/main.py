@@ -320,3 +320,8 @@ def start_transport_sweep():
 def stop_transport_sweep():
     from .transport_worker import stop
     stop()
+
+# 30 Nov Stream E: production figures for the analytics reports in one call (no caps, no per-card calls).
+from .routers import analytics_feed as _analytics_feed  # noqa: E402
+
+app.include_router(_analytics_feed.router)

@@ -2,7 +2,6 @@ import json
 import hashlib
 from typing import Any, Dict, Optional, Callable
 from fastapi import Response
-from src.config import get_redis_client, ANALYTICS_CACHE_TTL_SECONDS
 
 def _scope_cache_fragment(plant_scope: dict) -> str:
     if plant_scope.get("scope_all"):
@@ -16,25 +15,17 @@ def _build_cache_key(endpoint_key: str, plant_scope: dict, params: Dict[str, Any
     return f"analytics:{endpoint_key}:{digest}"
 
 def _cache_get_json(cache_key: str) -> Optional[Any]:
-    client = get_redis_client()
-    if client is None:
-        return None
-    raw = client.get(cache_key)
-    if raw is None:
-        return None
-    try:
-        return json.loads(raw)
-    except json.JSONDecodeError:
-        return None
+    # 30 Nov 2026 Stream E: Redis when configured, else the in-process 2-minute cache (live has no Redis).
+    from src.feeds import cache_get
+
+    return cache_get(cache_key)
+
 
 def _cache_set_json(cache_key: str, payload: Any) -> None:
-    client = get_redis_client()
-    if client is None:
-        return
-    try:
-        client.setex(cache_key, ANALYTICS_CACHE_TTL_SECONDS, json.dumps(payload, default=str))
-    except Exception:
-        return
+    from src.feeds import cache_set
+
+    cache_set(cache_key, payload)
+
 
 def cached_compute(
     *,

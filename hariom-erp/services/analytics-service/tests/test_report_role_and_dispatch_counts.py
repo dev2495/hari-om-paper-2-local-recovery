@@ -9,7 +9,8 @@ from fastapi import HTTPException
 from src.dependencies import require_capability
 from src.routers.dashboard import _dispatch_qty_from_timeline_events
 from src.routers.jobs import _system_only
-from src.routers.reports import SALES_REPORT_CAPABILITIES, _dispatch_report
+from src.report_builder import ready_at_gate, sealed_challans_in_window
+from src.routers.reports import SALES_REPORT_CAPABILITIES
 
 
 def _user(role, permissions):
@@ -55,11 +56,10 @@ def _snapshot():
 
 
 def test_dispatch_report_counts_challans_in_range_and_only_cards_left_to_ship():
-    summary = _dispatch_report(_snapshot(), date(2026, 10, 1), date(2026, 10, 31), "day")["summary"]
-    assert summary["sealed_dispatches"] == 2  # ch-2 and ch-3; ch-1 is before the range
-    assert summary["ready_job_count"] == 2  # card-1 is fully shipped
-    early = _dispatch_report(_snapshot(), date(2026, 9, 1), date(2026, 9, 30), "day")["summary"]
-    assert early["sealed_dispatches"] == 1
+    ready = _snapshot()["ready_jobs"]
+    assert sealed_challans_in_window(ready, date(2026, 10, 1), date(2026, 10, 31)) == 2  # ch-2 and ch-3; ch-1 is before the range
+    assert len([row for row in ready if ready_at_gate(row)]) == 2  # card-1 is fully shipped
+    assert sealed_challans_in_window(ready, date(2026, 9, 1), date(2026, 9, 30)) == 1
 
 
 def test_dashboard_today_dispatch_reads_the_sales_timeline_event():
