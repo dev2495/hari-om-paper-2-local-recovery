@@ -257,11 +257,13 @@ function ReportView({ report, onBack }: { report: ReportDef; onBack: () => void 
   // On screen a few columns ride as the muted second line of another (screenHidden / sub), so a wide report fits
   // 1366 px; the Excel file keeps every column.
   const columns: Array<TableColumn<any>> = report.columns.filter((column) => !column.screenHidden).map((column, index) => ({
-    key: column.key, label: column.label, align: column.kind === "text" || column.kind === "date" || column.kind === "month" ? "left" : "right",
+    key: column.key, label: column.screenLabel || column.label, align: column.kind === "text" || column.kind === "date" || column.kind === "month" ? "left" : "right",
     value: (row) => column.value(row),
+    // Figures stay on one line; free text (work, spares, bills) wraps so the table fits without a sideways scroll.
+    className: column.kind === "text" && index > 0 ? "min-w-[8rem] max-w-[18rem]" : undefined,
     render: (row) => {
       const sub = column.sub?.(row)
-      return <span className={index === 0 ? "font-semibold" : undefined}><span className="whitespace-nowrap">{cellText(column, row)}</span>{sub ? <span className="block min-w-[6.5rem] text-[11.5px] font-normal leading-snug text-muted-foreground">{sub}</span> : null}</span>
+      return <span className={index === 0 ? "font-semibold" : undefined}><span className={column.kind === "text" ? "break-words" : "whitespace-nowrap"}>{cellText(column, row)}</span>{sub ? <span className="block min-w-[6.5rem] text-[11.5px] font-normal leading-snug text-muted-foreground">{sub}</span> : null}</span>
     },
   }))
   const totals: Record<string, string> = {}
@@ -354,7 +356,7 @@ function ReportView({ report, onBack }: { report: ReportDef; onBack: () => void 
         extra={rows.length ? <span className="text-[12px] tabular-nums text-muted-foreground">{num(rows.length)} {many(rows.length, "row", "rows")}</span> : null}>
         {rows.length ? (
           <Refreshing busy={query.isPlaceholderData}>
-            <DataTable rows={rows} columns={columns} totals={totals} testId="report-table" caption={report.title} dense={columns.length > 8}
+            <DataTable rows={rows} columns={columns} totals={totals} testId="report-table" caption={report.title} dense={columns.length > 6}
               rowKey={(row) => JSON.stringify([report.columns[0].value(row), report.columns[1]?.value(row), row.id, row.month, row.date, row.serial_no, row.fitted_on, row.trip_no, row.driver_id])} />
           </Refreshing>
         ) : (

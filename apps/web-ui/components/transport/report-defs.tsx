@@ -26,6 +26,8 @@ export type ReportColumn = {
   sub?: (row: any) => string | null | undefined
   /** On screen only; the Excel file has the separate columns instead. */
   screenOnly?: boolean
+  /** A shorter header on screen (Excel keeps `label`), so the report fits a 1440 px screen. */
+  screenLabel?: string
 }
 
 /** "service ₹1,800.00 · spares ₹13,000.00" (only the parts that are not 0). */
@@ -102,12 +104,14 @@ export const REPORTS: ReportDef[] = [
     columns: [
       { key: "customer", label: "Customer", kind: "text", value: (row: CustomerCostRow) => row.customer_name },
       { key: "trips", label: "Trips", kind: "count", value: (row: CustomerCostRow) => row.trips, sum: true },
-      { key: "kg", label: "Kg delivered", kind: "kg", value: (row: CustomerCostRow) => row.kg, sum: true },
-      { key: "cost", label: "Cost", kind: "money", value: (row: CustomerCostRow) => row.cost, sum: true },
-      { key: "cost_per_kg", label: "Cost per kg", kind: "perkg", value: (row: CustomerCostRow) => row.cost_per_kg },
-      { key: "company", label: "Company vehicles", kind: "money", value: (row: CustomerCostRow) => modeCost(row, "COMPANY"), sum: true },
-      { key: "transporter", label: "Transporters", kind: "money", value: (row: CustomerCostRow) => modeCost(row, "TRANSPORTER"), sum: true },
-      { key: "pickup", label: "Customer pickup", kind: "money", value: (row: CustomerCostRow) => modeCost(row, "CUSTOMER_PICKUP"), sum: true },
+      { key: "kg", label: "Kg delivered", screenLabel: "Kg", kind: "kg", value: (row: CustomerCostRow) => row.kg, sum: true },
+      // Screen: the split by mode rides under the cost (company · transporter · pickup); Excel keeps the columns.
+      { key: "cost", label: "Cost", kind: "money", value: (row: CustomerCostRow) => row.cost, sum: true,
+        sub: (row: CustomerCostRow) => parts([["company", modeCost(row, "COMPANY")], ["transporter", modeCost(row, "TRANSPORTER")], ["pickup", modeCost(row, "CUSTOMER_PICKUP")]]) },
+      { key: "cost_per_kg", label: "Cost per kg", screenLabel: "₹/kg", kind: "perkg", value: (row: CustomerCostRow) => row.cost_per_kg },
+      { key: "company", label: "Company vehicles", kind: "money", value: (row: CustomerCostRow) => modeCost(row, "COMPANY"), sum: true, screenHidden: true },
+      { key: "transporter", label: "Transporters", kind: "money", value: (row: CustomerCostRow) => modeCost(row, "TRANSPORTER"), sum: true, screenHidden: true },
+      { key: "pickup", label: "Customer pickup", kind: "money", value: (row: CustomerCostRow) => modeCost(row, "CUSTOMER_PICKUP"), sum: true, screenHidden: true },
     ],
   },
   {
