@@ -143,7 +143,7 @@ export function KpiTile({
       {clickable && !href && onOpen ? <button type="button" onClick={onOpen} className="rf-focus absolute inset-0 z-0 rounded-xl" aria-label={`Open the rows behind ${label}`} /> : null}
       <div className="pointer-events-none relative z-[1] flex items-center gap-1.5">
         {scope ? <ScopeTag scope={scope} label={periodTag} /> : null}
-        <p className="min-w-0 truncate text-[11.5px] font-semibold text-muted-foreground" title={label}>{label}</p>
+        <p className="min-w-0 text-[11.5px] font-semibold leading-tight text-muted-foreground max-sm:line-clamp-2 sm:truncate" title={label}>{label}</p>
         {info ? <KpiInfo label={label} spec={info} className="pointer-events-auto relative z-10 ml-auto" /> : null}
       </div>
       <div className="pointer-events-none relative z-[1] mt-1 min-h-[52px]">
