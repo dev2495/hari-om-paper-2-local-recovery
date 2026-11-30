@@ -231,6 +231,8 @@ app.include_router(dispatch.router)
 app.include_router(dispatch_surplus.router)
 app.include_router(quality.router)
 app.include_router(operations.router)
+# 30 Nov Stream A: oven batch time from the floor log ("Last 30 days: 5.9 h per batch") for System › Machines.
+from .routers import oven_batch_time; app.include_router(oven_batch_time.router)  # noqa: E402,E702
 
 
 @app.get("/")

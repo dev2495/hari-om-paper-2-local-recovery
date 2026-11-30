@@ -230,7 +230,7 @@ function machineCapacitySummary(machine: any) {
     const batchSize = Number(machine?.batch_bamboo_capacity || 0)
     const cycleHours = Number(machine?.cycle_time_hours || 0)
     const shiftBamboo = batches > 0 && batchSize > 0 ? batches * batchSize : Number(machine?.capacity_value || 0)
-    return `${formatWhole(shiftBamboo)} bamboo/shift · ${formatOne(batches)} batch/shift · ${formatWhole(batchSize)} bamboo/batch · ${formatOne(cycleHours)}h cycle`
+    return `${formatWhole(shiftBamboo)} bamboo/shift · ${formatOne(batches)} batch/shift · ${formatWhole(batchSize)} bamboo/batch · ${formatOne(cycleHours)} h per batch`
   }
   return `Capacity ${formatWhole(machine?.capacity_value)} ${machine?.capacity_unit || ""}`
 }

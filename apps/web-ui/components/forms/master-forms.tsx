@@ -15,6 +15,7 @@ import { DialogFooter } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { BadgeCheck, Factory, Gauge, ListPlus, Pencil, Plus, Power, Wrench } from "lucide-react"
 import { useCreateToolOption, useToolOptions, useUpdateToolOption } from "@/hooks/use-master-data"
+import { OVEN_BATCH_TIME_HELP, OVEN_BATCH_TIME_LABEL, OvenActual, OvenWorking } from "@/components/system/oven-batch-time"
 
 interface MasterFormProps {
   initialData?: any
@@ -387,7 +388,7 @@ const MACHINE_DEPARTMENT_COPY: Record<string, { title: string; help: string; cap
   },
   OVEN: {
     title: "Oven setup",
-    help: "Enter batch cycles possible in one shift, then bamboo capacity per batch and curing hours.",
+    help: "Enter the batches possible in one shift, then the bamboos per batch and the oven batch time.",
     capacity: "Batch cycles per shift",
     placeholder: "2",
   },
@@ -558,14 +559,18 @@ export function MachineForm({ initialData, onSubmit, onCancel }: MasterFormProps
             <Input className="h-12 rounded-2xl bg-card" type="number" step="1" inputMode="numeric" {...register("batch_bamboo_capacity", { required: true, valueAsNumber: true })} />
           </div>
           <div className="space-y-2">
-            <label className="text-sm font-semibold text-signal-amber-ink">Cycle hours per batch</label>
-            <Input className="h-12 rounded-2xl bg-card" type="number" step="0.1" inputMode="decimal" {...register("cycle_time_hours", { required: true, valueAsNumber: true })} />
+            {/* 30 Nov 2026 (plan section 6): the field stays cycle_time_hours; only its name and help change. */}
+            <label htmlFor="oven-batch-time" className="text-sm font-semibold text-signal-amber-ink">{OVEN_BATCH_TIME_LABEL}</label>
+            <Input id="oven-batch-time" aria-describedby="oven-batch-time-help" className="h-12 rounded-2xl bg-card" type="number" step="0.1" inputMode="decimal" {...register("cycle_time_hours", { required: true, valueAsNumber: true })} />
+            <p id="oven-batch-time-help" className="text-xs leading-5 text-muted-foreground">{OVEN_BATCH_TIME_HELP}</p>
           </div>
           <div className="rounded-2xl bg-card/85 p-3">
             <p className="text-[11.5px] font-semibold text-signal-amber-ink">Planner capacity</p>
             <p className="mt-2 text-xl font-semibold text-foreground">{ovenShiftBamboo.toFixed(0)} bamboo/shift</p>
             <p className="mt-1 text-xs leading-5 text-muted-foreground">Used to split oven slots by load, not just batch count.</p>
           </div>
+          <OvenWorking batchHours={Number(watch("cycle_time_hours") || 0)} bamboosPerBatch={batchBambooCapacity} typedBatches={capacityValue} />
+          {initialData?.id ? <OvenActual machineId={String(initialData.id)} className="text-xs leading-5 text-muted-foreground md:col-span-3" /> : null}
         </div>
       ) : null}
 

@@ -141,7 +141,7 @@ class MachineBase(MachineSupportedMandrelBase):
             if not self.batch_bamboo_capacity:
                 raise ValueError("batch_bamboo_capacity is required for oven machines")
             if not self.cycle_time_hours:
-                raise ValueError("cycle_time_hours is required for oven machines")
+                raise ValueError("Oven batch time (hours) is required for an oven")
         return self
 
 
