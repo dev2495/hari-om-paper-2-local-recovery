@@ -28,6 +28,14 @@ import { useCustomer360, useLeadtimeAnatomy, useSalesReport } from "@/hooks/use-
 import { usePlantScopeLabel } from "@/hooks/use-plant-scope-label"
 import { dataNotes, isNum, kpiError, kpiInfo } from "@/lib/kpi-info-texts"
 
+
+// "2026-11-03" → "3 Nov" (30 Nov 2026: no raw ISO month-day on the axis).
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+function dayLabel(value: unknown, index: number) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ""))
+  return match ? `${Number(match[3])} ${MONTHS[Number(match[2]) - 1]}` : String(value || `Day ${index + 1}`)
+}
+
 export default function SalesReportsWrapper() {
   return (
     <RoleGate allow={["Sales", "Owner", "Admin", "PlantManager"]}>
@@ -71,7 +79,7 @@ function SalesPulsePage() {
   const flowData = useMemo(
     () =>
       series.map((r: any, i: number) => ({
-        label: String(r.bucket || r.label || `D${i + 1}`).slice(5),
+        label: dayLabel(r.bucket || r.label, i),
         booked: Number(r.orders_created || 0),
         closed: Number(r.orders_closed || 0),
         dispatched: Number(r.dispatch_qty || 0),
@@ -165,7 +173,7 @@ function SalesPulsePage() {
                   <CartesianGrid vertical={false} strokeDasharray="3 3" />
                   <XAxis dataKey="label" tickLine={false} axisLine={false} minTickGap={14} />
                   <YAxis yAxisId="o" tickLine={false} axisLine={false} width={30} allowDecimals={false} />
-                  <YAxis yAxisId="p" orientation="right" tickLine={false} axisLine={false} width={44} />
+                  <YAxis yAxisId="p" orientation="right" tickLine={false} axisLine={false} width={52} tickFormatter={(value) => Number(value).toLocaleString("en-IN")} />
                   <Tooltip content={<ChartTooltip />} />
                   <Bar yAxisId="o" dataKey="booked" name="Booked" fill="hsl(var(--chart-2))" radius={[3, 3, 0, 0]} maxBarSize={12} />
                   <Bar yAxisId="o" dataKey="closed" name="Closed" fill="hsl(var(--chart-7))" radius={[3, 3, 0, 0]} maxBarSize={12} />
