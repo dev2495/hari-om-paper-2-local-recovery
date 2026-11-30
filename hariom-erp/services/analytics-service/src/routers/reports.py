@@ -73,7 +73,8 @@ def build_daily_owner_pack(*, report_date: date | None = None) -> dict[str, Any]
         "selected_plant_id": None,
         "allowed_plants": allowed_plants,
     }
-    return _build_reports(token, plant_scope, report_date.isoformat(), report_date.isoformat(), "day", "owner_pack")
+    # 30 Nov 2026 Reports R1: the emailed pack compares the day with the day before, as the screen does.
+    return _build_reports(token, plant_scope, report_date.isoformat(), report_date.isoformat(), "day", "owner_pack", compare="previous")
 
 
 def _require_internal_token(request: Request) -> None:
@@ -189,11 +190,13 @@ def owner_pack_report_html(
     start_date: Optional[str] = Query(default=None),
     end_date: Optional[str] = Query(default=None),
     granularity: Optional[str] = Query(default="day"),
+    compare: Optional[str] = COMPARE_QUERY,
     token: str = Depends(get_token),
     plant_scope: dict = Depends(get_plant_scope),
     current_user: dict = Depends(require_capability("analytics:view")),
 ):
-    report = _build_reports(token, plant_scope, start_date, end_date, granularity, "owner_pack", current_user)
+    # 30 Nov 2026 Reports R1: the printable pack shows the compare line like the screen (decision 11).
+    report = _build_reports(token, plant_scope, start_date, end_date, granularity, "owner_pack", current_user, compare)
     return HTMLResponse(render_owner_pack_html(report))
 
 
@@ -202,11 +205,12 @@ def owner_pack_report_pdf(
     start_date: Optional[str] = Query(default=None),
     end_date: Optional[str] = Query(default=None),
     granularity: Optional[str] = Query(default="day"),
+    compare: Optional[str] = COMPARE_QUERY,
     token: str = Depends(get_token),
     plant_scope: dict = Depends(get_plant_scope),
     current_user: dict = Depends(require_capability("analytics:view")),
 ):
-    report = _build_reports(token, plant_scope, start_date, end_date, granularity, "owner_pack", current_user)
+    report = _build_reports(token, plant_scope, start_date, end_date, granularity, "owner_pack", current_user, compare)  # 30 Nov Reports R1
     pdf_bytes = render_owner_pack_pdf(report)
     filename = f"hariom-owner-pack-{report['filters']['end_date']}.pdf"
     return StreamingResponse(

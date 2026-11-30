@@ -1,48 +1,18 @@
 "use client"
 
-import { downloadUrl } from "@/lib/api"
-
-import { Download, FileText } from "lucide-react"
-
-import { ReportHero } from "@/components/reports/primitives"
-import { CommandCenter } from "@/components/workspace/command-center"
+// 30 Nov 2026 Reports R1: the Owner daily pack on the report frame. Owner, Admin and the plant head (decision 3);
+// the Owner's first page after signing in (decision 1). Intelligence, the operating dashboard and Plants
+// (#plants) open here. The body is components/reports/owner/owner-pack.tsx.
+import { ReportBoundary } from "@/components/reports/frame"
+import { OwnerPack } from "@/components/reports/owner/owner-pack"
 import { RoleGate } from "@/components/workspace/role-gate"
 
 export default function OwnerReportsPage() {
   return (
-    <RoleGate allow={["Owner", "Admin"]}>
-      <OwnerPackPage />
+    <RoleGate allow={["Owner", "Admin", "PlantManager"]}>
+      <ReportBoundary>
+        <OwnerPack />
+      </ReportBoundary>
     </RoleGate>
-  )
-}
-
-function OwnerPackPage() {
-  return (
-    <div className="space-y-5 pb-10" data-testid="analytics-owner-pack-page">
-      <CommandCenter
-        role="Owner"
-        variant="analytics"
-        testId="owner-pack-snapshot"
-        header={
-          <ReportHero
-            eyebrow="Owner daily pack"
-            title="The board pack, live"
-            description="Order book, dispatch, OTIF, production, quality and stock for the selected period — the same figures the emailed owner pack uses."
-            accent="cyan"
-          >
-            <div className="mt-4 flex flex-wrap gap-2">
-              <a href={downloadUrl("/api/analytics/reports/owner-pack/pdf?download=1")} className="erp-btn-primary" rel="noopener" target="_blank">
-                <Download className="h-4 w-4" />
-                Export PDF
-              </a>
-              <a href={downloadUrl("/api/analytics/reports/owner-pack/html")} className="erp-btn-secondary" rel="noopener" target="_blank">
-                <FileText className="h-4 w-4" />
-                Open printable pack
-              </a>
-            </div>
-          </ReportHero>
-        }
-      />
-    </div>
   )
 }

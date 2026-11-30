@@ -20,7 +20,7 @@ export type RoleDefinition = {
 }
 
 export const ROLE_DEFINITIONS: RoleDefinition[] = [
-  { key: "Owner", label: "Owner", group: "Management", privileged: true, landing: "/landing/owner", landingLabel: "Owner command centre", summary: "Everything, plus approvals, season switch, costing and sign-off." },
+  { key: "Owner", label: "Owner", group: "Management", privileged: true, landing: "/reports/owner", landingLabel: "Owner daily pack", summary: "Everything, plus approvals, season switch, costing and sign-off." },
   { key: "Admin", label: "Admin", group: "Management", privileged: true, landing: "/landing/admin", landingLabel: "Admin workspace", summary: "Users, roles, plants, machines, masters and every module." },
   { key: "PlantManager", label: "Plant Manager", group: "Production", landing: "/production/job-cards", landingLabel: "Job cards", summary: "Floor supervision, stage entry and close, holds, reconciliation." },
   { key: "Planner", label: "Planner", group: "Production", landing: "/planning/board/winder", landingLabel: "Planning board", summary: "Release queue, machine and shift planning, and material arrivals on the RM inward calendar." },

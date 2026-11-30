@@ -711,6 +711,10 @@ PERIOD_KEYS: dict[str, tuple[str, ...]] = {
 # 30 Nov Reports R3 (Floor): the stage outputs, reject % and plan of the Production report are period figures too.
 PERIOD_KEYS["production"] = PERIOD_KEYS["production"] + floor_report.FLOOR_PERIOD_KEYS
 OWNER_HEADLINE_PERIOD_KEYS = ("dispatch_qty", "dispatch_value", "otif_percent", "adherence_percent", "machine_use_percent")
+# 30 Nov 2026 Reports R1: the owner pack headline's new period figures are compared too (right-now ones are not).
+R1_HEADLINE_PERIOD_KEYS = ("packed_qty", "orders_created", "closed_orders", "order_to_dispatch_days", "sealed_dispatches", "qc_pass_percent", "qc_checked",
+                           "qc_failed", "runs", "untimed_runs", "timed_runs")
+OWNER_HEADLINE_PERIOD_KEYS = OWNER_HEADLINE_PERIOD_KEYS + R1_HEADLINE_PERIOD_KEYS
 PLANT_ROW_PERIOD_KEYS = ("otif_percent", "dispatch_qty")
 # Reports whose figures are all "now" (stock, exceptions) say so without building a period before.
 COMPARE_KINDS = ("production", "sales", "quality", "dispatch", "variance", "plants", "owner_pack", "inventory", "exceptions")
@@ -969,4 +973,165 @@ def owner_pack(ctx: Ctx) -> dict[str, Any]:
         "variance": variance,
     }
     pack["meta"] = {**ctx.meta({}, notes), "parts": parts}
+    # 30 Nov 2026 Reports R1: the headline in full (new keys only), why a headline figure is missing, and the
+    # "needs your decision" list (the screen, the PDF and the emailed pack read the same list).
+    headline.update(owner_headline_extra(production, sales, quality, dispatch, exceptions))
+    pack["headline_reasons"] = headline_reasons(headline, pack["meta"]["parts"])
+    pack["needs_decision"] = needs_decision(ctx, sales, production, quality, inventory, variance, exceptions)
     return pack
+
+
+# ── 30 Nov 2026 Reports R1: the owner pack's headline in full, why a figure is missing, needs-your-decision ─
+#
+# New keys only (nothing removed or changed). The screen, the printable pack, the PDF and the emailed pack all
+# read these, so the four always agree. Machine use is "not measured" (decision 10) while no floor run in the
+# period has a start and end time: the 0% the old pack showed was not a measurement.
+
+HEADLINE_PARTS = {
+    "active_job_cards": "production.active_job_cards", "backlog_orders": "sales.backlog_orders", "dispatch_qty": "dispatch.dispatch_qty",
+    "dispatch_value": "dispatch.dispatch_value", "inventory_value": "inventory.total_value", "otif_percent": "sales.otif_percent",
+    "blocked_jobs": "production.blocked_jobs", "low_stock_items": "inventory.low_stock_count", "active_qc_holds": "quality.active_holds",
+    "adherence_percent": "production.schedule_adherence_percent", "machine_use_percent": "production.avg_machine_utilization_percent",
+    "machine_use_measured": "production.avg_machine_utilization_percent", "packed_qty": "production.packed_qty", "runs": "production.series",
+    "untimed_runs": "production.series", "timed_runs": "production.series", "orders_created": "sales.orders_created",
+    "closed_orders": "sales.closed_orders", "order_to_dispatch_days": "sales.order_to_dispatch_days", "open_value": "sales.open_value",
+    "open_orders": "sales.open_orders", "approval_queue": "sales.approval_queue", "delayed_orders": "sales.delayed_orders",
+    "sealed_dispatches": "dispatch.sealed_dispatches", "ready_job_count": "dispatch.ready_job_count", "qc_pass_percent": "quality.pass_rate",
+    "qc_checked": "quality.checked", "qc_failed": "quality.failed", "floor_entries_to_review": "exceptions.floor_entries_to_review",
+}
+
+# Why a measured-nothing figure is empty (its part loaded, there was simply nothing to measure).
+EMPTY_REASONS = {
+    "otif_percent": "No order with a due date closed in this period",
+    "order_to_dispatch_days": "No order closed in this period",
+    "adherence_percent": "No planned machine slot finished in this period",
+    "qc_pass_percent": "No inspection passed or failed in this period",
+    "machine_use_percent": "No active machine in this plant",
+}
+
+
+def _en_in(value: Any, digits: int = 0) -> str:
+    """1234567 → "12,34,567" (Indian grouping), for the words of the needs-your-decision lines."""
+    number = _number(value)
+    if number is None:
+        return "—"
+    negative = number < 0
+    text = f"{abs(number):.{digits}f}"
+    whole, _, frac = text.partition(".")
+    if len(whole) > 3:
+        head, tail = whole[:-3], whole[-3:]
+        groups = []
+        while len(head) > 2:
+            groups.insert(0, head[-2:])
+            head = head[:-2]
+        if head:
+            groups.insert(0, head)
+        whole = ",".join(groups + [tail])
+    return f"{'-' if negative else ''}{whole}{'.' + frac if frac and digits else ''}"
+
+
+def _day_words(value: Any) -> str:
+    """"2026-11-24" → "24 Nov"."""
+    day = parse_day(str(value or "")[:10], date.min)
+    return "—" if day == date.min else f"{day.day} {day:%b}"
+
+
+def _plural(count: int, one: str, many: str) -> str:
+    return f"{_en_in(count)} {one if count == 1 else many}"
+
+
+def owner_headline_extra(production: dict[str, Any], sales: dict[str, Any], quality: dict[str, Any], dispatch: dict[str, Any],
+                         exceptions: dict[str, Any]) -> dict[str, Any]:
+    """Every figure the owner pack screen shows, in one place (period figures are compared, see R1_HEADLINE_PERIOD_KEYS)."""
+    p, s, q = production.get("summary") or {}, sales.get("summary") or {}, quality.get("summary") or {}
+    d, e = dispatch.get("summary") or {}, exceptions.get("summary") or {}
+    runs, untimed = p.get("runs"), p.get("untimed_runs")
+    timed = int(runs) - int(untimed) if runs is not None and untimed is not None else None
+    use = p.get("avg_machine_utilization_percent")
+    measured = None if timed is None or use is None else timed > 0
+    return {
+        "packed_qty": p.get("packed_qty"), "runs": runs, "untimed_runs": untimed, "timed_runs": timed, "machine_use_measured": measured,
+        "orders_created": s.get("orders_created"), "closed_orders": s.get("closed_orders"), "order_to_dispatch_days": s.get("order_to_dispatch_days"),
+        "open_value": s.get("open_value"), "open_orders": s.get("open_orders"), "approval_queue": s.get("approval_queue"),
+        "delayed_orders": s.get("delayed_orders"), "sealed_dispatches": d.get("sealed_dispatches"), "ready_job_count": d.get("ready_job_count"),
+        "qc_pass_percent": q.get("pass_rate"), "qc_checked": q.get("checked"), "qc_failed": q.get("failed"),
+        "floor_entries_to_review": e.get("floor_entries_to_review"),
+    }
+
+
+def headline_reasons(headline: dict[str, Any], parts: dict[str, Any]) -> dict[str, str]:
+    """For every headline figure that is empty (or not a measurement), why: the part that failed, or nothing to
+    measure. A figure with a reason is shown as "Couldn't load" / "Not measured", never as 0."""
+    reasons: dict[str, str] = {}
+    for key, value in headline.items():
+        status = parts.get(HEADLINE_PARTS.get(key, "")) or {}
+        if status and status.get("ok") is False:
+            reasons[key] = f"Couldn't load: {status.get('error') or 'the service did not answer'}"
+        elif value is None:
+            reasons[key] = EMPTY_REASONS.get(key, "Nothing to measure in this period")
+    if headline.get("machine_use_measured") is False and "machine_use_percent" not in reasons:
+        runs, untimed = int(headline.get("runs") or 0), int(headline.get("untimed_runs") or 0)
+        reasons["machine_use_percent"] = (
+            "No floor run was logged in this period" if runs == 0
+            else f"{_en_in(untimed)} of {_en_in(runs)} floor runs have no start or end time"
+        )
+        reasons.setdefault("machine_use_measured", reasons["machine_use_percent"])
+    return reasons
+
+
+def needs_decision(ctx: Ctx, sales: dict[str, Any], production: dict[str, Any], quality: dict[str, Any], inventory: dict[str, Any],
+                   variance: dict[str, Any], exceptions: dict[str, Any], limit: int = 7) -> list[dict[str, Any]]:
+    """What needs the owner or the plant head, most urgent first (the top of the Exceptions page). Each line names
+    who acts and opens its list."""
+    items: list[dict[str, Any]] = []
+    delayed = sales.get("delayed_rows") or []
+    if delayed:
+        oldest = delayed[0]
+        items.append({"kind": "late_orders", "tone": "alert", "count": len(delayed), "oldest": oldest.get("due_date"),
+                      "title": f"{_plural(len(delayed), 'order is', 'orders are')} late",
+                      "detail": f"Oldest due {_day_words(oldest.get('due_date'))} · {oldest.get('order_no') or 'order'} · {oldest.get('customer_name') or 'customer'}",
+                      "who": "Sales and plant head", "href": "/reports/exceptions?kind=late", "action": "Late orders"})
+    blocked = production.get("blocked_rows") or []
+    if blocked:
+        first = blocked[0]
+        stage = FLOOR_STAGE_WORDS.get(str(first.get("current_stage") or "").upper(), str(first.get("current_stage") or "").title() or "its stage")
+        items.append({"kind": "stopped_cards", "tone": "alert", "count": len(blocked), "oldest": None,
+                      "title": f"{_plural(len(blocked), 'job card is', 'job cards are')} stopped",
+                      "detail": f"{first.get('job_card_no') or 'Card'} at {stage} · {first.get('reason') or 'needs a decision'}",
+                      "who": "Plant head", "href": "/reports/exceptions?kind=stopped", "action": "Stopped cards"})
+    holds = quality.get("hold_rows") or []
+    if holds:
+        first = holds[0]
+        items.append({"kind": "qc_holds", "tone": "warn", "count": len(holds), "oldest": None,
+                      "title": f"{_plural(len(holds), 'QC hold waits', 'QC holds wait')} for a decision",
+                      "detail": f"{first.get('job_card_no') or 'Card'} · {first.get('reason') or first.get('hold_reason') or 'quality hold'}",
+                      "who": "QC and plant head", "href": "/reports/exceptions?kind=held", "action": "Holds"})
+    approvals = int((sales.get("summary") or {}).get("approval_queue") or 0)
+    if approvals:
+        items.append({"kind": "approvals", "tone": "warn", "count": approvals, "oldest": None,
+                      "title": f"{_plural(approvals, 'sales order waits', 'sales orders wait')} for approval",
+                      "detail": "Approve to release it to planning" if approvals == 1 else "Approve to release them to planning",
+                      "who": "Owner or sales approver", "href": "/sales-orders?status=draft", "action": "Approve"})
+    low = (inventory.get("risk_items") or {}).get("low_stock") or []
+    if low:
+        first = low[0]
+        unit = str(first.get("unit") or "").lower()
+        items.append({"kind": "low_stock", "tone": "alert" if first.get("severity") == "CRITICAL" else "warn", "count": len(low), "oldest": None,
+                      "title": f"{_plural(len(low), 'material is', 'materials are')} below the reorder level",
+                      "detail": f"{first.get('name') or first.get('item_code') or 'Material'}: {_en_in(first.get('usable_qty') if first.get('usable_qty') is not None else first.get('available_qty'))} {unit} usable, reorder at {_en_in(first.get('reorder_level'))} {unit}".replace("  ", " "),
+                      "who": "Store and purchase", "href": "/reports/exceptions?kind=short", "action": "Low stock"})
+    v = variance.get("summary") or {}
+    if v.get("actual_entered") is False and (_number(v.get("ledger_kg")) or 0) > 0:
+        month = parse_day(f"{v.get('month')}-01", ctx.end)
+        items.append({"kind": "month_open", "tone": "warn", "count": 1, "oldest": None,
+                      "title": f"{month:%B} is not closed yet",
+                      "detail": f"{_en_in(v.get('ledger_kg'))} kg issued; actual use not counted, so the material check is not final",
+                      "who": "Store and plant head", "href": "/production/reconciliation", "action": "Month-end close"})
+    flagged = exceptions.get("unscheduled_entries") or []
+    if flagged:
+        first = flagged[0]
+        items.append({"kind": "floor_review", "tone": "warn", "count": len(flagged), "oldest": first.get("business_date"),
+                      "title": f"{_plural(len(flagged), 'floor entry waits', 'floor entries wait')} for review",
+                      "detail": f"{first.get('check') or 'Review'} · {first.get('job_card_no') or 'card'} · {_day_words(first.get('business_date'))}",
+                      "who": "Plant head", "href": "/reports/exceptions?kind=review", "action": "Review"})
+    return items[:limit]

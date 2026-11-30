@@ -1,17 +1,9 @@
 "use client"
 
-import { ReportHero } from "@/components/reports/primitives"
-import { CommandCenter } from "@/components/workspace/command-center"
+// 30 Nov 2026 Reports R1: Operating dashboard (/analytics/dashboard) is absorbed (plan section 11). This address opens the page that
+// answers the same question now, per lib/nav-model.json reportRedirects (period and plant kept).
+import { ReportRedirect } from "@/components/reports/owner/role-redirect"
 
-export default function DashboardOverviewPage() {
-  return (
-    <div className="space-y-5 pb-10" data-testid="analytics-dashboard-page">
-      <CommandCenter
-        role="Owner"
-        variant="analytics"
-        testId="analytics-dashboard-snapshot"
-        header={<ReportHero eyebrow="Analytics" title="Operating dashboard" description="Commercial, production, quality and stock KPIs for the selected period, from live server aggregates." accent="slate" />}
-      />
-    </div>
-  )
+export default function AbsorbedReportPage() {
+  return <ReportRedirect from="/analytics/dashboard" />
 }

@@ -35,6 +35,8 @@ import { Donut, RadialGauge, StackedMeter } from "@/components/erp/viz"
 import { useRouter } from "next/navigation"
 import { useQueryClient } from "@tanstack/react-query"
 
+import { ReportBoundary } from "@/components/reports/frame"
+import { OwnerPack } from "@/components/reports/owner/owner-pack"
 import { ActionCenter } from "@/components/workspace/action-center"
 import { invalidateInbox } from "@/components/workspace/notification-center"
 import { WorkQueue } from "@/components/workspace/work-queue"
@@ -658,7 +660,7 @@ export function CommandCenter({ role, testId, variant = "landing", header }: { r
             ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {packReadable ? <div className="tube-segment max-sm:[&>button]:!h-11" role="group" aria-label="Period">
+            {packReadable && !ownerTabs ? <div className="tube-segment max-sm:[&>button]:!h-11" role="group" aria-label="Period">
               {PERIODS.map(([value, label]) => (
                 <button key={value} type="button" aria-pressed={period === value} onClick={() => setPeriod(value)}>{label}</button>
               ))}
@@ -678,7 +680,10 @@ export function CommandCenter({ role, testId, variant = "landing", header }: { r
         </section>
       )}
 
-      {kpiKeys.length ? <section className="stagger grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-3 2xl:grid-cols-4" aria-label="Key figures">
+      {/* 30 Nov 2026 Reports R1: the Owner's desk shows the Owner daily pack itself under Company KPIs (one pack, one set of figures). */}
+      {ownerTabs ? <ReportBoundary><OwnerPack embedded /></ReportBoundary> : null}
+
+      {kpiKeys.length && !ownerTabs ? <section className="stagger grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-3 2xl:grid-cols-4" aria-label="Key figures">
         {kpiKeys.map((key) => {
           const kpi = kpis[key]
           const source = KPI_SOURCE[key]
@@ -705,9 +710,9 @@ export function CommandCenter({ role, testId, variant = "landing", header }: { r
           )
         })}
       </section> : null}
-      {kpiKeys.length && packReadable ? <DataLine notes={dataNotes(pack.meta)} className="-mt-2" /> : null}
+      {kpiKeys.length && packReadable && !ownerTabs ? <DataLine notes={dataNotes(pack.meta)} className="-mt-2" /> : null}
 
-      {analytics || ownerTabs ? (
+      {analytics ? (
         <section className="erp-panel rounded-xl p-4 sm:p-5" aria-label="Health gauges">
           <div className="mb-2 flex items-center justify-between"><h3 className="text-[14.5px] font-semibold tracking-tight">Operating health</h3><span className="text-[12px] text-muted-foreground">{dayjs(range.start_date).format("D MMM")} – {dayjs(range.end_date).format("D MMM")}</span></div>
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
@@ -719,7 +724,7 @@ export function CommandCenter({ role, testId, variant = "landing", header }: { r
         </section>
       ) : null}
 
-      {charts.length ? (
+      {charts.length && !ownerTabs ? (
         <div className="grid gap-4 xl:grid-cols-2">
           {charts.slice(0, 2).map((key) => chart[key])}
         </div>
@@ -741,7 +746,7 @@ export function CommandCenter({ role, testId, variant = "landing", header }: { r
               </div>
             ) : <p className="py-6 text-center text-[13px] text-muted-foreground">Your shortcuts appear here once the Owner gives your role its pages.</p>}
           </Card>
-        ) : (
+        ) : ownerTabs ? null : (
         <Card title="Needs attention" subtitle="Late orders, blocked cards, holds and short materials" className="xl:col-span-2" action={<CardLink href="/planning/overview">All exceptions</CardLink>}>
           {attention.length ? (
             <div className="divide-y divide-border overflow-hidden rounded-lg border border-border">
@@ -804,12 +809,12 @@ export function CommandCenter({ role, testId, variant = "landing", header }: { r
         )}
       </div>
 
-      {charts.length > 2 ? (
+      {charts.length > 2 && !ownerTabs ? (
         <div className={cn("grid gap-4", charts.length - 2 >= 3 ? "xl:grid-cols-3" : "xl:grid-cols-2")}>
           {charts.slice(2, 5).map((key) => chart[key])}
         </div>
       ) : null}
-      {charts.length > 5 ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{charts.slice(5).map((key) => chart[key])}</div> : null}
+      {charts.length > 5 && !ownerTabs ? <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{charts.slice(5).map((key) => chart[key])}</div> : null}
 
       {!analytics && packReadable && quick.length ? (
         <section aria-label="Shortcuts" className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
