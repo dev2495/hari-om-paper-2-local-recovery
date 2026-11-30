@@ -15,6 +15,11 @@ Goods out (Store links)      GET /gone-out · GET /gone-out/challans?entry_id=&q
 History                      GET /history[.csv]
 Public (internal token)      GET /public/gates/{token} · POST /public/gates/{token}/lookup · POST /public/gates/{token}/visits
                              GET /public/visits/{pass} · POST /public/visits/{pass}/photo
+
+30 Nov 2026 (Stream C): a new visit asks the host at check-in (services/gate_visits.py); /visits/{id}/in is refused
+until the host approved (plant head override with a VISIT_OVERRIDE reason) and takes the escort; scan-out
+refuses a used pass. The host side (approve / wait / decline, My visitors, invites, phone approval, scan in or
+out, visitor rules) is in routers/gate_host.py.
 """
 from __future__ import annotations
 

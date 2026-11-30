@@ -175,7 +175,10 @@ export function HostPicker({ value, onChange, search, testId = "host" }: {
 // ── Visitor form ───────────────────────────────────────────────────────────────────────────────
 export type Purpose = { code: string; label: string }
 
-export function VisitorFormFields({ purposes, searchHosts, lookup, submitLabel, busy, error, onSubmit, extra, photo, onPhoto, testId = "visit" }: {
+/** The plant's safety rules shown above the tick (30 Nov 2026, Gates settings), English and Hindi. */
+export type SafetyRules = { en?: string | null; hi?: string | null; tickLabel?: string }
+
+export function VisitorFormFields({ purposes, searchHosts, lookup, submitLabel, busy, error, onSubmit, extra, photo, onPhoto, safety, testId = "visit" }: {
   purposes: Purpose[]
   searchHosts: (q: string) => Promise<HostList>
   lookup?: (mobile: string) => Promise<{ known: boolean; name?: string | null; company?: string | null }>
@@ -186,6 +189,8 @@ export function VisitorFormFields({ purposes, searchHosts, lookup, submitLabel, 
   extra?: ReactNode
   photo?: File | null
   onPhoto?: (file: File | null) => void
+  /** When given: the rules and a required "I will follow the plant's safety rules" tick. */
+  safety?: SafetyRules
   testId?: string
 }) {
   const [mobile, setMobile] = useState("")
@@ -198,6 +203,7 @@ export function VisitorFormFields({ purposes, searchHosts, lookup, submitLabel, 
   const [host, setHost] = useState<HostChoice>(null)
   const [known, setKnown] = useState<string | null>(null)
   const [touched, setTouched] = useState(false)
+  const [safe, setSafe] = useState(false)
   const camera = useRef<HTMLInputElement>(null)
   const digits = mobileDigits(mobile)
   const lookupRef = useRef(lookup)
@@ -224,8 +230,9 @@ export function VisitorFormFields({ purposes, searchHosts, lookup, submitLabel, 
     if (!purpose) list.push("Pick the purpose of the visit.")
     if (needsNote && note.trim().length < 5) list.push("Write a few words about the purpose.")
     if (!host) list.push("Pick whom to meet.")
+    if (safety && !safe) list.push("Tick that the plant's safety rules will be followed.")
     return list
-  }, [digits, name, purpose, needsNote, note, host])
+  }, [digits, name, purpose, needsNote, note, host, safety, safe])
 
   const submit = () => {
     setTouched(true)
@@ -234,6 +241,7 @@ export function VisitorFormFields({ purposes, searchHosts, lookup, submitLabel, 
       mobile: digits, name: name.trim(), company: company.trim() || undefined, purpose_code: purpose, purpose_note: note.trim() || undefined,
       people, vehicle_no: vehicle.trim() || undefined,
       host_user_id: host?.kind === "user" ? host.host.id : null, host_department_key: host?.kind === "department" ? host.key : null,
+      ...(safety ? { safety_ack: safe } : {}),
     })
   }
 
@@ -278,6 +286,17 @@ export function VisitorFormFields({ purposes, searchHosts, lookup, submitLabel, 
             <button type="button" className={bigSecondary} onClick={() => camera.current?.click()}><Camera className="h-4 w-4" /> {photo ? "Take again" : "Take photo"}</button>
             <input ref={camera} type="file" accept="image/*" capture="user" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) onPhoto(file); event.target.value = "" }} />
           </div>
+        </div>
+      ) : null}
+      {safety ? (
+        <div className="rounded-xl border border-border bg-[hsl(var(--surface-2))] p-3" data-testid={`${testId}-safety`}>
+          <p className="text-[13px] font-semibold text-foreground">Safety rules</p>
+          {safety.en ? <p className="mt-1 text-[13px] leading-5 text-foreground/85">{safety.en}</p> : null}
+          {safety.hi ? <p lang="hi" className="mt-1 text-[13px] leading-5 text-muted-foreground">{safety.hi}</p> : null}
+          <label className="mt-2 flex min-h-11 items-start gap-3 text-[14px] font-semibold text-foreground">
+            <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0" checked={safe} onChange={(event) => setSafe(event.target.checked)} data-testid={`${testId}-safety-tick`} />
+            <span>{safety.tickLabel || "I will follow the plant's safety rules"}<span lang="hi" className="block text-[13px] font-normal text-muted-foreground">मैं प्लांट के सुरक्षा नियमों का पालन करूँगा / करूँगी</span></span>
+          </label>
         </div>
       ) : null}
       {extra}
