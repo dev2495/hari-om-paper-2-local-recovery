@@ -282,22 +282,44 @@ def owner_pack_view(report: dict[str, Any], *, report_date: Optional[date] = Non
 
     variance = report.get("variance") or report.get("reconciliation") or {}
     v = variance.get("summary") or {}
-    counted = v.get("actual_entered") is True
     material_rows = []
-    for row in (variance.get("items") or [])[:6]:
-        uom = str(row.get("uom") or "kg").lower()
-        unit = "pcs" if uom in ("pcs", "nos", "pc", "no") else "kg"
-        actual = _num(row.get("actual"))
-        material_rows.append({
-            "name": row.get("name") or row.get("item_code") or "Material", "code": row.get("item_code") or "",
-            "issued": qty(row.get("ledger"), unit), "recipe": qty(row.get("theoretical"), unit),
-            "counted": qty(actual, unit) if counted and actual is not None else "not counted",
-            "status": ("Over the limit" if row.get("over_tolerance") else "Within the limit") if counted and actual is not None else "Count needed",
-        })
+    materials = variance.get("materials")
+    if isinstance(materials, list):
+        # 30 Nov Reports R4: one honest status per material (Count needed until that material is counted).
+        live = [row for row in materials if row.get("status") not in ("MATCHED", "NO_USE")]
+        counted = v.get("all_counted") is True
+        counted_n, active_n = _num(v.get("counted_items")), _num(v.get("active_items"))
+        for row in live[:6]:
+            unit = str(row.get("unit") or "kg")
+            actual = _num(row.get("actual"))
+            material_rows.append({
+                "name": row.get("name") or row.get("code") or "Material", "code": row.get("code") or "",
+                "issued": qty(row.get("issued"), unit), "recipe": qty(row.get("recipe"), unit),
+                "counted": qty(actual, unit) if row.get("counted") and actual is not None else "not counted",
+                "status": row.get("status_label") or "Count needed",
+            })
+        if counted:
+            line = "Counted: the gap is judged against each material's limit."
+        elif counted_n and active_n:
+            line = f"Actual use is counted for {en_in(counted_n)} of {en_in(active_n)} materials; the rest are not judged yet (Month-end close)."
+        else:
+            line = "The month is not closed: actual use is not counted, so no gap is judged yet (Month-end close)."
+    else:
+        counted = v.get("actual_entered") is True
+        for row in (variance.get("items") or [])[:6]:
+            uom = str(row.get("uom") or "kg").lower()
+            unit = "pcs" if uom in ("pcs", "nos", "pc", "no") else "kg"
+            actual = _num(row.get("actual"))
+            material_rows.append({
+                "name": row.get("name") or row.get("item_code") or "Material", "code": row.get("item_code") or "",
+                "issued": qty(row.get("ledger"), unit), "recipe": qty(row.get("theoretical"), unit),
+                "counted": qty(actual, unit) if counted and actual is not None else "not counted",
+                "status": ("Over the limit" if row.get("over_tolerance") else "Within the limit") if counted and actual is not None else "Count needed",
+            })
+        line = ("Counted: the gap is judged against each material's limit." if counted else
+                "The month is not closed: actual use is not counted, so no gap is judged yet (Month-end close).")
     month_day = _day(f"{v.get('month')}-01") if v.get("month") else end
-    material = {"month": f"{month_day:%B %Y}" if month_day else "", "counted": counted, "rows": material_rows,
-                "line": ("Counted: the gap is judged against each material's limit." if counted else
-                         "The month is not closed: actual use is not counted, so no gap is judged yet (Month-end close).")}
+    material = {"month": f"{month_day:%B %Y}" if month_day else "", "counted": counted, "rows": material_rows, "line": line}
 
     plants = []
     rows = report.get("plant_compare") or []

@@ -168,8 +168,25 @@ export function OwnerPanels({ pack, st, period, agg, aggState, jobs, jobsState, 
 
   // ── material check (the month of the period's end) ───────────────────────────────────────────
   const v = s.variance.summary || {}
-  const items: any[] = s.variance.items || []
-  const counted = items.filter((row) => row.actual !== null && row.actual !== undefined).length
+  // 30 Nov Reports R4: `materials` carries one honest status per material (Count needed until counted; general
+  // codes matched to the item issued). Older answers only have `items` and the month-wide `actual_entered`.
+  const hasMaterials = Array.isArray(s.variance.materials)
+  const items: any[] = hasMaterials
+    ? s.variance.materials.filter((row: any) => row.status !== "MATCHED" && row.status !== "NO_USE").map((row: any) => ({
+        key: `${row.plant_id}-${row.code}`, name: row.name || row.code, unit: row.unit || "kg", issued: row.issued, recipe: row.recipe,
+        counted: !!row.counted, label: row.status_label || "Count needed", tone: !row.counted ? "muted" : row.status === "WITHIN" ? "good" : "alert",
+      }))
+    : (s.variance.items || []).map((row: any) => {
+        const isCounted = row.actual !== null && row.actual !== undefined && v.actual_entered !== false
+        return {
+          key: `${row.plant_id}-${row.item_code}`, name: row.name || row.item_code, unit: ["pcs", "nos", "pc", "no"].includes(String(row.uom || "").toLowerCase()) ? "pcs" : "kg",
+          issued: row.ledger, recipe: row.theoretical, counted: isCounted, label: !isCounted ? "Count needed" : row.over_tolerance ? "Over the limit" : "Within the limit",
+          tone: !isCounted ? "muted" : row.over_tolerance ? "alert" : "good",
+        }
+      })
+  const counted = hasMaterials ? Number(v.counted_items ?? items.filter((row) => row.counted).length) : items.filter((row) => row.counted).length
+  const active = hasMaterials ? Number(v.active_items ?? items.length) : items.length
+  const allCounted = hasMaterials ? v.all_counted === true : v.actual_entered !== false && counted === items.length
 
   // ── plants side by side ───────────────────────────────────────────────────────────────────────
   const plantRows = s.plants
@@ -389,26 +406,22 @@ export function OwnerPanels({ pack, st, period, agg, aggState, jobs, jobsState, 
         <ReportPanel title={`Material check${v.month ? `, ${new Date(`${v.month}-01T00:00:00+05:30`).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "Asia/Kolkata" })}` : ""}`}
           hint="Issued from stores vs what the recipes say vs the month-end count. A gap is judged only once the count is in." action={{ href: `/reports/variance?${pq}`, label: "Material check" }}
           state={st("variance.ledger_kg")} skeletonHeight={140}>
-          {v.actual_entered === false || (items.length && counted < items.length) ? (
+          {items.length && !allCounted ? (
             <p className="mb-2 rounded-lg border border-signal-amber-line bg-signal-amber-soft px-3 py-2 text-[12.5px] text-signal-amber-ink">
-              {v.actual_entered === false ? "The month is not closed: actual use is not counted, so no gap is judged yet." : `Actual use is counted for ${num(counted)} of ${num(items.length)} materials; the rest say "Count needed".`}{" "}
-              <Link href="/production/reconciliation" className="font-semibold underline underline-offset-2">Month-end close</Link>
+              {counted ? `Actual use is counted for ${num(counted)} of ${num(active)} materials; the rest say "Count needed".` : "The month is not closed: actual use is not counted, so no gap is judged yet."}{" "}
+              <Link href={v.close_href || "/production/reconciliation"} className="font-semibold underline underline-offset-2">Month-end close</Link>
             </p>
           ) : null}
           {items.length ? (
             <ul className="divide-y divide-border text-[12.5px]">
-              {items.slice(0, 4).map((row) => {
-                const unit = ["pcs", "nos", "pc", "no"].includes(String(row.uom || "").toLowerCase()) ? "pcs" : "kg"
-                const isCounted = row.actual !== null && row.actual !== undefined && v.actual_entered !== false
-                return (
-                  <li key={`${row.plant_id}-${row.item_code}`} className="flex items-center justify-between gap-3 py-1.5">
-                    <span className="min-w-0"><span className="block truncate font-semibold">{row.name || row.item_code}</span><span className="block text-[11.5px] text-muted-foreground">Issued {qty(row.ledger, unit)} · recipe {qty(row.theoretical, unit)}</span></span>
-                    <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[11.5px] font-semibold", !isCounted ? "bg-muted text-muted-foreground" : row.over_tolerance ? "bg-signal-rose-soft text-signal-rose-ink" : "bg-signal-emerald-soft text-signal-emerald-ink")}>
-                      {!isCounted ? "Count needed" : row.over_tolerance ? "Over the limit" : "Within the limit"}
-                    </span>
-                  </li>
-                )
-              })}
+              {items.slice(0, 4).map((row) => (
+                <li key={row.key} className="flex items-center justify-between gap-3 py-1.5">
+                  <span className="min-w-0"><span className="block truncate font-semibold">{row.name}</span><span className="block text-[11.5px] text-muted-foreground tabular-nums">Issued {qty(row.issued, row.unit)} · recipe {qty(row.recipe, row.unit)}</span></span>
+                  <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[11.5px] font-semibold", row.tone === "muted" ? "bg-muted text-muted-foreground" : row.tone === "alert" ? "bg-signal-rose-soft text-signal-rose-ink" : "bg-signal-emerald-soft text-signal-emerald-ink")}>
+                    {row.label}
+                  </span>
+                </li>
+              ))}
             </ul>
           ) : <EmptyState title="Nothing issued this month yet" />}
         </ReportPanel>

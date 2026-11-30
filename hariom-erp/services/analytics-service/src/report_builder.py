@@ -1186,7 +1186,9 @@ def needs_decision(ctx: Ctx, sales: dict[str, Any], production: dict[str, Any], 
                       "detail": f"{first.get('name') or first.get('item_code') or 'Material'}: {_en_in(first.get('usable_qty') if first.get('usable_qty') is not None else first.get('available_qty'))} {unit} usable, reorder at {_en_in(first.get('reorder_level'))} {unit}".replace("  ", " "),
                       "who": "Store and purchase", "href": "/reports/exceptions?kind=short", "action": "Low stock"})
     v = variance.get("summary") or {}
-    if v.get("actual_entered") is False and (_number(v.get("ledger_kg")) or 0) > 0:
+    # 30 Nov Reports R4: one counted test item no longer closes the month; every material in use must be counted.
+    not_closed = v.get("all_counted") is False if v.get("all_counted") is not None else v.get("actual_entered") is False
+    if not_closed and (_number(v.get("ledger_kg")) or 0) > 0:
         month = parse_day(f"{v.get('month')}-01", ctx.end)
         items.append({"kind": "month_open", "tone": "warn", "count": 1, "oldest": None,
                       "title": f"{month:%B} is not closed yet",

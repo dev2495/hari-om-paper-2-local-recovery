@@ -45,13 +45,15 @@ def _prod(november: bool, timed: bool) -> dict:
     }
 
 
-def _fake(timed: bool = False):
+def _fake(timed: bool = False, failing: tuple = ("month_end", "slitting")):
+    """Every part the pack asks for; a part this fake does not know (or one listed in ``failing``) comes back
+    failed, as a service that is down would, so the pack must say so instead of raising."""
     def fetch(names, token, plant_ids, start, end, cache_scope, **_):
         november = start >= date(2026, 11, 1)
         parts = {}
         for name in names:
             part = Part(name=name)
-            part.by_plant[A] = {
+            answers = {
                 "sales": _sales(november), "prod": _prod(november, timed), "customers": [{"id": "c1", "name": "Ganesh Polytex"}],
                 "machines": [{"id": "m1", "code": "W1", "name": "Winder 1"}], "ready": [], "flagged": [],
                 "stock": {"value": {"total_inr": 1_26_29_915.75, "by_type": [{"type": "PAPER", "label": "Paper", "value_inr": 1_20_06_910.75, "items": 2}],
@@ -60,7 +62,13 @@ def _fake(timed: bool = False):
                 "close": {"total_ledger_issued_kg": 44110.0, "total_theoretical_consumption_kg": 506.38, "total_actual_month_end_consumption_kg": 0.0,
                           "rows": [{"item_code": "NVA-P350", "item_name": "Kraft 350", "item_uom": "KG", "ledger_issued_kg": 42690.0,
                                     "theoretical_consumption_kg": 41870.0, "actual_month_end_consumption_kg": None}]},
-            }[name]
+                "month_end": {"month": "2026-11", "items": [], "unlinked": []},
+                "slitting": {"rows": []},
+            }
+            if name in answers and name not in failing:
+                part.by_plant[A] = answers[name]
+            else:
+                part.errors[A] = "The service did not answer."
             parts[name] = part
         return parts
 
@@ -127,7 +135,8 @@ def test_needs_your_decision_most_urgent_first_with_who_and_where(pack):
     for item in needs:
         assert item["href"].startswith("/") and item["who"] and item["tone"] in ("alert", "warn")
     month = next(item for item in needs if item["kind"] == "month_open")
-    assert month["title"] == "November is not closed yet" and "44,110 kg" in month["detail"]
+    # R4: ledger_kg is the kg of the material rows (kg only), not the close page's mixed total (44,110)
+    assert month["title"] == "November is not closed yet" and "42,690 kg" in month["detail"]
 
 
 def test_words_for_money_numbers_and_periods():
@@ -155,3 +164,35 @@ def test_pdf_has_two_a4_pages_and_falls_back_to_rs_without_a_rupee_font(pack, mo
     pdf = render_pdf(pack)
     assert pdf.startswith(b"%PDF")
     assert b"/Count 2" in pdf  # two A4 pages, whatever the data
+
+
+def test_a_failed_material_part_is_an_honest_blank_not_an_error(pack):
+    """R4 added month_end and slitting to the pack. Down → the pack still builds; nothing is judged."""
+    variance = pack["variance"]
+    v = variance["summary"]
+    assert v["variance_percent"] is None and v["count_vs_issued_kg"] is None
+    assert v["counted_items"] == 0 and v["all_counted"] is False
+    assert [row["status"] for row in variance["materials"]] == ["COUNT_NEEDED"]
+    view = owner_pack_view(pack)
+    assert [row["status"] for row in view["material"]["rows"]] == ["Count needed"]
+    assert view["material"]["rows"][0]["counted"] == "not counted"
+
+
+def test_material_check_reads_a_counted_material(monkeypatch):
+    def fetch(names, *args, **kwargs):
+        parts = _fake(failing=())(names, *args, **kwargs)
+        for part in parts.values():
+            if part.name == "close":
+                row = dict(part.by_plant[A]["rows"][0], actual_month_end_consumption_kg=42000.0, tolerance_kg=500.0)
+                part.by_plant[A] = dict(part.by_plant[A], rows=[row])
+        return parts
+
+    monkeypatch.setattr(report_builder, "fetch_parts", fetch)
+    monkeypatch.setattr(report_builder, "fetch_plants", lambda token, scope: PLANTS)
+    pack = build_report("owner_pack", "t", SCOPE, "2026-11-01", "2026-11-30", "week", cache_scope="me", compare="none", today=TODAY)
+    v = pack["variance"]["summary"]
+    assert v["all_counted"] is True and v["counted_items"] == 1
+    view = owner_pack_view(pack)
+    row = view["material"]["rows"][0]
+    assert row["status"] == "Within the limit" and row["counted"] == "42,000 kg"
+    assert "month_open" not in [item["kind"] for item in pack["needs_decision"]]
