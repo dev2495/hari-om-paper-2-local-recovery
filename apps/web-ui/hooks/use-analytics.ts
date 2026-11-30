@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query"
+import { keepPreviousData, useQuery } from "@tanstack/react-query"
 
 import { api } from "@/lib/api"
 
@@ -148,11 +148,13 @@ export function useGsmBfLoss(startDate: string, endDate: string, plant?: string)
   })
 }
 
-type ReportParams = {
+export type ReportParams = {
   startDate: string
   endDate: string
   plant?: string
   granularity?: "day" | "week" | "month"
+  /** 30 Nov 2026 Reports R0: "previous" (the server's default) adds `compare` (the period before, same length); "none" skips it. */
+  compare?: "previous" | "none"
 }
 
 const reportQuery = (params: ReportParams) => ({
@@ -160,11 +162,16 @@ const reportQuery = (params: ReportParams) => ({
   end_date: params.endDate,
   plant: params.plant,
   granularity: params.granularity,
+  compare: params.compare,
 })
+
+/** 30 Nov 2026 Reports R0: a period or plant switch keeps the old figures on screen (dimmed) until the new ones land. */
+const KEEP = { placeholderData: keepPreviousData } as const
 
 /** Sales analytics: the real sales report (OTIF, closed, delayed and dispatch follow the period). */
 export function useSalesReport(params: ReportParams) {
   return useQuery({
+    ...KEEP,
     queryKey: ["analytics", "sales-report", params],
     queryFn: async () => (await analyticsApi.getSalesReport(reportQuery(params))).data,
     enabled: !!params?.startDate && !!params?.endDate,
@@ -174,6 +181,7 @@ export function useSalesReport(params: ReportParams) {
 /** Plants: the plant-compare report (one row per plant), not the dashboard summary. */
 export function usePlantCompareReport(params: ReportParams) {
   return useQuery({
+    ...KEEP,
     queryKey: ["analytics", "plant-compare-report", params],
     queryFn: async () => (await analyticsApi.getPlantCompareReport(reportQuery(params))).data,
     enabled: !!params?.startDate && !!params?.endDate,
@@ -183,6 +191,7 @@ export function usePlantCompareReport(params: ReportParams) {
 /** Exceptions: the exceptions report (delayed orders, blocked cards, QC holds, low stock, floor entries). */
 export function useExceptionReport(params: ReportParams) {
   return useQuery({
+    ...KEEP,
     queryKey: ["analytics", "exception-report", params],
     queryFn: async () => (await analyticsApi.getExceptionReport(reportQuery(params))).data,
     enabled: !!params?.startDate && !!params?.endDate,
@@ -191,6 +200,7 @@ export function useExceptionReport(params: ReportParams) {
 
 export function useProductionReport(params: ReportParams, options?: { enabled?: boolean }) {
   return useQuery({
+    ...KEEP,
     queryKey: ["analytics", "production-report", params],
     queryFn: async () => (await analyticsApi.getProductionReport(reportQuery(params))).data,
     enabled: options?.enabled !== false && !!params?.startDate && !!params?.endDate,
@@ -199,6 +209,7 @@ export function useProductionReport(params: ReportParams, options?: { enabled?: 
 
 export function useInventoryHealthReport(params?: { plant?: string }, options?: { enabled?: boolean }) {
   return useQuery({
+    ...KEEP,
     queryKey: ["analytics", "inventory-health-report", params || {}],
     queryFn: async () => (await analyticsApi.getInventoryHealthReport(params?.plant ? { plant: params.plant } : undefined)).data,
     enabled: options?.enabled !== false,
@@ -208,6 +219,7 @@ export function useInventoryHealthReport(params?: { plant?: string }, options?: 
 /** Material variance from the month-end close of the period's last month. */
 export function useVarianceReport(params: ReportParams, options?: { enabled?: boolean }) {
   return useQuery({
+    ...KEEP,
     queryKey: ["analytics", "variance-report", params],
     queryFn: async () => (await analyticsApi.getVarianceReport(reportQuery(params))).data,
     enabled: options?.enabled !== false && !!params?.startDate && !!params?.endDate,
@@ -317,6 +329,7 @@ export function useSchedulerStatus(options?: { enabled?: boolean; refetchInterva
 
 export function useOwnerPack(params?: any, options?: { enabled?: boolean }) {
   return useQuery({
+    ...KEEP,
     queryKey: ["analytics", "owner-pack", params || {}],
     queryFn: async () => {
       const { data } = await analyticsApi.getOwnerPack(params)
