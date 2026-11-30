@@ -173,7 +173,7 @@ function PlanVsActual() {
       const dueDay = dueAt && !Number.isNaN(dueAt.getTime()) ? dueAt.toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" }) : null
       const openDays = card.status === "OPEN_LATE" && dueDay ? Math.max(0, Math.round((Date.parse(`${todayIst()}T00:00:00Z`) - Date.parse(`${dueDay}T00:00:00Z`)) / 86_400_000)) : 0
       const lateDays = Number(card.late_days || 0) || openDays
-      const status = !dueDay ? "Late · no due date" : `${lateDays ? `Late by ${lateDays} day${lateDays === 1 ? "" : "s"}` : "Late"} · due ${dateShort(dueDay)}`
+      const status = !dueDay ? "Late · no due date" : `${lateDays ? `Late by ${lateDays} day${lateDays === 1 ? "" : "s"}` : "Late"} · due ${dateShort(dueDay).replace(" ", "\u00a0")}` // "29 Nov" never splits
       out.push({
         status,
         key: `card:${card.job_card_id}:${card.stage}`, kind: card.status, rank: 2, cardId: card.job_card_id, cardNo: card.job_card_no || "Job card", customer: card.customer_name || "",
