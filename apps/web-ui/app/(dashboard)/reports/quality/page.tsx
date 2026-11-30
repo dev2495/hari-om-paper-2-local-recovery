@@ -144,7 +144,7 @@ function Quality() {
   const stageColumns: Array<ReportColumn<StageRow>> = [
     { key: "stage", header: "Check point", card: "title", sortValue: (row) => STAGE_ORDER.indexOf(row.stage), cell: (row) => <span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full" style={{ background: STAGE_COLORS[row.stage] || CHART.neutral }} aria-hidden="true" />{stageWords(row.stage)}</span> },
     { key: "checked", header: "Checked", align: "right", card: "fact", sortValue: (row) => row.units ?? row.job_cards, cell: (row) => num(row.units ?? row.job_cards) },
-    { key: "first", header: "Right first time", align: "right", card: "fact", sortValue: (row) => row.first_pass, cell: (row) => num(row.first_pass) },
+    { key: "first", header: "First time", align: "right", card: "fact", sortValue: (row) => row.first_pass, cell: (row) => num(row.first_pass) },
     {
       key: "rate", header: "Rate", align: "right", card: "value", sortValue: (row) => row.first_pass_yield,
       cell: (row) => (
@@ -156,7 +156,7 @@ function Quality() {
       ),
     },
     { key: "checks", header: "All checks", align: "right", hideBelow: "md", sortValue: (row) => row.checks, cell: (row) => num(row.checks) },
-    { key: "failed", header: "Failed checks", align: "right", hideBelow: "md", sortValue: (row) => row.failed_checks, cell: (row) => num(row.failed_checks) },
+    { key: "failed", header: "Failed", align: "right", hideBelow: "md", sortValue: (row) => row.failed_checks, cell: (row) => num(row.failed_checks) },
   ]
 
   const notes = [
@@ -170,7 +170,7 @@ function Quality() {
       purpose="Are we right first time, and what fails most? On the floor, at the gate and at the customer."
       plant={plantName}
       period={period}
-      calculatedAt={undefined}
+      calculatedAt={floor.dataUpdatedAt ? new Date(floor.dataUpdatedAt).toISOString() : undefined}
       onRefresh={() => { void floor.refetch(); void incoming.refetch() }}
       refreshing={floor.isFetching || incoming.isFetching}
       actions={<Link href={`/reports/variance?${periodQuery(period)}`} className="erp-btn-secondary inline-flex min-h-9 items-center rounded-lg px-2.5 text-[12.5px] font-semibold max-sm:min-h-11">Material check ›</Link>}
@@ -307,7 +307,7 @@ function Quality() {
         </ReportPanel>
       </ReportGrid>
 
-      <ReportGrid>
+      <ReportGrid wide>
         <ReportPanel title="Checks by stage" hint={`Every check in ${period.label}; the rate against the ${TARGET}% target, compared with ${period.compareLabel}.`} state={floorState}>
           <ReportTable
             caption="QC checks by stage"

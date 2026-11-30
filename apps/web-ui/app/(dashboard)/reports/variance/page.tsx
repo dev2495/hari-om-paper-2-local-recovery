@@ -329,8 +329,8 @@ function MaterialCheck() {
       </Refreshing>
       <MissingData notes={meta?.data_notes || []} />
 
-      <ReportGrid wide>
-        <ReportPanel
+      {/* The material table runs the full width: its "Why" column holds sentences (cut to a few letters beside the side panels). */}
+      <ReportPanel
           title="Material by material"
           hint="Biggest gap first. Grey gaps are provisional until the month-end count. Tap a material for its figures and links."
           state={state}
@@ -377,7 +377,7 @@ function MaterialCheck() {
           ) : null}
         </ReportPanel>
 
-        <div className="space-y-3">
+      <ReportGrid>
           <ReportPanel title="Where the provisional gap is" hint="kg issued less recipe use, materials not counted yet. One unit." state={state} reveal={false}>
             <BarList
               unit="kg"
@@ -403,7 +403,6 @@ function MaterialCheck() {
               </li>
             </ul>
           </ReportPanel>
-        </div>
       </ReportGrid>
     </ReportPage>
   )
