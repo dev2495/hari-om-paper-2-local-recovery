@@ -59,7 +59,9 @@ export type NotMeasuredSpec = {
 /** Grey words instead of a number nobody measured. Never a 0, never a green tick. */
 export function NotMeasured({ label = "Not measured", reason, fix, compact = false, className }: NotMeasuredSpec & { compact?: boolean; className?: string }) {
   return (
-    <span role="status" className={cn("block", className)}>
+    // data-no-mirror: a "Not measured" figure is a state of the page, not a message for the corner banner
+    // (MessageMirror showed one as a green toast after every period click).
+    <span role="status" data-no-mirror className={cn("block", className)}>
       <span className={cn("block font-semibold text-muted-foreground", compact ? "text-[15px]" : "text-[17px]")}>{label}</span>
       <span className="mt-0.5 block text-[12px] leading-5 text-muted-foreground">{reason}</span>
       {fix ? (

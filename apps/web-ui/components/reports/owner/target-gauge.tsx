@@ -59,7 +59,7 @@ export function TargetGauge({ label, value, target, color, detail, compareLabel,
       <figcaption className="-mt-3 min-w-0">
         <span className="block text-[12.5px] font-semibold text-foreground/90">{label}</span>
         {state?.error ? <PartError compact reason={state.error} onRetry={state.retry} /> : notMeasured ? (
-          <span role="status" className="mt-0.5 block text-[11.5px] leading-4 text-muted-foreground">{notMeasured.reason}</span>
+          <span role="status" data-no-mirror className="mt-0.5 block text-[11.5px] leading-4 text-muted-foreground">{notMeasured.reason}</span>
         ) : (
           <>
             {detail ? <span className="mt-0.5 block text-[11.5px] leading-4 text-muted-foreground">{detail}</span> : null}
