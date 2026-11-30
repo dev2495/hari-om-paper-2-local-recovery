@@ -24,6 +24,7 @@ import {
   ReportTable,
   Refreshing,
   addDays,
+  dateShort,
   dateWords,
   daysBetween,
   exportReportExcel,
@@ -79,6 +80,10 @@ function Slitting() {
     return [...map.values()].sort((a, b) => a.day.localeCompare(b.day) || a.shift.localeCompare(b.shift))
   }, [pending, today, allPlants, plantNameOf])
   const oldest = groups.length ? groups[0].age : null
+  // A day per bar up to 14 days; a longer period is grouped by week so a month is not a row of thin spikes.
+  const periodDays = Math.round((Date.parse(`${period.to}T00:00:00Z`) - Date.parse(`${period.from}T00:00:00Z`)) / 86_400_000) + 1
+  const weekly = periodDays > 14
+  const bucket = weekly ? "week" : "day"
   const byDay = useMemo(() => {
     const map = new Map<string, { date: string; sent_kg: number; coils: number }>()
     for (let day = period.from; day <= period.to && day <= today; day = addDays(day, 1)) map.set(day, { date: day, sent_kg: 0, coils: 0 })
@@ -88,8 +93,21 @@ function Slitting() {
       entry.coils += Number(row.slitting_card?.coils_made || 0)
       map.set(row.issue_date, entry)
     }
-    return [...map.values()].sort((a, b) => a.date.localeCompare(b.date))
-  }, [rows, period.from, period.to, today])
+    const daily = [...map.values()].sort((a, b) => a.date.localeCompare(b.date))
+    if (!weekly) return daily
+    // Longer than 14 days: one bar per week (Monday to Sunday), keyed by its first day inside the period.
+    const weeks = new Map<string, { date: string; sent_kg: number; coils: number }>()
+    for (const entry of daily) {
+      const weekday = (new Date(`${entry.date}T00:00:00Z`).getUTCDay() + 6) % 7 // Monday 0
+      const monday = addDays(entry.date, -weekday)
+      const key = monday < period.from ? period.from : monday
+      const week = weeks.get(key) || { date: key, sent_kg: 0, coils: 0 }
+      week.sent_kg += entry.sent_kg
+      week.coils += entry.coils
+      weeks.set(key, week)
+    }
+    return [...weeks.values()].sort((a, b) => a.date.localeCompare(b.date))
+  }, [rows, period.from, period.to, today, weekly])
   const anyCards = Boolean(s && s.cards_written > 0)
 
   const reelColumns: Array<ReportColumn<SlittingRow>> = [
@@ -240,11 +258,11 @@ function Slitting() {
       </ReportGrid>
 
       <ReportGrid>
-        <ReportPanel title="Sent to the slitter, by day" hint="kg of reels sent each day." state={state}>
-          <ReportBarChart data={byDay} x="date" granularity="day" unit="kg" height={190} series={[{ key: "sent_kg", label: "Sent", color: CHART.c8 }]} emptyText="Nothing sent to the slitter in this period." ariaLabel={`kg sent to the slitter per day, ${period.label}`} />
+        <ReportPanel title={`Sent to the slitter, by ${bucket}`} hint={weekly ? "kg of reels sent each week (Monday to Sunday; each bar is the week of the date under it)." : "kg of reels sent each day."} state={state}>
+          <ReportBarChart data={byDay} x="date" granularity={bucket} xFormat={weekly ? (value) => `Week of ${dateShort(value)}` : undefined} unit="kg" height={190} series={[{ key: "sent_kg", label: "Sent", color: CHART.c8 }]} emptyText="Nothing sent to the slitter in this period." ariaLabel={`kg sent to the slitter per ${bucket}, ${period.label}`} />
         </ReportPanel>
-        <ReportPanel title="Coils made, by day of sending" hint="Coils written on the cards of the reels sent each day." state={state}>
-          <ReportBarChart data={byDay} x="date" granularity="day" unit="coils" height={190} series={[{ key: "coils", label: "Coils", color: CHART.c1 }]} emptyText={anyCards ? "No coils in this period." : "Not recorded: no slitting card is written yet."} ariaLabel={`Coils made per day of sending, ${period.label}`} />
+        <ReportPanel title={`Coils made, by ${bucket} of sending`} hint={weekly ? "Coils written on the cards of the reels sent each week (Monday to Sunday)." : "Coils written on the cards of the reels sent each day."} state={state}>
+          <ReportBarChart data={byDay} x="date" granularity={bucket} xFormat={weekly ? (value) => `Week of ${dateShort(value)}` : undefined} unit="coils" height={190} series={[{ key: "coils", label: "Coils", color: CHART.c1 }]} emptyText={anyCards ? "No coils in this period." : "Not recorded: no slitting card is written yet."} ariaLabel={`Coils made per ${bucket} of sending, ${period.label}`} />
         </ReportPanel>
       </ReportGrid>
     </ReportPage>
