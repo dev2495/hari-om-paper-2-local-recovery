@@ -22,3 +22,5 @@ pytest==9.0.3
 # Doc Vault (2026-11-06): photo thumbnails / re-compression, and the optional S3 document store.
 Pillow==12.3.0
 boto3==1.43.125
+# 30 Nov Stream C: phone alerts (web push) from auth-service.
+pywebpush==1.14.1

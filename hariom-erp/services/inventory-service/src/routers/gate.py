@@ -15,6 +15,11 @@ Goods out (Store links)      GET /gone-out · GET /gone-out/challans?entry_id=&q
 History                      GET /history[.csv]
 Public (internal token)      GET /public/gates/{token} · POST /public/gates/{token}/lookup · POST /public/gates/{token}/visits
                              GET /public/visits/{pass} · POST /public/visits/{pass}/photo
+
+30 Nov 2026 (Stream C): a new visit asks the host at check-in (services/gate_visits.py); /visits/{id}/in is refused
+until the host approved (plant head override with a VISIT_OVERRIDE reason) and takes the escort; scan-out
+refuses a used pass. The host side (approve / wait / decline, My visitors, invites, phone approval, scan in or
+out, visitor rules) is in routers/gate_host.py.
 """
 from __future__ import annotations
 
@@ -37,6 +42,7 @@ from ..models_gate import Gate, GateEntry, GateVisit, GateVisitor
 from ..reasons import resolve_reason, token_of
 from ..services import doc_vault as vault
 from ..services import gate as svc
+from ..services import gate_visits as gv
 from ..utils.auth import get_current_plant, get_current_user, require_owner, require_role
 
 router = APIRouter(prefix="/inventory/gate", tags=["gate"])
@@ -365,6 +371,8 @@ class VisitIn(HostIn):
     purpose_note: Optional[str] = Field(default=None, max_length=300)
     people: int = Field(default=1, ge=1, le=50)
     vehicle_no: Optional[str] = Field(default=None, max_length=30)
+    # "I will follow the plant's safety rules" (30 Nov 2026): required on the visitor's own phone.
+    safety_ack: bool = False
 
 
 class DeskVisitIn(VisitIn):
@@ -392,15 +400,28 @@ def create_walk_in(payload: DeskVisitIn, db: Session = Depends(get_db), plant_id
     actor = svc.actor_of(current_user)
     visit, created = svc.create_visit(db, plant_id=plant_id, gate=gate, mobile=payload.mobile, name=payload.name, company=payload.company,
                                       purpose_code=purpose.code, purpose_label=purpose.label, purpose_note=purpose.note, host=_host(payload),
-                                      people=payload.people, vehicle_no=payload.vehicle_no, source="DESK", actor=actor, request_id=payload.request_id)
-    if payload.let_in:
-        svc.let_in(db, visit, actor=actor)
+                                      people=payload.people, vehicle_no=payload.vehicle_no, source="DESK", actor=actor, request_id=payload.request_id,
+                                      safety_ack=payload.safety_ack)
+    if created:
+        gv.start_approval(db, visit, actor=actor)
+    # 30 Nov 2026: "let in now" only when no approval is needed (Delivery); otherwise the host is asked first.
+    waiting_for_host = bool(payload.let_in and not svc.can_let_in(visit) and visit.status == "ARRIVED")
+    if payload.let_in and svc.can_let_in(visit):
+        gv.let_in(db, visit, current_user=current_user)
     db.commit()
-    return {"created": created, "visit": _visit_out(db, visit, current_user), "pass_code": f"HARIOM|VISIT|{visit.pass_token}"}
+    return {"created": created, "visit": _visit_out(db, visit, current_user), "pass_code": f"HARIOM|VISIT|{visit.pass_token}",
+            "waiting_for_host": waiting_for_host}
 
 
 class VisitAction(Strict):
     expected_version: Optional[int] = Field(default=None, ge=1)
+
+
+class LetInIn(VisitAction):
+    """Let in (30 Nov 2026): the escort, and the plant head's override reason when the host has not approved."""
+    escort: Optional[str] = Field(default=None, pattern="^(GUARD|HOST|ALONE)$")
+    override_code: Optional[str] = Field(default=None, max_length=60)
+    override_note: Optional[str] = Field(default=None, max_length=300)
 
 
 class DenyIn(VisitAction):
@@ -409,10 +430,17 @@ class DenyIn(VisitAction):
 
 
 @router.post("/visits/{visit_id}/in")
-def let_in(visit_id: str, payload: VisitAction, db: Session = Depends(get_db), plant_id: str = Depends(get_current_plant),
+def let_in(visit_id: str, payload: LetInIn, db: Session = Depends(get_db), plant_id: str = Depends(get_current_plant),
            current_user: dict = Depends(desk_user)):
+    """Refused until the host approved (30 Nov 2026), unless the plant head overrides with a VISIT_OVERRIDE reason."""
+    override = None
+    if payload.override_code:
+        if not svc.roles_of(current_user) & gv.HEAD_ROLES:
+            raise HTTPException(status_code=403, detail="Only the plant head can let a visitor in without the host's approval.")
+        reason = _reason("VISIT_OVERRIDE", payload.override_code, payload.override_note, plant_id, current_user, "letting in without approval")
+        override = gv.Override(code=reason.code, label=reason.label, note=reason.note)
     visit = svc.get_visit(db, plant_id, visit_id, for_update=True)
-    svc.let_in(db, visit, actor=svc.actor_of(current_user), expected_version=payload.expected_version)
+    gv.let_in(db, visit, current_user=current_user, escort=payload.escort, override=override, expected_version=payload.expected_version)
     db.commit()
     return _visit_out(db, visit, current_user)
 
@@ -442,16 +470,11 @@ class ScanOut(Strict):
 
 @router.post("/visits/scan-out")
 def scan_out(payload: ScanOut, db: Session = Depends(get_db), plant_id: str = Depends(get_current_plant), current_user: dict = Depends(desk_user)):
-    """The visitor shows the pass QR on the way out (or the watchman scans it to find the visit)."""
-    visit = svc.visit_by_pass(db, svc.pass_token_from_scan(payload.code), for_update=True)
-    if visit.plant_id != str(plant_id):
-        raise HTTPException(status_code=404, detail="This pass is for another plant.")
-    if visit.status == "ARRIVED":
-        db.rollback()
-        return {"action": "WAITING", "visit": _visit_out(db, visit, current_user)}
-    svc.mark_out(db, visit, actor=svc.actor_of(current_user))
+    """The visitor shows the pass QR (in or out). Since 30 Nov 2026 a used pass (out) is refused, and an invite
+    pass turns into a visitor at the gate when scanned inside its window (action ARRIVED)."""
+    action, visit = gv.scan(db, plant_id, payload.code, current_user=current_user)
     db.commit()
-    return {"action": "OUT", "visit": _visit_out(db, visit, current_user)}
+    return {"action": action, "visit": _visit_out(db, visit, current_user)}
 
 
 class ReplyIn(Strict):
@@ -653,7 +676,9 @@ def require_internal(x_internal_token: Optional[str] = Header(default=None, alia
 @public_router.get("/gates/{token}", dependencies=[Depends(require_internal)])
 def public_gate(token: str, db: Session = Depends(get_db)):
     gate = svc.gate_by_token(db, token)
-    return {"gate_name": gate.name, "gate_code": gate.code, "plant_id": gate.plant_id, "direction": gate.direction}
+    settings = svc.settings_for(db, gate.plant_id)
+    return {"gate_name": gate.name, "gate_code": gate.code, "plant_id": gate.plant_id, "direction": gate.direction,
+            "safety_rules_en": settings.safety_rules_en, "safety_rules_hi": settings.safety_rules_hi}
 
 
 class Lookup(Strict):
@@ -682,10 +707,14 @@ def public_check_in(token: str, payload: PublicVisitIn, db: Session = Depends(ge
     from ..reasons import reason_needs_note, OTHER_NOTE_MIN
     if reason_needs_note(payload.purpose_code) and len((payload.purpose_note or "").strip()) < OTHER_NOTE_MIN:
         raise HTTPException(status_code=422, detail="Write a few words about the purpose of your visit.")
+    if not payload.safety_ack:
+        raise HTTPException(status_code=422, detail="Tick \"I will follow the plant's safety rules\" to check in.")
     visit, created = svc.create_visit(db, plant_id=gate.plant_id, gate=gate, mobile=payload.mobile, name=payload.name, company=payload.company,
                                       purpose_code=payload.purpose_code, purpose_label=payload.purpose_label, purpose_note=payload.purpose_note,
                                       host=_host(payload), people=payload.people, vehicle_no=payload.vehicle_no, source="SELF",
-                                      actor="visitor:self", request_id=payload.request_id)
+                                      actor="visitor:self", request_id=payload.request_id, safety_ack=True)
+    if created:
+        gv.start_approval(db, visit, actor="visitor:self")
     db.commit()
     return {"created": created, "pass_token": visit.pass_token, "pass": svc.public_pass_payload(db, visit)}
 

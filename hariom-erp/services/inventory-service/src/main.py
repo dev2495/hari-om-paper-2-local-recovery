@@ -939,6 +939,18 @@ def ensure_gate_goods_out_schema() -> None:
 ensure_gate_goods_out_schema()
 
 
+# 30 Nov Stream C: host approval before Let in, invites, escort, safety tick (alembic 021_gate_host_approval).
+def ensure_gate_host_approval_schema() -> None:
+  from .schema_gate import GATE_HOST_APPROVAL_SCHEMA_STATEMENTS
+
+  with engine.begin() as connection:
+    for statement in GATE_HOST_APPROVAL_SCHEMA_STATEMENTS:
+      connection.execute(text(statement))
+
+
+ensure_gate_host_approval_schema()
+
+
 def ensure_open_po_schema() -> None:
   """Open POs and dated POs (R2, 29 Nov 2026, alembic 018_open_purchase_orders); see src/schema_open_po.py."""
   from .schema_open_po import OPEN_PO_SCHEMA_STATEMENTS
@@ -1341,6 +1353,9 @@ def stop_weight_reminder_sweep():
 from .routers import gate as gate_routes  # noqa: E402
 app.include_router(gate_routes.router)
 app.include_router(gate_routes.public_router)
+# 30 Nov Stream C: host side of visitors (approve / wait / decline, My visitors, invites, phone approval, scan).
+from .routers import gate_host as gate_host_routes  # noqa: E402
+app.include_router(gate_host_routes.router)
 
 
 @app.on_event("startup")

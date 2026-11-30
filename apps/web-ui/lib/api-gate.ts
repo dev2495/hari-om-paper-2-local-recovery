@@ -11,7 +11,15 @@ export type Gate = {
   token_rotated_at: string | null; token_rotated_by: string | null; created_at: string | null
   qr_token?: string; public_path?: string
 }
-export type GateSettings = { plant_id: string; gate_close_time: string; visitor_retention_days: number; version: number; defaults: { gate_close_time: string; visitor_retention_days: number } }
+export type GateSettings = {
+  plant_id: string; gate_close_time: string; visitor_retention_days: number; version: number
+  /** Host approval (30 Nov 2026): remind + department after, plant head after (minutes). */
+  remind_minutes?: number; escalate_minutes?: number
+  /** null = default (every purpose needs approval except Delivery); else purpose codes that need no approval. */
+  approval_off_purposes?: string[] | null
+  safety_rules_en?: string; safety_rules_hi?: string
+  defaults: { gate_close_time: string; visitor_retention_days: number; remind_minutes?: number; escalate_minutes?: number; safety_rules_en?: string; safety_rules_hi?: string }
+}
 
 export type EntryStatus = "AT_GATE" | "WITH_STORES" | "WITH_ACCOUNTS" | "LINKED" | "FILED" | "OUT" | "VOID"
 export type GateEntry = {
@@ -39,8 +47,23 @@ export type ChallanToLink = {
   posted_at: string | null; posted_day: string | null; same_day: boolean; tally_bill_no: string | null; tally_bill_date: string | null; version: number | null
 }
 
-export type VisitStatus = "ARRIVED" | "IN" | "OUT" | "DENIED" | "NO_SHOW"
+export type VisitStatus = "EXPECTED" | "ARRIVED" | "IN" | "OUT" | "DENIED" | "NO_SHOW" | "CANCELLED"
 export type HostReply = "SEND_IN" | "WAIT" | "NOT_AVAILABLE"
+export type ApprovalStatus = "PENDING" | "WAITING" | "APPROVED" | "DECLINED"
+export type Escort = "GUARD" | "HOST" | "ALONE"
+export const ESCORT_WORDS: Record<Escort, string> = { GUARD: "Guard takes to office", HOST: "Host collects at gate", ALONE: "Goes alone" }
+
+/** Host approval fields on every visit row (30 Nov 2026). flow 1 = a visit from before the change (no approval). */
+export type ApprovalFields = {
+  flow: number; needs_approval: boolean; approval_status: ApprovalStatus | null; approval_label: string | null
+  approval_how: "SEND_IN" | "AT_GATE" | null; approval_channel: "APP" | "PHONE" | "OVERRIDE" | "INVITE" | null
+  approved_by: string | null; approved_by_name: string | null; approved_at: string | null; override_reason: string | null
+  wait_minutes: number | null; wait_until: string | null
+  decline_code: string | null; decline_label: string | null; decline_note: string | null; declined_by: string | null; declined_by_name: string | null; declined_at: string | null
+  escort: Escort | null; escort_label: string | null; with_host_at: string | null; with_host_by: string | null; meeting_over_at: string | null; meeting_over_by: string | null
+  safety_ack_at: string | null; expected_date: string | null; window_start: string | null; window_end: string | null; window_words: string | null
+  invited_by: string | null; invited_by_name: string | null; can_let_in: boolean; waiting_minutes: number | null; escalated: boolean
+}
 export type GateVisit = {
   id: string; visit_no: string; status: VisitStatus; status_label: string; gate_id: string; gate_name: string | null
   visitor_name: string; company: string | null; purpose_code: string; purpose_label: string; purpose_note: string | null
@@ -51,7 +74,32 @@ export type GateVisit = {
   host_reply: HostReply | null; host_reply_label: string | null; host_reply_by: string | null; host_reply_at: string | null
   version: number; created_by: string; visits_count: number | null; overstay: boolean; has_photo: boolean
   mobile: string | null; photo_url: string | null
+  /** 3 or more earlier visits: "Goes alone" may be picked. */
+  regular?: boolean
+  events?: Array<{ at: string; by: string; action: string; [key: string]: any }>
+} & Partial<ApprovalFields>
+
+/** What a host sees on My visitors: never the visitor's mobile or photo. */
+export type HostVisit = {
+  id: string; visit_no: string; status: VisitStatus; status_label: string; gate_name: string | null; visitor_name: string; company: string | null
+  purpose_label: string; purpose_note: string | null; people: number; host_words: string; host_name: string | null; host_department: string | null
+  source: "SELF" | "DESK" | "INVITE"; arrived_at: string | null; in_at: string | null; out_at: string | null; version: number
+  can_answer: boolean; can_mark_with_me: boolean; can_mark_meeting_over: boolean; can_cancel: boolean; invited_by_me: boolean; pass_path?: string
+} & ApprovalFields
+
+export type MyVisitors = {
+  waiting: HostVisit[]; expected: HostVisit[]; upcoming: HostVisit[]; inside: HostVisit[]; earlier: HostVisit[]
+  counts: { waiting: number; needs_answer: number; expected: number; inside: number }
+  gates: Array<{ id: string; name: string }>; settings: { remind_minutes: number; escalate_minutes: number }; server_time: string
 }
+
+export type InviteForm = {
+  request_id: string; name: string; mobile: string; company?: string; expected_date: string; window_start: string; window_end: string
+  purpose_code: string; purpose_note?: string; people: number; vehicle_no?: string; gate_id?: string
+}
+
+export type HostContact = { id: string; name: string; department: string | null; department_key: string | null; mobile: string }
+export type HostAnswer = { ok: boolean; message: string; visit: HostVisit }
 
 export type LeavingRow = {
   dispatch_ref: string; items: Array<{ item_code: string; item_name: string; uom: string; qty: number }>; qty_total: number
@@ -61,8 +109,10 @@ export type LeavingRow = {
 
 export type GateDesk = {
   gate: Gate; settings: GateSettings
-  counts: { waiting: number; inside: number; people_inside: number; overstay: number; bills_today: number; vehicles_today: number; leaving: number; out_today: number; to_link?: number }
+  counts: { waiting: number; inside: number; people_inside: number; overstay: number; bills_today: number; vehicles_today: number; leaving: number; out_today: number; to_link?: number; awaiting_approval?: number; expected?: number }
   waiting: GateVisit[]; inside: GateVisit[]; vehicles: GateEntry[]
+  /** Invites for today not used yet (30 Nov 2026). */
+  expected?: GateVisit[]
   today: { entries: GateEntry[]; visits: GateVisit[] }
   /** Goods out today still waiting for a photo upload (Tally bill / challan). */
   photos_pending?: Array<{ entry_id: string; entry_no: string; dispatch_ref: string | null; missing: string[] }>
@@ -88,6 +138,8 @@ export type HistoryFilters = { date_from?: string; date_to?: string; gate_id?: s
 export type VisitForm = {
   request_id: string; mobile: string; name: string; company?: string; purpose_code: string; purpose_note?: string
   people: number; vehicle_no?: string; host_user_id?: string | null; host_department_key?: string | null
+  /** "I will follow the plant's safety rules" (30 Nov 2026). */
+  safety_ack?: boolean
 }
 
 const clean = (params: Record<string, any>) => Object.fromEntries(Object.entries(params).filter(([, value]) => value !== undefined && value !== null && value !== ""))
@@ -116,8 +168,26 @@ export const gateApi = {
   fileBill: (id: string, body: { expected_version: number; party_name: string; bill_no: string; bill_date: string; amount: string; cost_head_code: string; cost_head_note?: string }) =>
     api.post<GateEntry>(`/api/gate/entries/${id}/file`, body).then((r) => r.data),
 
-  walkIn: (body: VisitForm & { gate_id: string; let_in?: boolean }) => api.post<{ created: boolean; visit: GateVisit; pass_code: string }>("/api/gate/visits", body).then((r) => r.data),
-  letIn: (id: string, expected_version?: number) => api.post<GateVisit>(`/api/gate/visits/${id}/in`, { expected_version }).then((r) => r.data),
+  walkIn: (body: VisitForm & { gate_id: string; let_in?: boolean }) => api.post<{ created: boolean; visit: GateVisit; pass_code: string; waiting_for_host?: boolean }>("/api/gate/visits", body).then((r) => r.data),
+  letIn: (id: string, expected_version?: number, extra: { escort?: Escort; override_code?: string; override_note?: string } = {}) =>
+    api.post<GateVisit>(`/api/gate/visits/${id}/in`, { expected_version, ...extra }).then((r) => r.data),
+  /** In or out (30 Nov 2026): an invite in its window → at the gate; inside → out; a used pass is refused. */
+  scan: (code: string) => api.post<{ action: "ARRIVED" | "WAITING" | "OUT"; visit: GateVisit; message: string }>("/api/gate/visits/scan", { code }).then((r) => r.data),
+  phoneApproval: (id: string, body: { host_name?: string; how?: "SEND_IN" | "AT_GATE"; expected_version?: number }) => api.post<GateVisit>(`/api/gate/visits/${id}/phone-approval`, body).then((r) => r.data),
+  closeDeclined: (id: string, expected_version?: number) => api.post<GateVisit>(`/api/gate/visits/${id}/close-declined`, { expected_version }).then((r) => r.data),
+  hostContacts: () => api.get<{ items: HostContact[] }>("/api/gate/host-contacts").then((r) => r.data.items),
+  saveVisitorRules: (body: { remind_minutes: number; escalate_minutes: number; approval_off_purposes: string[] | null; safety_rules_en?: string; safety_rules_hi?: string; expected_version: number }, plantId?: string) =>
+    api.put<GateSettings>("/api/gate/settings/visitors", body, plantId ? { headers: { "X-Plant-ID": plantId } } : undefined).then((r) => r.data),
+
+  // Host side (30 Nov 2026): My visitors, the answers, invites.
+  myVisitors: () => api.get<MyVisitors>("/api/gate/my-visitors").then((r) => r.data),
+  approve: (id: string, how: "SEND_IN" | "AT_GATE" = "SEND_IN") => api.post<HostAnswer>(`/api/gate/visits/${id}/approve`, { how }).then((r) => r.data),
+  askToWait: (id: string, minutes: 10 | 20 | 30) => api.post<HostAnswer>(`/api/gate/visits/${id}/wait`, { minutes }).then((r) => r.data),
+  decline: (id: string, body: { reason_code: string; reason_note?: string }) => api.post<HostAnswer>(`/api/gate/visits/${id}/decline`, body).then((r) => r.data),
+  withHost: (id: string) => api.post<HostAnswer>(`/api/gate/visits/${id}/with-host`, {}).then((r) => r.data),
+  meetingOver: (id: string) => api.post<HostAnswer>(`/api/gate/visits/${id}/meeting-over`, {}).then((r) => r.data),
+  invite: (body: InviteForm) => api.post<{ created: boolean; visit: HostVisit; pass_path: string; message: string }>("/api/gate/invites", body).then((r) => r.data),
+  cancelInvite: (id: string) => api.post<HostAnswer>(`/api/gate/invites/${id}/cancel`, {}).then((r) => r.data),
   deny: (id: string, body: { reason_code: string; reason_note?: string; expected_version?: number }) => api.post<GateVisit>(`/api/gate/visits/${id}/deny`, body).then((r) => r.data),
   out: (id: string) => api.post<GateVisit>(`/api/gate/visits/${id}/out`, {}).then((r) => r.data),
   scanOut: (code: string) => api.post<{ action: "OUT" | "WAITING"; visit: GateVisit }>("/api/gate/visits/scan-out", { code }).then((r) => r.data),
@@ -152,14 +222,23 @@ async function publicCall<T>(path: string, init?: RequestInit): Promise<T> {
   return data as T
 }
 
+export type PassStage = "EXPECTED" | "AT_GATE" | "WAITING_APPROVAL" | "ASKED_TO_WAIT" | "APPROVED" | "DECLINED" | "INSIDE" | "WITH_HOST" | "MEETING_OVER"
+  | "OUT" | "DENIED" | "NO_SHOW" | "CANCELLED"
 export type PublicPass = {
   visit_no: string; status: VisitStatus; status_label: string; visitor_name: string; company: string | null; purpose_label: string
   host_words: string; people: number; gate_name: string | null; arrived_at: string | null; in_at: string | null; out_at: string | null
-  host_reply: HostReply | null; host_reply_label: string | null; deny_label: string | null; has_photo: boolean; photo_allowed: boolean; pass_code: string
+  host_reply: HostReply | null; host_reply_label: string | null; deny_label: string | null; has_photo: boolean; photo_allowed: boolean
+  /** Null once the pass is dead (out, denied, expired, cancelled): the QR is not shown any more. */
+  pass_code: string | null
+  // 30 Nov 2026 (older servers leave these out)
+  stage?: PassStage; flow?: number; approval_status?: ApprovalStatus | null; approved_at?: string | null; approved_by_host?: boolean
+  approval_how?: "SEND_IN" | "AT_GATE" | null; wait_minutes?: number | null; wait_until?: string | null; decline_label?: string | null
+  escort?: Escort | null; with_host_at?: string | null; meeting_over_at?: string | null; invite?: boolean; window_words?: string | null
+  expected_date?: string | null; window_start?: string | null; window_end?: string | null; server_time?: string
 }
 
 export const publicVisitApi = {
-  form: (token: string) => publicCall<{ gate_name: string; purposes: Array<{ code: string; label: string }> }>(encodeURIComponent(token)),
+  form: (token: string) => publicCall<{ gate_name: string; purposes: Array<{ code: string; label: string }>; safety_rules_en?: string | null; safety_rules_hi?: string | null }>(encodeURIComponent(token)),
   hosts: (token: string, q: string) => publicCall<HostList>(`${encodeURIComponent(token)}/hosts?q=${encodeURIComponent(q)}`),
   lookup: (token: string, mobile: string) => publicCall<{ known: boolean; name?: string | null; company?: string | null }>(`${encodeURIComponent(token)}/lookup`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mobile }),

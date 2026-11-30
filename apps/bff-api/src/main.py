@@ -280,6 +280,9 @@ app.include_router(_vendor_materials.oven_router, prefix="/api/production", tags
 # 30 Nov Stream B: job card layout setting (Owner/Admin, per plant, versioned) and the printed card's facts.
 from src.routes import job_card_layout as _job_card_layout  # noqa: E402
 app.include_router(_job_card_layout.router, prefix="/api/production", tags=["Job card layout"])
+# 30 Nov Stream C: phone alerts (web push) for visitors; auth-service keeps the devices and the keys.
+from src.routes import push as _push  # noqa: E402
+app.include_router(_push.router, prefix="/api/auth/push", tags=["Phone alerts"])
 
 
 @app.get("/")

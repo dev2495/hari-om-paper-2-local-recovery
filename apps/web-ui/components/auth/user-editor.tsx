@@ -65,6 +65,8 @@ export function UserEditor({ userId }: { userId?: string }) {
     allowed_plant_ids: [] as string[],
     is_owner_all_plants: false,
     is_active: true,
+    // Optional 10-digit mobile (30 Nov 2026): the gate's "Call <host>" button.
+    mobile: "",
   })
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState("")
@@ -138,6 +140,7 @@ export function UserEditor({ userId }: { userId?: string }) {
             allowed_plant_ids: recordAllowed.length ? recordAllowed : primaryPlant ? [primaryPlant] : [],
             is_owner_all_plants: Boolean(u.is_owner_all_plants),
             is_active: u.is_active !== false,
+            mobile: (u.mobile ?? "").toString(),
           })
         } else {
           const first = availablePlants[0]?.id || ""
@@ -208,9 +211,16 @@ export function UserEditor({ userId }: { userId?: string }) {
     setError("")
     setWarning("")
     setSaved(false)
-    const { password, is_active, ...fields } = form
+    const { password, is_active, mobile, ...fields } = form
+    const mobileDigits = mobile.replace(/\D/g, "").replace(/^(91|0)(?=\d{10}$)/, "")
+    if (mobileDigits && !/^[6-9]\d{9}$/.test(mobileDigits)) {
+      setSaving(false)
+      setError("Mobile: enter a 10-digit Indian mobile number (starts with 6, 7, 8 or 9), or leave it blank.")
+      return
+    }
     const payload = {
       ...fields,
+      ...(userId ? { mobile: mobileDigits } : mobileDigits ? { mobile: mobileDigits } : {}),
       name: form.name.trim(),
       email: form.email.trim().toLowerCase(),
       ...(password ? { password } : {}),
@@ -311,6 +321,24 @@ export function UserEditor({ userId }: { userId?: string }) {
                 onChange={(e) => setForm({ ...form, email: e.target.value })}
               />
             </div>
+          </div>
+          <div className="max-w-sm">
+            <Label htmlFor="user-mobile">Mobile (optional)</Label>
+            <Input
+              id="user-mobile"
+              className={inputClass}
+              type="tel"
+              inputMode="numeric"
+              autoComplete="off"
+              maxLength={16}
+              placeholder="98xxxxxxxx"
+              value={form.mobile}
+              onChange={(e) => setForm({ ...form, mobile: e.target.value })}
+              data-testid="user-mobile"
+            />
+            <span className="mt-2 block text-sm text-muted-foreground">
+              The gate desk&apos;s Call button uses it when a visitor waits for this person. Visitors never see it.
+            </span>
           </div>
           <div>
             <Label htmlFor="user-password">{userId ? "Reset password (leave empty to keep current password)" : "Password"}</Label>

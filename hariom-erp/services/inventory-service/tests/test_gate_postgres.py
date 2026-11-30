@@ -89,7 +89,7 @@ def _photo(db, entry_id, plant=PLANT, kind="VENDOR_BILL", actor="gate1@example.c
 def _visit(db, gate, mobile="9876543210", **extra):
     body = api.PublicVisitIn(request_id=uuid.uuid4(), mobile=mobile, name="Suresh Patel", company="Sample Engineering",
                              purpose_code="VP-SERVICE", purpose_label="Service / repair", host_user_id=HOST["user_id"],
-                             host_name="Harish", host_email=HOST["sub"], host_department_key="STORES", **extra)
+                             host_name="Harish", host_email=HOST["sub"], host_department_key="STORES", safety_ack=True, **extra)
     return api.public_check_in(gate.qr_token, body, db=db)
 
 
@@ -131,18 +131,26 @@ def test_check_in_is_idempotent_per_request_key():
         gate = _gate(db)
         key = uuid.uuid4()
         body = api.PublicVisitIn(request_id=key, mobile="9811122233", name="Rohit", purpose_code="VP-INTERVIEW", purpose_label="Interview",
-                                 host_department_key="PLANT")
+                                 host_department_key="PLANT", safety_ack=True)
         one = api.public_check_in(gate.qr_token, body, db=db)
         two = api.public_check_in(gate.qr_token, body, db=db)
         assert one["pass_token"] == two["pass_token"] and two["created"] is False
 
 
+def _legacy(db, visit):
+    """A visit made before 30 Nov 2026 (flow 1): no approval needed, the host is told after Let in."""
+    visit.flow, visit.needs_approval, visit.approval_status = 1, False, None
+    db.commit()
+    return visit
+
+
 def test_let_in_notifies_the_host_with_reply_buttons_then_out_and_deny():
+    """A visit of the 7 Nov flow (made before the 30 Nov release) keeps working the old way."""
     with SessionLocal() as db:
         gate = _gate(db)
         made = _visit(db, gate, mobile="9822233344")
-        visit = db.query(GateVisit).filter(GateVisit.pass_token == made["pass_token"]).one()
-        inside = api.let_in(str(visit.id), api.VisitAction(expected_version=visit.version), db=db, plant_id=PLANT, current_user=WATCHMAN)
+        visit = _legacy(db, db.query(GateVisit).filter(GateVisit.pass_token == made["pass_token"]).one())
+        inside = api.let_in(str(visit.id), api.LetInIn(expected_version=visit.version), db=db, plant_id=PLANT, current_user=WATCHMAN)
         assert inside["status"] == "IN" and inside["mobile"] == "9822233344"  # the watchman sees the phone
         [note] = _outbox(db, "GATE_VISITOR_ARRIVED", visit.id)
         assert note["notify"]["recipient_user_emails"] == [HOST["sub"]] and note["notify"]["recipient_roles"] == []
@@ -150,7 +158,7 @@ def test_let_in_notifies_the_host_with_reply_buttons_then_out_and_deny():
         assert keys == ["send_in", "wait", "not_available"]
         assert note["payload"]["action"]["buttons"][0]["path"] == f"/api/gate/visits/{visit.id}/reply"
         # Let in twice is a no-op (no second notification).
-        api.let_in(str(visit.id), api.VisitAction(), db=db, plant_id=PLANT, current_user=WATCHMAN)
+        api.let_in(str(visit.id), api.LetInIn(), db=db, plant_id=PLANT, current_user=WATCHMAN)
         assert len(_outbox(db, "GATE_VISITOR_ARRIVED", visit.id)) == 1
         # Host reply: only the host (or department / plant head) may answer.
         with pytest.raises(HTTPException) as stranger:
@@ -170,11 +178,11 @@ def test_let_in_notifies_the_host_with_reply_buttons_then_out_and_deny():
         assert late.value.status_code == 409
         db.rollback()
         # Deny needs a GATE_DENY code and works only while waiting.
-        other = db.query(GateVisit).filter(GateVisit.pass_token == _visit(db, gate, mobile="9833344455")["pass_token"]).one()
+        other = _legacy(db, db.query(GateVisit).filter(GateVisit.pass_token == _visit(db, gate, mobile="9833344455")["pass_token"]).one())
         denied = api.deny_visit(str(other.id), api.DenyIn(reason_code="GD-NO-ID"), db=db, plant_id=PLANT, current_user=WATCHMAN)
         assert denied["status"] == "DENIED" and denied["deny_code"] == "GD-NO-ID"
         with pytest.raises(HTTPException) as again:
-            api.let_in(str(other.id), api.VisitAction(), db=db, plant_id=PLANT, current_user=WATCHMAN)
+            api.let_in(str(other.id), api.LetInIn(), db=db, plant_id=PLANT, current_user=WATCHMAN)
         assert again.value.status_code == 409
         db.rollback()
 
@@ -183,7 +191,7 @@ def test_department_host_is_notified_by_role_and_phone_is_private():
     with SessionLocal() as db:
         gate = _gate(db)
         body = api.PublicVisitIn(request_id=uuid.uuid4(), mobile="9844455566", name="Anil", purpose_code="VP-VENDOR", purpose_label="Vendor visit",
-                                 host_department_key="ACCOUNTS")
+                                 host_department_key="ACCOUNTS", safety_ack=True)
         made = api.public_check_in(gate.qr_token, body, db=db)
         visit = db.query(GateVisit).filter(GateVisit.pass_token == made["pass_token"]).one()
         svc.let_in(db, visit, actor="gate1@example.com")
@@ -670,7 +678,7 @@ def test_plants_are_isolated():
         made = _visit(db, gate, mobile="9899900011")
         visit = db.query(GateVisit).filter(GateVisit.pass_token == made["pass_token"]).one()
         with pytest.raises(HTTPException) as cross_visit:
-            api.let_in(str(visit.id), api.VisitAction(), db=db, plant_id=OTHER, current_user=WATCHMAN)
+            api.let_in(str(visit.id), api.LetInIn(), db=db, plant_id=OTHER, current_user=WATCHMAN)
         assert cross_visit.value.status_code == 404
         db.rollback()
         with pytest.raises(HTTPException) as cross_scan:

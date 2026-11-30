@@ -61,6 +61,8 @@ export function rolesSentence(roles: string[]) {
 
 /** Screens shown in the matrix, grouped like the sidebar. Owner/Admin see everything. */
 export const MATRIX_SCREENS: Array<{ area: string; screen: string; href: string; access: Record<string, AccessLevel> }> = [
+  // 30 Nov Stream C: My visitors (approve visitors, invite with a pass) for every login except a Watchman-only one.
+  { area: "Home", screen: "My visitors (approve, invite)", href: "/my-visitors", access: { PlantManager: "work", Planner: "work", Operator: "work", Sales: "work", Dispatch: "work", QC: "work", InwardQC: "work", InProcessQC: "work", Store: "work", GRN: "work", RMIssue: "work", Transport: "work", Accounts: "work" } },
   { area: "Commercial", screen: "Sales orders", href: "/sales-orders", access: { Sales: "work", Planner: "work", PlantManager: "view" } },
   { area: "Commercial", screen: "Dispatch & challans", href: "/logistics/dispatch", access: { Dispatch: "work", Sales: "view", Store: "view" } },
   { area: "Production", screen: "Planning board", href: "/planning/board", access: { Planner: "work", PlantManager: "work" } },

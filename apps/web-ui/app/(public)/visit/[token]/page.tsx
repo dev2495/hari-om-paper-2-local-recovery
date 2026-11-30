@@ -13,7 +13,7 @@ const newKey = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? 
 export default function VisitCheckInPage() {
   const { token } = useParams<{ token: string }>()
   const router = useRouter()
-  const [form, setForm] = useState<{ gate_name: string; purposes: Purpose[] } | null>(null)
+  const [form, setForm] = useState<{ gate_name: string; purposes: Purpose[]; safety_rules_en?: string | null; safety_rules_hi?: string | null } | null>(null)
   const [loadError, setLoadError] = useState("")
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
@@ -60,9 +60,11 @@ export default function VisitCheckInPage() {
       ) : (
         <section className="rounded-3xl border border-border bg-card p-4 shadow-sm sm:p-5">
           <p className="mb-1 text-[15px] font-semibold">Welcome. Please tell us who you are.</p>
-          <p lang="hi" className="mb-4 text-[13.5px] text-muted-foreground">कृपया अपना विवरण भरें। फिर अपना पास वॉचमैन को दिखाएँ।</p>
+          <p className="mb-1 text-[13.5px] text-muted-foreground">The person you came to meet is asked at once. Your pass turns green when they approve.</p>
+          <p lang="hi" className="mb-4 text-[13.5px] text-muted-foreground">कृपया अपना विवरण भरें। जिनसे मिलना है वे अनुमति देंगे, फिर वॉचमैन आपको अंदर ले जाएगा।</p>
           <VisitorFormFields purposes={orderCodes(form.purposes)} searchHosts={searchHosts} submitLabel="Check in" busy={busy} error={error}
-            onSubmit={submit} photo={photo} onPhoto={setPhoto} testId="visitor" />
+            onSubmit={submit} photo={photo} onPhoto={setPhoto} testId="visitor"
+            safety={{ en: form.safety_rules_en, hi: form.safety_rules_hi }} />
           <p className="mt-4 text-[12px] leading-5 text-muted-foreground">Your number and photo are seen only by the gate and the plant management, and are kept for one year at most.</p>
         </section>
       )}

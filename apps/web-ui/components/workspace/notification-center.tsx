@@ -7,6 +7,8 @@ import { useQueryClient } from "@tanstack/react-query"
 import { ArrowRight, Bell, CheckCheck, Circle, Inbox } from "lucide-react"
 
 import { WorkQueue } from "@/components/workspace/work-queue"
+import { VisitorAlerts } from "@/components/workspace/visitor-alerts"
+import { PushAlertsRow } from "@/components/gate/push-alerts"
 import { NotificationActions } from "@/components/workspace/notification-actions"
 import { useApp } from "@/context/AppContext"
 import { useNotifications, useNotificationSummary, useNotificationUnreadCount } from "@/hooks/use-workspace"
@@ -161,6 +163,8 @@ export function NotificationCenter() {
 
   return (
     <div ref={wrapper} className="relative">
+      {/* 30 Nov 2026: visitor alerts every few seconds, with a chime and a pop-up (the rest stays at 45–60 s). */}
+      <VisitorAlerts />
       <button
         type="button"
         data-testid="workspace-notifications-trigger"
@@ -197,6 +201,7 @@ export function NotificationCenter() {
               Mark all read
             </button>
           </div>
+          <PushAlertsRow />
           <div className="px-3.5 pt-2.5">
             <WorkQueue variant="compact" onNavigate={() => setOpen(false)} />
           </div>

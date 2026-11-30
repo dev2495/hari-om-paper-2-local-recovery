@@ -7,6 +7,7 @@ from .database import SessionLocal, engine
 from . import models
 from .plant_service import PLANT_A_ID, PLANT_B_ID
 from .routers import audit_events, auth, notifications, plants, roles, users
+from .routers import push  # 30 Nov Stream C: phone alerts (web push)
 from .security import hashing
 from .workspace import BUSINESS_ROLE_ORDER, LEGACY_ROLE_NAMES, ROLE_CAPABILITIES, canonical_role_name
 
@@ -18,6 +19,7 @@ app.include_router(users.router)
 app.include_router(notifications.router)
 app.include_router(audit_events.router)
 app.include_router(plants.router)
+app.include_router(push.router)  # 30 Nov Stream C
 
 models.Base.metadata.create_all(bind=engine)
 
@@ -30,6 +32,8 @@ def ensure_runtime_schema() -> None:
         connection.execute(text("ALTER TABLE IF EXISTS notifications ADD COLUMN IF NOT EXISTS delivered_at TIMESTAMP"))
         # Reel / coil label heading on the plant master (owner decision 6, 1 Nov 2026).
         connection.execute(text("ALTER TABLE IF EXISTS plants ADD COLUMN IF NOT EXISTS label_heading VARCHAR(200)"))
+        # 30 Nov Stream C: the user's mobile for the gate's "Call <host>" (optional; push tables come from create_all).
+        connection.execute(text("ALTER TABLE IF EXISTS users ADD COLUMN IF NOT EXISTS mobile VARCHAR(10)"))
 
 
 ensure_runtime_schema()

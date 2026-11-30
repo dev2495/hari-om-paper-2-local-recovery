@@ -6,13 +6,14 @@
  * The gate only takes photos (bills in and goods out); Stores and Accounts link them to the records.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { AlertTriangle, ArrowRightLeft, Camera, Clock3, DoorOpen, FileText, LogIn, LogOut, PackageCheck, Plus, RefreshCw, Truck, UserPlus, UserRound, X } from "lucide-react"
+import { AlertTriangle, ArrowRightLeft, Camera, Clock3, DoorOpen, FileText, LogOut, PackageCheck, Plus, RefreshCw, Truck, UserPlus, UserRound, X } from "lucide-react"
 import { useRouter, useSearchParams } from "next/navigation"
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { QrScanner } from "@/components/common/qr-scanner"
 import { DocumentDrawer } from "@/components/documents/DocumentDrawer"
 import { DocumentThumb, OutboxStrip } from "@/components/documents/DocumentsPanel"
+import { ApprovalBadge, ExpectedToday, InsideBadge, useHostContacts, WaitingActions } from "@/components/gate/desk-visitors"
 import { bigPrimary, bigSecondary, CountTile, input, Label, newGroup, nextOnEnter, orderCodes, PhotoPages, Pill, shrinkPhoto, smallButton, VisitorFormFields, type PhotoGroup } from "@/components/gate/gate-ui"
 import { Chip } from "@/components/inventory/stock-ui"
 import { TripMatch } from "@/components/transport/trip-match"
@@ -68,7 +69,8 @@ function GateDesk() {
   const scannedOut = params.get("out")
   const [tab, setTab] = useState<Tab>(scannedOut ? "out" : ((params.get("tab") as Tab) || "inside"))
   const outbox = useDocumentOutbox()
-  const desk = useQuery({ queryKey: ["gate", "desk", activePlant, gate?.id], enabled: Boolean(concrete && gate), refetchInterval: 15_000, refetchIntervalInBackground: false, queryFn: () => gateApi.desk(gate!.id) })
+  // 10 s (30 Nov 2026): a host's approval shows on the desk within seconds.
+  const desk = useQuery({ queryKey: ["gate", "desk", activePlant, gate?.id], enabled: Boolean(concrete && gate), refetchInterval: 10_000, refetchIntervalInBackground: false, queryFn: () => gateApi.desk(gate!.id) })
   const [notice, setNotice] = useState<{ tone: "ok" | "error"; text: string } | null>(null)
   // A photo that finished uploading shows on its card at once (not at the next 15 s refresh).
   const doneCount = outbox.items.filter((item) => item.status === "done").length
@@ -123,7 +125,7 @@ function GateDesk() {
       {entryId ? <EntryFocus id={entryId} onClose={() => router.replace("/gate")} /> : null}
       {desk.isError ? <Message tone="error">The desk could not refresh: {errorText(desk.error)}. It tries again in 15 seconds.</Message> : null}
       {tab === "inside" ? <InsideNow desk={desk.data} loading={desk.isLoading} focusVisit={params.get("visit")} onNotice={setNotice} /> : null}
-      {tab === "visitor" ? <WalkIn gate={gate} onDone={(text) => { setNotice({ tone: "ok", text }); setTab("inside") }} /> : null}
+      {tab === "visitor" ? <WalkIn gate={gate} safety={desk.data?.settings} onDone={(text) => { setNotice({ tone: "ok", text }); setTab("inside") }} /> : null}
       {tab === "bill" ? <BillIn gate={gate} onNotice={setNotice} /> : null}
       {tab === "out" ? <GoodsOut gate={gate} onNotice={setNotice} /> : null}
       {tab === "today" ? <Today desk={desk.data} /> : null}
@@ -165,35 +167,36 @@ function GatePicker({ gates, onPick }: { gates: Gate[]; onPick: (id: string) => 
 function InsideNow({ desk, loading, focusVisit, onNotice }: { desk?: Awaited<ReturnType<typeof gateApi.desk>>; loading: boolean; focusVisit: string | null; onNotice: (n: { tone: "ok" | "error"; text: string }) => void }) {
   const client = useQueryClient()
   const [denying, setDenying] = useState<GateVisit | null>(null)
+  const contacts = useHostContacts()
   const refresh = () => client.invalidateQueries({ queryKey: ["gate", "desk"] })
   const act = useMutation({
-    mutationFn: ({ visit, action }: { visit: GateVisit; action: "in" | "out" }) => action === "in" ? gateApi.letIn(visit.id, visit.version) : gateApi.out(visit.id),
-    onSuccess: (visit, { action }) => { onNotice({ tone: "ok", text: action === "in" ? `${visit.visitor_name} let in. ${visit.host_words} has been told.` : `${visit.visitor_name} marked out at ${clock(visit.out_at)}.` }); refresh() },
+    mutationFn: ({ visit }: { visit: GateVisit; action: "out" }) => gateApi.out(visit.id),
+    onSuccess: (visit) => { onNotice({ tone: "ok", text: `${visit.visitor_name} marked out at ${clock(visit.out_at)}. The pass no longer works.` }); refresh() },
     onError: (error) => onNotice({ tone: "error", text: errorText(error) }),
   })
+  // In or out (30 Nov 2026): an invite pass in its window comes in as pre-approved; inside → out; a used pass is refused.
   const scan = useMutation({
     mutationFn: (value: string) => {
       const token = passTokenFromScan(value)
       if (!token) throw new Error("That is not a visitor pass. Scan the QR on the visitor's pass.")
-      return gateApi.scanOut(value)
+      return gateApi.scan(value)
     },
-    onSuccess: (result) => { onNotice({ tone: "ok", text: result.action === "OUT" ? `${result.visit.visitor_name} marked out.` : `${result.visit.visitor_name} is still waiting at the gate (${result.visit.visit_no}). Let in or deny below.` }); refresh() },
-    onError: (error) => onNotice({ tone: "error", text: errorText(error) }),
+    onSuccess: (result) => { onNotice({ tone: "ok", text: result.message }); refresh() },
+    onError: (error) => { onNotice({ tone: "error", text: errorText(error) }); refresh() },
   })
   if (loading || !desk) return <p className="text-muted-foreground">Loading the gate…</p>
   return (
     <div className="space-y-5" data-testid="gate-inside">
-      <QrScanner onScan={(value) => scan.mutate(value)} label="Scan a visitor pass" title="Scan the visitor's pass" hint="Point the camera at the QR on the visitor's phone. Inside → marked out." className={cn(bigSecondary, "w-full")} />
+      <QrScanner onScan={(value) => scan.mutate(value)} label="Scan a pass (in or out)" title="Scan the visitor's pass" hint="Point the camera at the QR on the visitor's phone. An invite comes in as pre-approved; inside → marked out. iPhone cannot scan here: type the V- number instead." className={cn(bigSecondary, "w-full")} />
       <section className="space-y-2">
         <h2 className="flex items-center gap-2 text-[15px] font-semibold">Waiting at gate <Chip tone={desk.waiting.length ? "amber" : "slate"}>{desk.waiting.length}</Chip></h2>
         {!desk.waiting.length ? <p className="rounded-xl border border-dashed border-border px-4 py-3 text-[13.5px] text-muted-foreground">No one is waiting. Visitors who scan the gate QR show up here.</p> : null}
         {desk.waiting.map((visit) => (
-          <VisitRow key={visit.id} visit={visit} focus={focusVisit === visit.id} actions={<>
-            <button className={cn(smallButton, "bg-primary text-primary-foreground")} disabled={act.isPending} onClick={() => act.mutate({ visit, action: "in" })} data-testid="gate-let-in"><LogIn className="h-4 w-4" /> Let in</button>
-            <button className={cn(smallButton, "border border-border bg-card text-signal-rose-ink")} onClick={() => setDenying(visit)} data-testid="gate-deny">Deny</button>
-          </>} />
+          <VisitRow key={visit.id} visit={visit} focus={focusVisit === visit.id}
+            below={<WaitingActions visit={visit} contacts={contacts.data} onNotice={onNotice} onDeny={() => setDenying(visit)} />} />
         ))}
       </section>
+      <ExpectedToday visits={desk.expected} />
       <section className="space-y-2">
         <h2 className="flex items-center gap-2 text-[15px] font-semibold">Inside <Chip tone={desk.inside.some((v) => v.overstay) ? "rose" : desk.inside.length ? "blue" : "slate"}>{desk.inside.length}</Chip>{desk.counts.overstay ? <span className="text-[12.5px] font-semibold text-signal-rose-ink">{desk.counts.overstay} after closing time ({desk.settings.gate_close_time})</span> : null}</h2>
         {!desk.inside.length ? <p className="rounded-xl border border-dashed border-border px-4 py-3 text-[13.5px] text-muted-foreground">No visitor is inside.</p> : null}
@@ -223,7 +226,7 @@ function visitTiming(visit: GateVisit): string {
   return ` · waiting ${since(visit.arrived_at)}`
 }
 
-function VisitRow({ visit, actions, focus }: { visit: GateVisit; actions?: React.ReactNode; focus?: boolean }) {
+function VisitRow({ visit, actions, focus, below }: { visit: GateVisit; actions?: React.ReactNode; focus?: boolean; below?: React.ReactNode }) {
   const [photo, setPhoto] = useState(false)
   const reply = visit.host_reply
   return (
@@ -238,11 +241,14 @@ function VisitRow({ visit, actions, focus }: { visit: GateVisit; actions?: React
           <p className="text-[13px] text-muted-foreground">{[visit.company, visit.purpose_label + (visit.purpose_note ? ` · ${visit.purpose_note}` : "")].filter(Boolean).join(" · ")}</p>
           <p className="text-[13px] text-foreground/85">For <strong>{visit.host_words}</strong>{visitTiming(visit)}{visit.vehicle_no ? ` · ${visit.vehicle_no}` : ""}</p>
           <p className="text-[12px] text-muted-foreground">{visit.visit_no}{visit.mobile ? ` · ${visit.mobile}` : ""}{visit.source === "DESK" ? " · entered at the desk" : ""}</p>
-          {reply ? <p data-testid="gate-host-reply" className={cn("mt-1.5 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12.5px] font-semibold", reply === "SEND_IN" ? "bg-signal-emerald-soft text-signal-emerald-ink" : reply === "WAIT" ? "bg-signal-amber-soft text-signal-amber-ink" : "bg-signal-rose-soft text-signal-rose-ink")}>Host: {visit.host_reply_label} · {clock(visit.host_reply_at)}</p>
-            : visit.status === "IN" ? <p className="mt-1 text-[12px] text-muted-foreground">Host told; no reply yet.</p> : null}
+          {visit.status === "ARRIVED" ? <ApprovalBadge visit={visit} /> : null}
+          {visit.status === "IN" ? <InsideBadge visit={visit} /> : null}
+          {reply && (visit.flow ?? 1) < 2 ? <p data-testid="gate-host-reply" className={cn("mt-1.5 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12.5px] font-semibold", reply === "SEND_IN" ? "bg-signal-emerald-soft text-signal-emerald-ink" : reply === "WAIT" ? "bg-signal-amber-soft text-signal-amber-ink" : "bg-signal-rose-soft text-signal-rose-ink")}>Host: {visit.host_reply_label} · {clock(visit.host_reply_at)}</p>
+            : visit.status === "IN" && (visit.flow ?? 1) < 2 ? <p className="mt-1 text-[12px] text-muted-foreground">Host told; no reply yet.</p> : null}
         </div>
       </div>
       {actions ? <div className="mt-3 flex flex-wrap justify-end gap-2">{actions}</div> : null}
+      {below}
       <Dialog open={photo} onOpenChange={setPhoto}>
         <DialogContent className="max-w-md"><DialogTitle>{visit.visitor_name}</DialogTitle><DialogDescription>{visit.visit_no}</DialogDescription>
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -278,7 +284,7 @@ function DenyDialog({ visit, onClose, onDone }: { visit: GateVisit | null; onClo
 }
 
 // ── Walk-in visitor ────────────────────────────────────────────────────────────────────────────
-function WalkIn({ gate, onDone }: { gate: Gate; onDone: (text: string) => void }) {
+function WalkIn({ gate, safety, onDone }: { gate: Gate; safety?: { safety_rules_en?: string; safety_rules_hi?: string }; onDone: (text: string) => void }) {
   const { activePlant } = useAuth()
   const purposes = useReasonList("VISIT_PURPOSE")
   const client = useQueryClient()
@@ -299,7 +305,8 @@ function WalkIn({ gate, onDone }: { gate: Gate; onDone: (text: string) => void }
       requestId.current = newKey()
       setPhoto(null)
       client.invalidateQueries({ queryKey: ["gate", "desk"] })
-      onDone(`${result.visit.visit_no} · ${result.visit.visitor_name} ${result.visit.status === "IN" ? `let in; ${result.visit.host_words} has been told` : "is waiting at the gate"}.`)
+      onDone(`${result.visit.visit_no} · ${result.visit.visitor_name} ${result.visit.status === "IN" ? `let in; ${result.visit.host_words} has been told`
+        : result.visit.needs_approval ? `is waiting for ${result.visit.host_words} to approve (asked now)` : "is waiting at the gate"}.`)
     },
     onError: (err) => setError(errorText(err)),
   })
@@ -308,9 +315,10 @@ function WalkIn({ gate, onDone }: { gate: Gate; onDone: (text: string) => void }
       <h2 className="text-[16px] font-semibold">Visitor without a phone</h2>
       <p className="mb-4 text-[13px] text-muted-foreground">Visitors with a smartphone scan the QR poster at the gate and fill this themselves.</p>
       <VisitorFormFields purposes={orderCodes(purposes.data).map((row) => ({ code: row.code, label: row.label || row.code }))} searchHosts={(q) => gateApi.hosts(q)}
-        submitLabel={letIn ? "Check in and let in" : "Check in · waiting at gate"} busy={save.isPending} error={error} onSubmit={(form) => { setError(""); save.mutate(form) }}
+        submitLabel="Check in · ask the host" busy={save.isPending} error={error} onSubmit={(form) => { setError(""); save.mutate(form) }}
         photo={photo} onPhoto={setPhoto} testId="walkin"
-        extra={<label className="flex min-h-11 items-center gap-3 text-[14px]"><input type="checkbox" className="h-5 w-5" checked={letIn} onChange={(event) => setLetIn(event.target.checked)} /> Let in now (ID checked)</label>} />
+        safety={{ en: safety?.safety_rules_en, hi: safety?.safety_rules_hi, tickLabel: "The visitor agrees to follow the plant's safety rules" }}
+        extra={<label className="flex min-h-11 items-center gap-3 text-[14px]"><input type="checkbox" className="h-5 w-5" checked={letIn} onChange={(event) => setLetIn(event.target.checked)} /> Let in now if no approval is needed (Delivery; ID checked)</label>} />
     </section>
   )
 }

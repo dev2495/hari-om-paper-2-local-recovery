@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, String, Table, Text
+from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, Table, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 
@@ -79,6 +79,8 @@ class User(Base):
     is_active = Column(Boolean, nullable=False, default=True)
     created_at = Column(DateTime, nullable=True, default=datetime.utcnow)
     is_owner_all_plants = Column(Boolean, nullable=False, default=False)
+    # 10-digit Indian mobile (30 Nov 2026, optional): the gate's "Call <host>" button.
+    mobile = Column(String(10), nullable=True)
 
     plant = relationship("Plant", back_populates="users")
     roles = relationship("Role", secondary=user_roles, back_populates="users")
@@ -154,3 +156,34 @@ class AuditEvent(Base):
     source_service = Column(String(60), nullable=True)
 
     actor_user = relationship("User", foreign_keys=[actor_user_id])
+
+
+class PushSubscription(Base):
+    """A browser or installed app that allowed phone alerts (web push, 30 Nov 2026). One row per device
+    endpoint; a user may have several (phone, office PC). Removed when the push service says it is gone."""
+
+    __tablename__ = "push_subscriptions"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    endpoint = Column(Text, nullable=False, unique=True)
+    p256dh = Column(String(200), nullable=False)
+    auth = Column(String(100), nullable=False)
+    user_agent = Column(String(255), nullable=True)
+    device_label = Column(String(80), nullable=True)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    last_seen_at = Column(DateTime, nullable=True)
+    last_sent_at = Column(DateTime, nullable=True)
+    failures = Column(Integer, nullable=False, default=0)
+
+
+class WebPushKey(Base):
+    """The VAPID key pair, made once by the service and kept here (env WEB_PUSH_VAPID_PUBLIC_KEY /
+    WEB_PUSH_VAPID_PRIVATE_KEY override it). Changing the pair makes every device allow alerts again."""
+
+    __tablename__ = "web_push_keys"
+
+    id = Column(Integer, primary_key=True)
+    public_key = Column(String(200), nullable=False)
+    private_key = Column(String(200), nullable=False)
+    created_at = Column(DateTime, nullable=False, default=datetime.utcnow)

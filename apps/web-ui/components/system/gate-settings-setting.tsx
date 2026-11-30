@@ -9,6 +9,7 @@ import { useAuth } from "@/context/AuthContext"
 import { api } from "@/lib/api"
 import type { GateSettings } from "@/lib/api-gate"
 import { personLabel } from "@/lib/people"
+import { GateVisitorRulesSetting } from "@/components/system/gate-visitor-rules-setting"
 import { errorText } from "@/lib/stock-format"
 
 /**
@@ -66,6 +67,8 @@ export function GateSettingsSetting({ plantId }: { plantId: string }) {
               </button>
             </div>
           ) : <p className="mt-2 text-xs text-muted-foreground">Only the Owner changes these.</p>}
+          {/* 30 Nov 2026: host approval, reminders, purposes and safety rules. */}
+          <GateVisitorRulesSetting plantId={plantId} settings={query.data} />
         </>
       )}
     </section>

@@ -51,6 +51,7 @@ def list_notifications(
     event_type: str | None = Query(default=None, description="Filter by event_type (e.g. 'SALES_ORDER_RELEASED')"),
     search: str | None = Query(default=None, description="Search title + message"),
     category: str | None = Query(default=None, description="Inbox category (sales, planning, production, quality, stores, purchase, dispatch, design, system)"),
+    event_prefix: str | None = Query(default=None, max_length=40, pattern=r"^[A-Z_]+$", description="Event types starting with this (e.g. GATE_VISIT): the fast visitor poll"),
     db: Session = Depends(get_db),
     current_user: models.User = Depends(get_current_user),
 ):
@@ -69,6 +70,8 @@ def list_notifications(
         query = query.filter(models.Notification.event_type == event_type)
     if category:
         query = query.filter(category_event_filter(category.strip().lower()))
+    if event_prefix:
+        query = query.filter(models.Notification.event_type.like(f"{event_prefix}%"))
     if search:
         needle = f"%{search.strip()}%"
         query = query.filter(
@@ -214,6 +217,7 @@ def ingest_event(
     db: Session = Depends(get_db),
 ):
     require_internal_event_request(request)
+    pushed_to: list = []
     created = create_notifications(
         db,
         event_type=payload.event_type,
@@ -231,8 +235,18 @@ def ingest_event(
         assigned_user_ids=payload.assigned_user_ids,
         event_id=payload.event_id,
         recipient_user_emails=payload.recipient_user_emails,
+        created_user_ids=pushed_to,
     )
     db.commit()
+    # Phone alerts (30 Nov 2026): the push rules decide which events go to phones; sent in the background.
+    if pushed_to:
+        from ..push_service import push_for_notification
+
+        try:
+            push_for_notification(event_type=payload.event_type, title=payload.title, message=payload.message, href=payload.href,
+                                  payload=payload.payload, user_ids=pushed_to)
+        except Exception:  # noqa: BLE001 - a phone alert never fails the notification
+            pass
     return {"created": created}
 
 

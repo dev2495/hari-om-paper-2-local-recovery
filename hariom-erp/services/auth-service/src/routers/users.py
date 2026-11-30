@@ -11,7 +11,7 @@ from .. import models
 from ..security import hashing
 from ..plant_service import apply_user_scope
 from ..utils.deps import get_current_user, require_internal_event_request, require_role, get_session_claims
-from .auth import serialize_user, UserResponse, UserCreate, _assign_roles
+from .auth import serialize_user, UserResponse, UserCreate, _assign_roles, clean_user_mobile
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -25,6 +25,13 @@ class UserUpdate(BaseModel):
     is_owner_all_plants: Optional[bool] = None
     is_active: Optional[bool] = None
     role_names: Optional[List[str]] = None
+    # 30 Nov 2026: optional mobile for the gate's "Call <host>"; "" clears it.
+    mobile: Optional[str] = Field(default=None, max_length=20)
+
+    @field_validator("mobile", mode="before")
+    @classmethod
+    def clean_mobile(cls, value):
+        return None if value is None else (clean_user_mobile(value) or "")
 
     @field_validator("name", "email")
     @classmethod
@@ -64,7 +71,7 @@ def _snapshot(user):
     return {"name": user.name, "email": user.email, "roles": sorted(r.name for r in user.roles),
             "active": user.is_active, "plant_id": str(user.plant_id),
             "allowed_plants": sorted(str(p.id) for p in user.allowed_plants),
-            "all_plants": bool(user.is_owner_all_plants)}
+            "all_plants": bool(user.is_owner_all_plants), "mobile": getattr(user, "mobile", None)}
 
 
 def _audit(db, actor, user, event, before=None, password_changed=False):
@@ -129,7 +136,9 @@ def gate_hosts(request: Request, plant_id: str, db: Session = Depends(get_db)):
         if not department:
             continue
         items.append({"id": str(user.id), "name": str(user.name or "").strip() or email, "email": email,
-                      "department_key": department[0], "department": department[1]})
+                      "department_key": department[0], "department": department[1],
+                      # The gate's "Call <host>" (30 Nov 2026); the BFF never passes it to the visitor's page.
+                      "mobile": getattr(user, "mobile", None)})
     return {"items": items, "departments": [{"key": key, "label": label} for key, label, _ in GATE_DEPARTMENTS]}
 
 
@@ -157,7 +166,7 @@ def create_user(user_in: UserCreate, db: Session = Depends(get_db), current_user
     _lock_administration(db)
     _duplicate(db, str(user_in.email))
     user = models.User(name=user_in.name.strip(), email=str(user_in.email).strip().lower(),
-                       hashed_password=hashing.get_password_hash(user_in.password), is_active=True)
+                       hashed_password=hashing.get_password_hash(user_in.password), is_active=True, mobile=user_in.mobile)
     db.add(user)
     _assign_roles(user, user_in.role_names, db)
     apply_user_scope(db=db, user=user, plant_id=user_in.plant_id, allowed_plant_ids=user_in.allowed_plant_ids,
@@ -185,8 +194,10 @@ def update_user(user_id: uuid.UUID, payload: UserUpdate, db: Session = Depends(g
         raise HTTPException(status_code=404, detail="User not found")
     before = _snapshot(user)
     updates = payload.model_dump(exclude_unset=True)
-    if any(value is None for key, value in updates.items() if key != "plant_id"):
+    if any(value is None for key, value in updates.items() if key not in ("plant_id", "mobile")):
         raise HTTPException(status_code=400, detail="Fields cannot be null")
+    if "mobile" in updates:
+        updates["mobile"] = updates["mobile"] or None
     if "email" in updates:
         _duplicate(db, updates["email"], user.id)
     roles_changed = "role_names" in updates
