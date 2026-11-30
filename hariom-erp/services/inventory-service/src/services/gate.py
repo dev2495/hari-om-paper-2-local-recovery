@@ -101,7 +101,7 @@ DEPARTMENTS: dict[str, tuple[str, tuple[str, ...]]] = {
     "STORES": ("Stores", ("Store", "GRN", "RMIssue")),
     "QUALITY": ("Quality", ("QC", "InwardQC", "InProcessQC")),
     "PLANNING": ("Planning", ("Planner",)),
-    "DISPATCH": ("Dispatch", ("Dispatch",)),
+    "DISPATCH": ("Dispatch", ("Dispatch", "Transport")),
     "SALES": ("Sales", ("Sales",)),
     "ADMIN": ("Office / admin", ("Admin",)),
     "PRODUCTION": ("Production floor", ("Operator",)),
@@ -111,6 +111,7 @@ STATUS_WORDS = {
     "AT_GATE": "At the gate", "WITH_STORES": "With Stores", "WITH_ACCOUNTS": "With Accounts", "LINKED": "Linked to GRN",
     "FILED": "Filed", "OUT": "Gone out", "VOID": "Void",
     "ARRIVED": "Waiting at gate", "IN": "Inside", "DENIED": "Denied", "NO_SHOW": "Did not come in",
+    "EXPECTED": "Expected", "CANCELLED": "Invite cancelled",
 }
 # A visitor who went out has "Left"; a goods-out gate entry has "Gone out".
 VISIT_STATUS_WORDS = {**STATUS_WORDS, "OUT": "Left"}
@@ -211,6 +212,21 @@ def next_series_no(db: Session, plant_id: str, document_type: str, prefix: str, 
 
 
 # ── Settings ───────────────────────────────────────────────────────────────────────────────────
+# Host approval (30 Nov 2026, plan §10, decisions 6 and 7): remind the host and tell the department after 3 min,
+# tell the plant head after 6 min; every purpose needs the host's approval except Delivery.
+DEFAULT_REMIND_MINUTES = 3
+DEFAULT_ESCALATE_MINUTES = 6
+DEFAULT_SAFETY_EN = ("Wear your visitor pass where it can be seen. Stay with your host or the guard. No smoking, no fire. "
+                     "Do not touch machines. No photos inside without permission. Walk only on the marked path.")
+DEFAULT_SAFETY_HI = ("अपना विज़िटर पास दिखने वाली जगह पर लगाएँ। अपने मेज़बान या गार्ड के साथ रहें। धूम्रपान या आग मना है। "
+                     "मशीनों को न छुएँ। अनुमति के बिना अंदर फ़ोटो न लें। केवल चिह्नित रास्ते पर चलें।")
+
+
+def default_approval_off(purpose_code: str) -> bool:
+    """The default list of purposes that need no approval: Delivery (any purpose code with DELIVERY in it)."""
+    return "DELIVERY" in str(purpose_code or "").upper()
+
+
 @dataclass(frozen=True)
 class GateSettings:
     plant_id: str
@@ -218,20 +234,41 @@ class GateSettings:
     visitor_retention_days: int
     version: int
     updated_by: Optional[str] = None
+    remind_minutes: int = DEFAULT_REMIND_MINUTES
+    escalate_minutes: int = DEFAULT_ESCALATE_MINUTES
+    # None = the default rule (Delivery off); otherwise the purpose codes that need no approval.
+    approval_off_purposes: Optional[tuple[str, ...]] = None
+    safety_rules_en: str = DEFAULT_SAFETY_EN
+    safety_rules_hi: str = DEFAULT_SAFETY_HI
+
+    def needs_approval(self, purpose_code: str) -> bool:
+        code = str(purpose_code or "").upper()
+        if self.approval_off_purposes is None:
+            return not default_approval_off(code)
+        return code not in self.approval_off_purposes
 
 
 def settings_for(db: Session, plant_id: str) -> GateSettings:
     row = db.get(GatePlantSetting, str(plant_id))
     if not row:
         return GateSettings(str(plant_id), DEFAULT_CLOSE, DEFAULT_RETENTION_DAYS, 0)
+    off = row.approval_off_purposes
     return GateSettings(str(plant_id), row.gate_close_time or DEFAULT_CLOSE, int(row.visitor_retention_days or DEFAULT_RETENTION_DAYS), int(row.version or 1),
-                        row.updated_by)
+                        row.updated_by, int(row.approval_remind_minutes or DEFAULT_REMIND_MINUTES),
+                        int(row.approval_escalate_minutes or DEFAULT_ESCALATE_MINUTES),
+                        tuple(str(code).upper() for code in off) if isinstance(off, list) else None,
+                        (row.safety_rules_en or "").strip() or DEFAULT_SAFETY_EN, (row.safety_rules_hi or "").strip() or DEFAULT_SAFETY_HI)
 
 
 def settings_payload(settings: GateSettings) -> dict[str, Any]:
     return {"plant_id": settings.plant_id, "gate_close_time": settings.gate_close_time.strftime("%H:%M"),
             "visitor_retention_days": settings.visitor_retention_days, "version": settings.version, "updated_by": settings.updated_by,
-            "defaults": {"gate_close_time": DEFAULT_CLOSE.strftime("%H:%M"), "visitor_retention_days": DEFAULT_RETENTION_DAYS}}
+            "remind_minutes": settings.remind_minutes, "escalate_minutes": settings.escalate_minutes,
+            "approval_off_purposes": list(settings.approval_off_purposes) if settings.approval_off_purposes is not None else None,
+            "safety_rules_en": settings.safety_rules_en, "safety_rules_hi": settings.safety_rules_hi,
+            "defaults": {"gate_close_time": DEFAULT_CLOSE.strftime("%H:%M"), "visitor_retention_days": DEFAULT_RETENTION_DAYS,
+                         "remind_minutes": DEFAULT_REMIND_MINUTES, "escalate_minutes": DEFAULT_ESCALATE_MINUTES,
+                         "safety_rules_en": DEFAULT_SAFETY_EN, "safety_rules_hi": DEFAULT_SAFETY_HI}}
 
 
 def update_settings(db: Session, plant_id: str, *, gate_close_time: time, visitor_retention_days: int, expected_version: int, actor: str) -> GateSettings:
@@ -748,7 +785,9 @@ def _host_words(visit: GateVisit) -> str:
 
 def create_visit(db: Session, *, plant_id: str, gate: Gate, mobile: str, name: str, company: Optional[str], purpose_code: str,
                  purpose_label: str, purpose_note: Optional[str], host: HostChoice, people: int, vehicle_no: Optional[str],
-                 source: str, actor: str, request_id: Optional[uuid.UUID]) -> tuple[GateVisit, bool]:
+                 source: str, actor: str, request_id: Optional[uuid.UUID], safety_ack: bool = False) -> tuple[GateVisit, bool]:
+    """A visitor at the gate. Since 30 Nov 2026 every new visit is flow 2: ``gate_visits.start_approval`` asks the
+    host at once (the caller runs it); a visit made before that release stays flow 1."""
     mobile_value = clean_mobile(mobile)
     if request_id:
         existing = db.query(GateVisit).filter(GateVisit.plant_id == str(plant_id), GateVisit.request_id == request_id).first()
@@ -795,7 +834,7 @@ def create_visit(db: Session, *, plant_id: str, gate: Gate, mobile: str, name: s
         host_email=(clean_text(host.email, 200) or "").lower() or None,
         host_department=host.department_label if host.department_key else None,
         people=people_value, vehicle_no=clean_vehicle(vehicle_no), source=source, status="ARRIVED", arrived_at=now,
-        created_by=actor, version=1,
+        created_by=actor, version=1, flow=2, needs_approval=False, safety_ack_at=now if safety_ack else None, events=[],
     )
     # A host chosen as a department keeps its key for the notification (label shown to people).
     if host.department_key and not host.user_id:
@@ -860,7 +899,9 @@ def _host_recipients(visit: GateVisit) -> tuple[list[str], list[str]]:
     return (list(DEPARTMENTS[key][1]) if key else ["PlantManager"]), []
 
 
-def let_in(db: Session, visit: GateVisit, *, actor: str, expected_version: Optional[int] = None) -> GateVisit:
+def let_in(db: Session, visit: GateVisit, *, actor: str, expected_version: Optional[int] = None, notify_host: bool = True) -> GateVisit:
+    """Let in. A flow-2 visit (30 Nov 2026) goes through ``gate_visits.let_in``, which checks the host's approval
+    first and tells the host itself (``notify_host=False`` here); a flow-1 visit keeps the 7 Nov notice."""
     if expected_version is not None and int(visit.version or 1) != int(expected_version):
         raise HTTPException(status_code=409, detail=f"{visit.visit_no} changed since you opened it. Reload and try again.")
     if visit.status == "IN":
@@ -870,6 +911,8 @@ def let_in(db: Session, visit: GateVisit, *, actor: str, expected_version: Optio
     visit.status, visit.in_at, visit.in_by = "IN", datetime.utcnow(), actor
     visit.version = int(visit.version or 1) + 1
     db.flush()
+    if not notify_host:
+        return visit
     roles, emails = _host_recipients(visit)
     base = f"/api/gate/visits/{visit.id}/reply"
     people = f" ({visit.people} people)" if int(visit.people or 1) > 1 else ""
@@ -954,6 +997,8 @@ def visit_payload(visit: GateVisit, *, gate: Optional[Gate], visitor: Optional[G
         "visits_count": int(visitor.visits_count or 0) if visitor else None,
         "overstay": is_overstay(visit, settings, now) if settings else False,
         "has_photo": bool(visit.photo_doc_id and not visit.photo_purged_at),
+        **approval_fields(visit, settings, now),
+        "regular": bool(visitor and int(visitor.visits_count or 0) - 1 >= REGULAR_MIN_EARLIER_VISITS),
     }
     if private:
         payload["mobile"] = visitor.mobile if visitor else None
@@ -962,6 +1007,57 @@ def visit_payload(visit: GateVisit, *, gate: Optional[Gate], visitor: Optional[G
         payload["mobile"] = masked_mobile(visitor.mobile) if visitor else None
         payload["photo_url"] = None
     return payload
+
+
+# ── Host approval words (30 Nov 2026) ──────────────────────────────────────────────────────────
+APPROVAL_WORDS = {"PENDING": "Waiting for approval", "WAITING": "Host says wait", "APPROVED": "Approved", "DECLINED": "Declined"}
+ESCORT_WORDS = {"GUARD": "Guard takes to office", "HOST": "Host collects at gate", "ALONE": "Goes alone"}
+CHANNEL_WORDS = {"APP": "", "PHONE": "on phone", "OVERRIDE": "by plant head override", "INVITE": "invite"}
+# "Goes alone" is for regular visitors only: 3 or more earlier visits at this plant.
+REGULAR_MIN_EARLIER_VISITS = 3
+
+
+def time_words(value: Optional[time]) -> Optional[str]:
+    return value.strftime("%H:%M") if value else None
+
+
+def window_words(visit: GateVisit, now: Optional[datetime] = None) -> Optional[str]:
+    """"today 11:00–13:00" / "1 Dec 2026, 11:00–13:00" for an invite."""
+    if not visit.expected_date:
+        return None
+    day = "today" if visit.expected_date == plant_today(now) else f"{visit.expected_date.day} {visit.expected_date:%b %Y}"
+    return f"{day} {time_words(visit.window_start)}–{time_words(visit.window_end)}"
+
+
+def can_let_in(visit: GateVisit) -> bool:
+    """Let in is open for a visitor at the gate unless the host's approval is still needed (flow 2)."""
+    if visit.status != "ARRIVED":
+        return False
+    return not (int(visit.flow or 1) >= 2 and visit.needs_approval and visit.approval_status != "APPROVED")
+
+
+def approval_fields(visit: GateVisit, settings: Optional[GateSettings], now: Optional[datetime] = None) -> dict[str, Any]:
+    current = now or datetime.utcnow()
+    waited = int((current - visit.arrived_at).total_seconds() // 60) if visit.arrived_at and visit.status == "ARRIVED" else None
+    return {
+        "flow": int(visit.flow or 1), "needs_approval": bool(visit.needs_approval), "approval_status": visit.approval_status,
+        "approval_label": APPROVAL_WORDS.get(visit.approval_status or ""), "approval_how": visit.approval_how,
+        "approval_channel": visit.approval_channel, "approved_by": visit.approved_by, "approved_by_name": visit.approved_by_name,
+        "approved_at": iso(visit.approved_at), "override_reason": visit.override_reason,
+        "wait_minutes": visit.wait_minutes, "wait_until": iso(visit.wait_until),
+        "decline_code": visit.decline_code, "decline_label": visit.decline_label, "decline_note": visit.decline_note,
+        "declined_by": visit.declined_by, "declined_by_name": visit.declined_by_name, "declined_at": iso(visit.declined_at),
+        "escort": visit.escort, "escort_label": ESCORT_WORDS.get(visit.escort or ""),
+        "with_host_at": iso(visit.with_host_at), "with_host_by": visit.with_host_by,
+        "meeting_over_at": iso(visit.meeting_over_at), "meeting_over_by": visit.meeting_over_by,
+        "safety_ack_at": iso(visit.safety_ack_at),
+        "expected_date": visit.expected_date.isoformat() if visit.expected_date else None,
+        "window_start": time_words(visit.window_start), "window_end": time_words(visit.window_end), "window_words": window_words(visit, now),
+        "invited_by": visit.invited_by, "invited_by_name": visit.invited_by_name,
+        "can_let_in": can_let_in(visit), "waiting_minutes": waited,
+        "escalated": bool(waited is not None and settings and visit.approval_status == "PENDING" and waited >= settings.escalate_minutes),
+        "events": list(visit.events or [])[-30:],
+    }
 
 
 def visits_payload(db: Session, visits: list[GateVisit], *, private: bool, settings: Optional[GateSettings] = None) -> list[dict[str, Any]]:
@@ -974,8 +1070,35 @@ def visits_payload(db: Session, visits: list[GateVisit], *, private: bool, setti
                           settings=settings, now=now) for visit in visits]
 
 
+DEAD_PASS = ("OUT", "DENIED", "NO_SHOW", "CANCELLED")
+
+
+def pass_stage(visit: GateVisit) -> str:
+    """One word for the pass page (30 Nov 2026): what the visitor should do now."""
+    if visit.status == "EXPECTED":
+        return "EXPECTED"
+    if visit.status == "IN":
+        if visit.meeting_over_at:
+            return "MEETING_OVER"
+        return "WITH_HOST" if visit.with_host_at else "INSIDE"
+    if visit.status != "ARRIVED":
+        return visit.status
+    if int(visit.flow or 1) < 2:
+        return "AT_GATE"
+    if visit.approval_status == "DECLINED":
+        return "DECLINED"
+    if visit.approval_status == "WAITING":
+        return "ASKED_TO_WAIT"
+    if visit.approval_status == "PENDING":
+        return "WAITING_APPROVAL"
+    if visit.approval_status == "APPROVED":
+        return "APPROVED"
+    return "AT_GATE"
+
+
 def public_pass_payload(db: Session, visit: GateVisit) -> dict[str, Any]:
-    """What the visitor's own phone shows: no host contact details, no phone number."""
+    """What the visitor's own phone shows: no host contact details, no phone number. The QR (pass_code) is
+    left out once the pass is dead (out, denied, no-show, invite cancelled; 30 Nov 2026)."""
     gate = db.get(Gate, visit.gate_id)
     return {
         "visit_no": visit.visit_no, "status": visit.status, "status_label": VISIT_STATUS_WORDS.get(visit.status, visit.status),
@@ -987,7 +1110,15 @@ def public_pass_payload(db: Session, visit: GateVisit) -> dict[str, Any]:
         "has_photo": bool(visit.photo_doc_id and not visit.photo_purged_at),
         "photo_allowed": visit.status == "ARRIVED" and not visit.photo_doc_id and visit.arrived_at is not None
         and datetime.utcnow() - visit.arrived_at <= PUBLIC_PHOTO_WINDOW,
-        "pass_code": f"HARIOM|VISIT|{visit.pass_token}",
+        "pass_code": None if visit.status in DEAD_PASS else f"HARIOM|VISIT|{visit.pass_token}",
+        "stage": pass_stage(visit), "flow": int(visit.flow or 1), "approval_status": visit.approval_status,
+        "approved_at": iso(visit.approved_at), "approved_by_host": bool(visit.approved_by and visit.host_email and visit.approved_by == visit.host_email),
+        "approval_how": visit.approval_how, "wait_minutes": visit.wait_minutes, "wait_until": iso(visit.wait_until),
+        "decline_label": visit.decline_label if visit.approval_status == "DECLINED" else None,
+        "escort": visit.escort, "with_host_at": iso(visit.with_host_at), "meeting_over_at": iso(visit.meeting_over_at),
+        "invite": visit.source == "INVITE", "window_words": window_words(visit), "expected_date": visit.expected_date.isoformat() if visit.expected_date else None,
+        "window_start": time_words(visit.window_start), "window_end": time_words(visit.window_end),
+        "server_time": iso(datetime.utcnow()),
     }
 
 
@@ -1047,6 +1178,9 @@ def desk(db: Session, plant_id: str, gate: Gate, current_user: dict, now: Option
         mine_entries, mine_visits = entries_today, visits_today
     vehicles = [entry for entry in entries_today if entry.kind == "BILL_IN" and entry.vehicle_no]
     waiting_payload = visits_payload(db, waiting, private=private, settings=settings)
+    # Invites for today not used yet (30 Nov 2026): "Expected today" on the desk.
+    expected = (db.query(GateVisit).filter(GateVisit.plant_id == str(plant_id), GateVisit.status == "EXPECTED",
+                                          GateVisit.expected_date == plant_today(now)).order_by(GateVisit.window_start.asc()).limit(100).all())
     inside_payload = visits_payload(db, inside, private=private, settings=settings)
     # Goods out today whose Tally bill / challan photo is not in the vault yet (the truck was not held for it).
     goods_out_today = [entry for entry in mine_entries if entry.kind == "GOODS_OUT"]
@@ -1057,6 +1191,7 @@ def desk(db: Session, plant_id: str, gate: Gate, current_user: dict, now: Option
         "gate": gate_payload(gate), "settings": settings_payload(settings),
         "counts": {"waiting": len(waiting), "inside": len(inside), "people_inside": sum(int(v.people or 1) for v in inside),
                    "overstay": sum(1 for row in inside_payload if row["overstay"]), "bills_today": sum(1 for e in entries_today if e.kind == "BILL_IN"),
+                   "awaiting_approval": sum(1 for v in waiting if not can_let_in(v)), "expected": len(expected),
                    "vehicles_today": len(vehicles),
                    # Goods out today whose photos Stores has not linked to a challan yet ("leaving" kept for old phones).
                    "to_link": sum(1 for e in entries_today if e.kind == "GOODS_OUT" and e.status == "WITH_STORES"),
@@ -1064,6 +1199,7 @@ def desk(db: Session, plant_id: str, gate: Gate, current_user: dict, now: Option
                    "out_today": sum(1 for e in entries_today if e.kind == "GOODS_OUT")},
         "photos_pending": photos_pending,
         "waiting": waiting_payload, "inside": inside_payload,
+        "expected": visits_payload(db, expected, private=private, settings=settings),
         "vehicles": entries_payload(db, vehicles[:30], access),
         "today": {"entries": entries_payload(db, mine_entries, access), "visits": visits_payload(db, mine_visits, private=private, settings=settings)},
         "server_time": iso(datetime.utcnow()),
@@ -1469,7 +1605,8 @@ def history(db: Session, plant_id: str, *, date_from: date, date_to: date, gate_
                          "mobile": visitor.mobile if private else masked_mobile(visitor.mobile), "vehicle_no": visit.vehicle_no,
                          "detail": visit.purpose_label + (f" · {visit.purpose_note}" if visit.purpose_note else ""), "host": _host_words(visit),
                          "people": int(visit.people or 1), "in_at": iso(visit.in_at), "out_at": iso(visit.out_at),
-                         "reference": visit.deny_label or (REPLY_WORDS.get(visit.host_reply or "") or ""), "by": visit.in_by or visit.created_by})
+                         "reference": visit.deny_label or _approval_reference(visit) or (REPLY_WORDS.get(visit.host_reply or "") or ""),
+                         "by": visit.in_by or visit.created_by})
     if kind_value in (None, "BILL_IN", "GOODS_OUT"):
         query = db.query(GateEntry).filter(GateEntry.plant_id == str(plant_id), GateEntry.created_at >= start, GateEntry.created_at < end)
         if kind_value:
@@ -1511,6 +1648,17 @@ def history(db: Session, plant_id: str, *, date_from: date, date_to: date, gate_
     counts = {key: sum(1 for row in rows if row["type"] == key) for key in HISTORY_TYPES}
     return {"items": rows[offset:offset + limit], "total": total, "counts": counts, "limit": limit, "offset": offset,
             "truncated": total >= cap}
+
+
+def _approval_reference(visit: GateVisit) -> str:
+    """"Approved by yash@… (on phone)" for the register (30 Nov 2026); the UI shows the name."""
+    if visit.approval_status == "APPROVED":
+        how = CHANNEL_WORDS.get(visit.approval_channel or "", "")
+        who = visit.approved_by_name or visit.approved_by or ""
+        return f"Approved by {who}{f' ({how})' if how else ''}".strip()
+    if visit.approval_status == "DECLINED":
+        return f"Declined by {visit.declined_by_name or visit.declined_by or 'host'}: {visit.decline_label or ''}".strip()
+    return ""
 
 
 def history_csv(rows: list[dict[str, Any]]) -> str:
@@ -1560,6 +1708,9 @@ def remind_unlinked_material(db: Session, now: Optional[datetime] = None) -> int
 def mark_no_shows(db: Session, now: Optional[datetime] = None) -> int:
     cutoff = (now or datetime.utcnow()) - NO_SHOW_AFTER
     rows = db.query(GateVisit).filter(GateVisit.status == "ARRIVED", GateVisit.arrived_at < cutoff).with_for_update(skip_locked=True).limit(500).all()
+    # An invite whose day is over and was never used (30 Nov 2026): its pass is dead.
+    rows += (db.query(GateVisit).filter(GateVisit.status == "EXPECTED", GateVisit.expected_date < plant_today(now))
+             .with_for_update(skip_locked=True).limit(500).all())
     for visit in rows:
         visit.status = "NO_SHOW"
         visit.version = int(visit.version or 1) + 1

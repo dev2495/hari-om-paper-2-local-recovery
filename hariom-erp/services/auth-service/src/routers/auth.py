@@ -22,6 +22,22 @@ LOGIN_WINDOW_SECONDS = int(os.getenv("LOGIN_WINDOW_SECONDS", "900"))
 _login_attempts: dict[str, list[float]] = {}
 _login_attempts_lock = threading.Lock()
 
+def clean_user_mobile(value):
+    """Optional 10-digit Indian mobile (30 Nov 2026): +91 / 0 prefixes and spaces are dropped; blank clears it."""
+    if value is None:
+        return None
+    digits = "".join(char for char in str(value) if char.isdigit())
+    if not digits:
+        return None
+    if len(digits) == 12 and digits.startswith("91"):
+        digits = digits[2:]
+    if len(digits) == 11 and digits.startswith("0"):
+        digits = digits[1:]
+    if len(digits) != 10 or digits[0] not in "6789":
+        raise ValueError("Enter a 10-digit Indian mobile number (starts with 6, 7, 8 or 9), or leave it blank")
+    return digits
+
+
 class UserCreate(BaseModel):
     name: str = Field(min_length=1, max_length=160)
     email: EmailStr
@@ -30,6 +46,12 @@ class UserCreate(BaseModel):
     role_names: List[str] = []
     allowed_plant_ids: List[uuid.UUID] = []
     is_owner_all_plants: bool = False
+    mobile: str | None = Field(default=None, max_length=20)
+
+    @field_validator("mobile", mode="before")
+    @classmethod
+    def clean_mobile(cls, value):
+        return clean_user_mobile(value)
 
     @field_validator("name")
     @classmethod
@@ -73,6 +95,7 @@ class UserResponse(BaseModel):
     is_owner_all_plants: bool = False
     acting_role: str | None = None
     is_acting_session: bool = False
+    mobile: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -117,6 +140,7 @@ def serialize_user(user: models.User) -> dict:
         "is_owner_all_plants": bool(getattr(user, "is_owner_all_plants", False)),
         "acting_role": None,
         "is_acting_session": False,
+        "mobile": getattr(user, "mobile", None),
     }
 
 
@@ -153,7 +177,8 @@ def create_user_record(user_in: UserCreate, db: Session) -> models.User:
         name=user_in.name,
         email=user_in.email,
         plant_id=plant.id if plant else None,
-        hashed_password=hashed_pw
+        hashed_password=hashed_pw,
+        mobile=user_in.mobile,
     )
 
     _assign_roles(new_user, user_in.role_names, db)

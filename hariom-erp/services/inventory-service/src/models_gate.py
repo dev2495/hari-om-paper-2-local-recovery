@@ -10,7 +10,12 @@
   the dispatch desk, never the watchman) and, once Store links the watchman's goods-out photos to it, the gate
   entry and when it left the gate. One goods-out entry may cover several challans (8 Nov 2026).
 - ``gate_plant_settings``: gate close time and visitor photo retention per plant (Owner).
-- ``gate_notice_log``: once-a-day notices (overstay digest, dispatch not out, unlinked-material reminders).
+- ``gate_notice_log``: once-a-day notices (overstay digest, dispatch not out, unlinked-material reminders), and
+  since 30 Nov 2026 the once-per-visit approval reminders (3 min) and plant-head notices (6 min).
+
+30 Nov 2026 (alembic ``021_gate_host_approval``, startup DDL in ``schema_gate.py``): the host approves a visit
+before Let in, invites (pre-approved passes, status EXPECTED), escort, "Visitor with me" / "Meeting over", the
+safety-rules tick and per-plant approval settings.
 
 Imported by ``models.py`` so ``Base.metadata.create_all`` at startup creates the tables on live.
 Alembic: ``015_gate``.
@@ -42,8 +47,15 @@ GATE_DIRECTIONS = ("IN", "OUT", "BOTH")
 ENTRY_KINDS = ("BILL_IN", "GOODS_OUT")
 ENTRY_ROUTES = ("STORES", "ACCOUNTS", "DISPATCH")
 ENTRY_STATUSES = ("AT_GATE", "WITH_STORES", "WITH_ACCOUNTS", "LINKED", "FILED", "OUT", "VOID")
-VISIT_STATUSES = ("ARRIVED", "IN", "OUT", "DENIED", "NO_SHOW")
+# EXPECTED = an invite not used yet; CANCELLED = an invite the host took back (30 Nov 2026).
+VISIT_STATUSES = ("EXPECTED", "ARRIVED", "IN", "OUT", "DENIED", "NO_SHOW", "CANCELLED")
 HOST_REPLIES = ("SEND_IN", "WAIT", "NOT_AVAILABLE")
+VISIT_SOURCES = ("SELF", "DESK", "INVITE")
+# 30 Nov 2026 (alembic 021_gate_host_approval): the host approves before Let in.
+APPROVAL_STATUSES = ("PENDING", "WAITING", "APPROVED", "DECLINED")
+APPROVAL_HOW = ("SEND_IN", "AT_GATE")
+APPROVAL_CHANNELS = ("APP", "PHONE", "OVERRIDE", "INVITE")
+ESCORTS = ("GUARD", "HOST", "ALONE")
 
 
 def _in(column: str, values: tuple[str, ...]) -> str:
@@ -171,7 +183,8 @@ class GateVisit(Base):
     photo_purged_at = Column(DateTime, nullable=True)
     source = Column(String(10), nullable=False, default="SELF")  # SELF (gate QR) or DESK (watchman)
     status = Column(String(10), nullable=False, default="ARRIVED")
-    arrived_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    # Empty only for an invite not used yet (status EXPECTED); set when the pass is scanned at the gate.
+    arrived_at = Column(DateTime, nullable=True, default=datetime.utcnow)
     in_at = Column(DateTime, nullable=True)
     in_by = Column(String(200), nullable=True)
     out_at = Column(DateTime, nullable=True)
@@ -183,6 +196,40 @@ class GateVisit(Base):
     host_reply = Column(String(15), nullable=True)
     host_reply_by = Column(String(200), nullable=True)
     host_reply_at = Column(DateTime, nullable=True)
+    # ── Host approval first (30 Nov 2026). flow 1 = a visit of the 7 Nov flow (the host is told after Let in;
+    # Let in never waits); flow 2 = the host is asked at check-in and Let in waits for the answer when
+    # needs_approval (purpose setting, Delivery off by default). Rows made before 30 Nov stay flow 1.
+    flow = Column(Integer, nullable=False, default=1, server_default="1")
+    needs_approval = Column(Boolean, nullable=False, default=False, server_default="false")
+    approval_status = Column(String(10), nullable=True)
+    approval_how = Column(String(10), nullable=True)
+    approval_channel = Column(String(10), nullable=True)
+    approved_by = Column(String(200), nullable=True)
+    approved_by_name = Column(String(160), nullable=True)
+    approved_at = Column(DateTime, nullable=True)
+    override_reason = Column(String(300), nullable=True)
+    wait_minutes = Column(Integer, nullable=True)
+    wait_until = Column(DateTime, nullable=True)
+    decline_code = Column(String(60), nullable=True)
+    decline_label = Column(String(200), nullable=True)
+    decline_note = Column(Text, nullable=True)
+    declined_by = Column(String(200), nullable=True)
+    declined_by_name = Column(String(160), nullable=True)
+    declined_at = Column(DateTime, nullable=True)
+    escort = Column(String(10), nullable=True)
+    with_host_at = Column(DateTime, nullable=True)
+    with_host_by = Column(String(200), nullable=True)
+    meeting_over_at = Column(DateTime, nullable=True)
+    meeting_over_by = Column(String(200), nullable=True)
+    safety_ack_at = Column(DateTime, nullable=True)
+    # Invite (pre-approved pass): its day and time window (plant time) and who invited.
+    expected_date = Column(Date, nullable=True)
+    window_start = Column(Time, nullable=True)
+    window_end = Column(Time, nullable=True)
+    invited_by = Column(String(200), nullable=True)
+    invited_by_name = Column(String(160), nullable=True)
+    # [{at, by, action, detail}]: asked, approved (app / by phone / override), wait, declined, let in, with host …
+    events = Column(JSONB, nullable=False, default=list, server_default="[]")
     created_by = Column(String(200), nullable=False)
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)
     updated_at = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
@@ -194,9 +241,13 @@ class GateVisit(Base):
         CheckConstraint(_in("status", VISIT_STATUSES), name="ck_gate_visits_status"),
         CheckConstraint("host_reply IS NULL OR " + _in("host_reply", HOST_REPLIES), name="ck_gate_visits_reply"),
         CheckConstraint("people BETWEEN 1 AND 50", name="ck_gate_visits_people"),
-        CheckConstraint("source IN ('SELF','DESK')", name="ck_gate_visits_source"),
+        CheckConstraint(_in("source", VISIT_SOURCES), name="ck_gate_visits_source"),
+        CheckConstraint("approval_status IS NULL OR " + _in("approval_status", APPROVAL_STATUSES), name="ck_gate_visits_approval"),
+        CheckConstraint("escort IS NULL OR " + _in("escort", ESCORTS), name="ck_gate_visits_escort"),
+        CheckConstraint("arrived_at IS NOT NULL OR status IN ('EXPECTED','CANCELLED','NO_SHOW')", name="ck_gate_visits_arrived"),
         Index("ix_gate_visits_plant_status", "plant_id", "status"),
         Index("ix_gate_visits_plant_arrived", "plant_id", "arrived_at"),
+        Index("ix_gate_visits_plant_expected", "plant_id", "expected_date"),
     )
 
 
@@ -235,12 +286,21 @@ class GatePlantSetting(Base):
     plant_id = Column(String(50), primary_key=True)
     gate_close_time = Column(Time, nullable=False, default=time(19, 0))
     visitor_retention_days = Column(Integer, nullable=False, default=365)
+    # Host approval (30 Nov 2026). NULL = the default: remind + department at 3 min, plant head at 6 min,
+    # approval for every purpose except Delivery (a purpose code with DELIVERY in it), standard safety text.
+    approval_remind_minutes = Column(Integer, nullable=True)
+    approval_escalate_minutes = Column(Integer, nullable=True)
+    approval_off_purposes = Column(JSONB, nullable=True)
+    safety_rules_en = Column(Text, nullable=True)
+    safety_rules_hi = Column(Text, nullable=True)
     updated_by = Column(String(200), nullable=True)
     updated_at = Column(DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow)
     version = Column(Integer, nullable=False, default=1)
 
     __table_args__ = (
         CheckConstraint("visitor_retention_days BETWEEN 30 AND 3650", name="ck_gate_settings_retention"),
+        CheckConstraint("approval_remind_minutes IS NULL OR approval_remind_minutes BETWEEN 1 AND 120", name="ck_gate_settings_remind"),
+        CheckConstraint("approval_escalate_minutes IS NULL OR approval_escalate_minutes BETWEEN 1 AND 240", name="ck_gate_settings_escalate"),
     )
 
 

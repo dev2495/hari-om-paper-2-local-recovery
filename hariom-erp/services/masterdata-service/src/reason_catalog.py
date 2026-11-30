@@ -233,6 +233,17 @@ CATEGORIES: list[dict[str, Any]] = [
          [("GD-NO-ID", "No ID shown"), ("GD-HOST-NA", "Host not available"), ("GD-NO-APPOINTMENT", "No appointment"),
           ("GD-NOT-ALLOWED", "Not allowed in the plant"), ("GD-SAFETY", "Safety rule not met"),
           ("GD-OTHER", "Other (write a note)")]),
+    # Visitors (30 Nov 2026, plan §10): the host declines a visitor before Let in; the plant head lets a visitor
+    # in without the host's approval (logged on the visit).
+    _cat("VISIT_DECLINE", "Visit declined", "Gate",
+         ["My visitors › Decline", "Visitor alert › Decline"],
+         [("VD-NOT-TODAY", "Not available today"), ("VD-IN-MEETING", "In a meeting"), ("VD-NOT-EXPECTED", "Not expected"),
+          ("VD-WRONG-PERSON", "Wrong person"), ("VD-OTHER", "Other (write a note)")]),
+    _cat("VISIT_OVERRIDE", "Let in without the host's approval", "Gate",
+         ["Gate › Waiting at gate › Let in without approval (plant head)"],
+         [("VO-HOST-UNREACHABLE", "Host cannot be reached"), ("VO-URGENT", "Urgent work or breakdown"),
+          ("VO-AUTHORITY", "Government or inspection visit"), ("VO-REGULAR", "Known regular visitor"),
+          ("VO-OTHER", "Other (write a note)")]),
     # Goods out (8 Nov 2026): Store links the watchman's photos to the challans; the plant head may undo a
     # wrong link with one of these (logged on the gate entry).
     _cat("GATE_OUT_UNLINK", "Goods-out photo unlinked", "Gate",

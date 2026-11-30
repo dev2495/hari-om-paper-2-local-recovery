@@ -136,6 +136,7 @@ def create_notifications(
     assigned_user_ids: Iterable[str | uuid.UUID] | None = None,
     event_id: str | None = None,
     recipient_user_emails: Iterable[str] | None = None,
+    created_user_ids: list | None = None,
 ) -> int:
     recipients: dict[uuid.UUID, tuple[models.User, str | None]] = {}
     # Named people by login e-mail (6 Nov 2026): services that record people by e-mail (inventory: the PO
@@ -244,6 +245,8 @@ def create_notifications(
             )
         )
         created += 1
+        if created_user_ids is not None:
+            created_user_ids.append(user_id)
 
     if created:
         db.flush()

@@ -273,6 +273,9 @@ app.include_router(_gate.router, prefix="/api/gate", tags=["Gate"])
 app.include_router(_gate.public_router, prefix="/api/public/visit", tags=["Gate public"])
 from src.routes import transport as _transport  # noqa: E402  Transport & vehicle maintenance (R3, 2026-11-29)
 app.include_router(_transport.router, prefix="/api/transport", tags=["Transport"])
+# 30 Nov Stream C: phone alerts (web push) for visitors; auth-service keeps the devices and the keys.
+from src.routes import push as _push  # noqa: E402
+app.include_router(_push.router, prefix="/api/auth/push", tags=["Phone alerts"])
 
 
 @app.get("/")

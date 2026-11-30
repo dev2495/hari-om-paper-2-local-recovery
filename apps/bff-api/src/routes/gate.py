@@ -179,6 +179,51 @@ async def desk_walk_in(request: Request, token: str = Depends(get_token)):
     return _relay(await _call("POST", f"{INVENTORY_SERVICE_URL}/inventory/gate/visits", headers=headers, json=body))
 
 
+# ── Host approval (30 Nov 2026, Stream C) ──────────────────────────────────────────────────────
+@router.get("/host-contacts")
+async def desk_host_contacts(request: Request, token: str = Depends(get_token)):
+    """The gate desk's "Call <host>": name, department and mobile of the plant's people who have a mobile
+    (System › Users). Desk roles only (Watchman, plant head, Owner, Admin); never on a public page."""
+    if not _roles(token) & HOST_DESK_ROLES:
+        raise HTTPException(status_code=403, detail="Operation not permitted for your role")
+    plant_id = (request.headers.get("X-Plant-ID") or "").strip()
+    if not plant_id or plant_id.upper() == "ALL":
+        raise HTTPException(status_code=400, detail="Pick one plant at the top first.")
+    data = await _hosts_for_plant(plant_id)
+    items = [{"id": row["id"], "name": row["name"], "department": row.get("department"), "department_key": row.get("department_key"),
+              "mobile": row["mobile"]} for row in data.get("items", []) if row.get("mobile")]
+    return {"items": items}
+
+
+@router.post("/invites")
+async def host_invite(request: Request, token: str = Depends(get_token)):
+    """+ Invite a visitor (any signed-in user): the host is the signed-in person; name and department come from
+    the auth user list, never from the browser."""
+    plant_id = (request.headers.get("X-Plant-ID") or "").strip()
+    if not plant_id or plant_id.upper() == "ALL":
+        raise HTTPException(status_code=400, detail="Pick one plant at the top first.")
+    try:
+        body = await request.json()
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="Send the invite as JSON.") from exc
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=422, detail="Send the invite as JSON.")
+    claims = current_user_claims(token)
+    user_id = str(claims.get("actual_user_id") or claims.get("user_id") or "")
+    body.pop("host_name", None)
+    body.pop("host_department_key", None)
+    try:
+        data = await _hosts_for_plant(plant_id)
+        match = next((row for row in data.get("items", []) if row.get("id") == user_id), None)
+    except HTTPException:
+        match = None
+    if match:
+        body.update(host_name=match["name"], host_department_key=match.get("department_key"))
+    headers = _forward_headers(token, request)
+    headers["Content-Type"] = "application/json"
+    return _relay(await _call("POST", f"{INVENTORY_SERVICE_URL}/inventory/gate/invites", headers=headers, json=body))
+
+
 @router.api_route("/{path:path}", methods=["GET", "POST", "PUT", "PATCH"])
 async def gate_passthrough(path: str, request: Request, token: str = Depends(get_token)):
     if ".." in path or path.startswith("public") or unsafe_service_path(f"/inventory/gate/{path}"):
@@ -276,7 +321,9 @@ async def public_form(token: str, request: Request):
     await _limit(request, READ_LIMIT)
     gate = await _public_gate(_check_token(token))
     purposes = await _purposes(gate["plant_id"])
-    return {"gate_name": gate.get("gate_name"), "purposes": purposes}
+    return {"gate_name": gate.get("gate_name"), "purposes": purposes,
+            # The safety rules the visitor ticks (30 Nov 2026), English and Hindi, from the plant's gate settings.
+            "safety_rules_en": gate.get("safety_rules_en"), "safety_rules_hi": gate.get("safety_rules_hi")}
 
 
 @public_router.get("/{token}/hosts")
@@ -309,7 +356,8 @@ async def public_check_in(token: str, request: Request):
         raise HTTPException(status_code=422, detail="Fill in the form and try again.") from exc
     if not isinstance(body, dict):
         raise HTTPException(status_code=422, detail="Fill in the form and try again.")
-    allowed = {"request_id", "mobile", "name", "company", "purpose_code", "purpose_note", "people", "vehicle_no", "host_user_id", "host_department_key"}
+    allowed = {"request_id", "mobile", "name", "company", "purpose_code", "purpose_note", "people", "vehicle_no", "host_user_id", "host_department_key",
+               "safety_ack"}
     body = {key: value for key, value in body.items() if key in allowed}
     purposes = {row["code"]: row["label"] for row in await _purposes(gate["plant_id"])}
     code = str(body.get("purpose_code") or "").strip().upper()
