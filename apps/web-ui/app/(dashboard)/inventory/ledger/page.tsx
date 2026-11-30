@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { useSearchParams } from "next/navigation"
 import { useMemo, useState, useEffect } from "react"
-import { ArrowLeft, ArrowRight, ClipboardList, MapPin, PackageSearch, Search, Workflow } from "lucide-react"
+import { ArrowLeft, ArrowRight, Search, Workflow } from "lucide-react"
 
 import { useInventoryBalances, useInventoryLocationOccupancy, useInventoryTransactions, useInventoryItems } from "@/hooks/use-inventory"
 
@@ -63,9 +63,6 @@ export default function InventoryLedgerPage() {
     })),
   )
 
-  const totalPhysical = balances.reduce((sum: number, item: any) => sum + Number(item.balance || item.qty_on_hand || 0), 0)
-  const totalReserved = balances.reduce((sum: number, item: any) => sum + Number(item.reserved_qty || 0), 0)
-  const totalAvailable = balances.reduce((sum: number, item: any) => sum + Number(item.available_qty || 0), 0)
   const filteredBalances = useMemo(() => {
     const needle = balanceSearch.trim().toLowerCase()
     return balances.filter((item: any) => {
@@ -136,33 +133,18 @@ export default function InventoryLedgerPage() {
               Physical, reserved, available, and transaction movement stay on one page so stores can audit stock without jumping between screens.
             </p>
           </div>
-          <Link href="/inventory/stock-control" className="inline-flex items-center gap-2 rounded-full border border-border/20 bg-card/10 px-4 py-2 text-sm font-semibold text-white transition hover:bg-card/20">
-            Stock close <ArrowRight className="h-4 w-4" />
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            {/* 30 Nov: kg and pcs are no longer added into one total here; per-unit figures live in Stock balances. */}
+            <Link href="/inventory/balances" className="inline-flex items-center gap-2 rounded-full border border-border/20 bg-card/10 px-4 py-2 text-sm font-semibold text-white transition hover:bg-card/20">
+              Stock balances <ArrowRight className="h-4 w-4" />
+            </Link>
+            <Link href="/inventory/stock-control" className="inline-flex items-center gap-2 rounded-full border border-border/20 bg-card/10 px-4 py-2 text-sm font-semibold text-white transition hover:bg-card/20">
+              Stock close <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
         </div>
         {isLoading ? <p className="mt-4 rounded-2xl bg-card/10 px-4 py-3 text-sm text-muted-foreground">Loading live inventory ledger...</p> : null}
         {isError ? <p className="mt-4 rounded-2xl border border-signal-rose-line/40 bg-rose-500/20 px-4 py-3 text-sm text-muted-foreground">Some inventory services failed. Showing whatever data loaded successfully.</p> : null}
-      </section>
-
-      <section className="grid gap-3 md:grid-cols-3">
-        {[
-          { label: "Physical", value: totalPhysical, detail: "Book stock before reservations", icon: PackageSearch },
-          { label: "Reserved", value: totalReserved, detail: "Committed against sales/dispatch", icon: ClipboardList },
-          { label: "Available", value: totalAvailable, detail: "Free-to-issue balance", icon: MapPin },
-        ].map((card) => (
-          <div key={card.label} className="rounded-[1.5rem] border border-border bg-card p-4 shadow-lg shadow-slate-900/5">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="text-[11.5px] font-semibold text-muted-foreground">{card.label}</p>
-                <p className="mt-2 text-3xl font-semibold text-foreground">{formatNumber(card.value)}</p>
-                <p className="mt-1 text-xs text-muted-foreground">{card.detail}</p>
-              </div>
-              <div className="rounded-2xl bg-primary p-3 text-primary-foreground">
-                <card.icon className="h-5 w-5" />
-              </div>
-            </div>
-          </div>
-        ))}
       </section>
 
       <section className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)]">
