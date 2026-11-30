@@ -17,7 +17,9 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta
 from typing import Any, Iterable, Optional
 
-from src.feeds import Part, fetch_parts, fetch_plants
+from concurrent.futures import ThreadPoolExecutor
+
+from src.feeds import PART_TIMEOUT_SECONDS, Part, fetch_parts, fetch_plants
 from src.utils import scope_plant_ids
 
 SHIFT_HOURS_PER_DAY = 24.0  # two 12-hour shifts (A 08:00–20:00, B 20:00–08:00)
@@ -368,7 +370,8 @@ def sales_report(ctx: Ctx) -> dict[str, Any]:
     keys = ("orders_created", "orders_closed", "dispatch_qty", "dispatch_value")
     summary = {key: (totals.get(key) if ok else None) for key in
                ("backlog_orders", "closed_orders", "otif_percent", "otif_measured", "order_to_dispatch_days", "release_to_dispatch_days",
-                "order_to_release_days", "delayed_orders", "dispatch_qty", "orders_created", "open_orders", "approval_queue", "open_value")}
+                "order_to_release_days", "delayed_orders", "dispatch_qty", "orders_created", "open_orders", "approval_queue", "open_value",
+                "dispatch_value")}
     report = {"summary": summary, "series": bucketise(daily, ctx.start, ctx.end, ctx.granularity, keys) if ok else [], "delayed_rows": delayed}
     report["meta"] = ctx.meta(
         {key: ("sales", None) for key in summary} | {"series": ("sales", None)},
@@ -422,6 +425,7 @@ def dispatch_report(ctx: Ctx) -> dict[str, Any]:
     report = {
         "summary": {
             "dispatch_qty": totals.get("dispatch_qty") if sales_ok else None,
+            "dispatch_value": totals.get("dispatch_value") if sales_ok else None,
             "closed_orders": totals.get("closed_orders") if sales_ok else None,
             "ready_job_count": len(at_gate) if ready_ok else None,
             "sealed_dispatches": sealed_challans_in_window(ready, ctx.start, ctx.end) if ready_ok else None,
@@ -429,7 +433,7 @@ def dispatch_report(ctx: Ctx) -> dict[str, Any]:
         "series": bucketise(daily, ctx.start, ctx.end, ctx.granularity, ("orders_closed", "dispatch_qty")) if sales_ok else [],
         "ready_jobs": [{key: row.get(key) for key in READY_FIELDS} for row in at_gate],
     }
-    report["meta"] = ctx.meta({"dispatch_qty": ("sales", None), "closed_orders": ("sales", None), "ready_job_count": ("ready", None),
+    report["meta"] = ctx.meta({"dispatch_qty": ("sales", None), "dispatch_value": ("sales", None), "closed_orders": ("sales", None), "ready_job_count": ("ready", None),
                                "sealed_dispatches": ("ready", None), "series": ("sales", None)}, [])
     return ctx.stamp(report)
 
@@ -675,6 +679,159 @@ def variance_report(ctx: Ctx) -> dict[str, Any]:
     return ctx.stamp(report)
 
 
+# ── previous-period compare (30 Nov 2026 Reports R0, server addition 4) ─────────────────────────
+#
+# Every period report can answer ``compare=previous``: the same headline figures for the period before, of
+# the same length, so a tile can say "▲ 12% vs Oct". Right-now figures (order book, stock, holds, cards at a
+# stage) have no "before" and are listed in ``now_keys`` instead. The period before is built from the same
+# parts (cached two minutes per sign-in), on its own worker, side by side with the period itself.
+
+# Runs the period-before builds (each of which fans its parts out on the feeds pool; never the same pool, so
+# a full pool cannot wait on itself).
+_COMPARE_POOL = ThreadPoolExecutor(max_workers=6, thread_name_prefix="analytics-compare")
+
+COMPARE_MODES = ("previous", "none")
+
+# Per report: the summary keys that belong to the period (compared) and those that stand as of now.
+PERIOD_KEYS: dict[str, tuple[str, ...]] = {
+    "production": ("schedule_adherence_percent", "planned_slots", "avg_machine_utilization_percent", "run_hours", "available_hours", "runs",
+                   "untimed_runs", "packed_qty"),
+    "sales": ("closed_orders", "otif_percent", "otif_measured", "order_to_dispatch_days", "release_to_dispatch_days", "order_to_release_days",
+              "dispatch_qty", "dispatch_value", "orders_created"),
+    "quality": ("checked", "passed", "failed", "pending_or_record_only", "measured", "compliance_percent", "pass_rate"),
+    "dispatch": ("dispatch_qty", "dispatch_value", "closed_orders", "sealed_dispatches"),
+    "variance": ("theoretical_kg", "ledger_kg", "actual_kg", "variance_kg", "variance_percent", "variance_value", "issued_vs_theory_kg",
+                 "count_vs_issued_kg"),
+}
+OWNER_HEADLINE_PERIOD_KEYS = ("dispatch_qty", "dispatch_value", "otif_percent", "adherence_percent", "machine_use_percent")
+PLANT_ROW_PERIOD_KEYS = ("otif_percent", "dispatch_qty")
+# Reports whose figures are all "now" (stock, exceptions) say so without building a period before.
+COMPARE_KINDS = ("production", "sales", "quality", "dispatch", "variance", "plants", "owner_pack", "inventory", "exceptions")
+NOW_ONLY_KINDS = ("inventory", "exceptions")
+OWNER_SECTIONS = ("production", "sales", "quality", "dispatch", "variance")
+
+
+def normalize_compare(value: Optional[str]) -> str:
+    text = str(value or "none").strip().lower()
+    return text if text in COMPARE_MODES else "none"
+
+
+def _month_index(day: date) -> int:
+    return day.year * 12 + day.month - 1
+
+
+def _add_months(day: date, months: int) -> date:
+    import calendar
+
+    index = _month_index(day) + months
+    year, month = divmod(index, 12)
+    month += 1
+    return date(year, month, min(day.day, calendar.monthrange(year, month)[1]))
+
+
+def _is_month_end(day: date) -> bool:
+    return (day + timedelta(days=1)).day == 1
+
+
+def previous_period(start: date, end: date) -> tuple[date, date]:
+    """The period a report compares with (the web's previousPeriod() in components/reports/frame/period.ts):
+    a period that starts on the 1st → the same number of months before (a whole month → the whole month
+    before, 1–15 Dec → 1–15 Nov); any other period → the same number of days immediately before."""
+    if start.day == 1:
+        months = _month_index(end) - _month_index(start) + 1
+        prev_start = _add_months(start, -months)
+        prev_end = start - timedelta(days=1) if _is_month_end(end) else _add_months(end, -months)
+        return prev_start, max(prev_start, prev_end)
+    length = (end - start).days + 1
+    prev_end = start - timedelta(days=1)
+    return prev_end - timedelta(days=length - 1), prev_end
+
+
+def _number(value: Any) -> Optional[float]:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number == number else None  # NaN is not a number here
+
+
+def change_of(current: Any, previous: Any, key: str) -> Optional[dict[str, Any]]:
+    """{previous, current, delta, delta_percent, kind}: percentages change in points (kind "points"), other
+    figures by their relative change. None when either side was not measured; delta_percent is None when the
+    period before was 0 (a % of nothing means nothing)."""
+    now, before = _number(current), _number(previous)
+    if now is None or before is None:
+        return None
+    points = key.endswith("_percent") or key in ("pass_rate", "otif")
+    delta = round(now - before, 2)
+    relative = round((now - before) / abs(before) * 100, 1) if before else None
+    return {"previous": before, "current": now, "delta": delta, "delta_percent": relative, "kind": "points" if points else "relative"}
+
+
+def compare_block(current: dict[str, Any], previous: Optional[dict[str, Any]], period_keys: Iterable[str], previous_range: tuple[date, date],
+                  error: Optional[str] = None) -> dict[str, Any]:
+    keys = [key for key in period_keys if key in current]
+    before = {key: (previous or {}).get(key) for key in keys} if previous is not None else {key: None for key in keys}
+    return {
+        "mode": "previous",
+        "period": {"start_date": previous_range[0].isoformat(), "end_date": previous_range[1].isoformat()},
+        "ok": error is None and previous is not None,
+        "error": error,
+        "summary": before,
+        "change": {key: change for key in keys if (change := change_of(current.get(key), before.get(key), key)) is not None},
+        "now_keys": [key for key in current if key not in keys],
+    }
+
+
+def _previous_error(previous_report: Optional[dict[str, Any]], keys: Iterable[str]) -> Optional[str]:
+    """The reason a compared figure is missing: a part of the period before that failed."""
+    parts = ((previous_report or {}).get("meta") or {}).get("parts") or {}
+    for key in keys:
+        status = parts.get(key) or {}
+        if status and not status.get("ok") and status.get("error"):
+            return f"The period before: {status['error']}"
+    return None
+
+
+def attach_compare(kind: str, report: dict[str, Any], previous: Optional[dict[str, Any]], previous_range: tuple[date, date],
+                   error: Optional[str] = None) -> dict[str, Any]:
+    """Adds ``compare`` to a built report (and to each section of the owner pack). Existing fields untouched."""
+    if kind == "owner_pack":
+        for section in OWNER_SECTIONS:
+            current = report.get(section) or {}
+            prev_section = (previous or {}).get(section) if previous is not None else None
+            current["compare"] = compare_block(current.get("summary") or {}, (prev_section or {}).get("summary") if prev_section is not None else None,
+                                               PERIOD_KEYS[section], previous_range, error or _previous_error(prev_section, PERIOD_KEYS[section]))
+        headline = report.get("headline") or {}
+        block = compare_block(headline, (previous or {}).get("headline") if previous is not None else None, OWNER_HEADLINE_PERIOD_KEYS, previous_range, error)
+        block["sections"] = {section: (report.get(section) or {}).get("compare") for section in OWNER_SECTIONS}
+        report["compare"] = block
+        return report
+    if kind == "plants":
+        before_rows = {row.get("plant_id"): row for row in ((previous or {}).get("rows") or [])}
+        report["compare"] = {
+            "mode": "previous",
+            "period": {"start_date": previous_range[0].isoformat(), "end_date": previous_range[1].isoformat()},
+            "ok": error is None and previous is not None,
+            "error": error,
+            "rows": {row.get("plant_id"): compare_block(row, before_rows.get(row.get("plant_id")) if previous is not None else None, PLANT_ROW_PERIOD_KEYS,
+                                                        previous_range, error) for row in report.get("rows") or []},
+        }
+        return report
+    summary = report.get("summary") or {}
+    report["compare"] = compare_block(summary, (previous or {}).get("summary") if previous is not None else None, PERIOD_KEYS.get(kind, ()), previous_range,
+                                      error or _previous_error(previous, PERIOD_KEYS.get(kind, ())))
+    return report
+
+
+def now_only_compare(report: dict[str, Any]) -> dict[str, Any]:
+    report["compare"] = {"mode": "previous", "period": None, "ok": True, "error": None, "summary": {}, "change": {},
+                         "now_keys": list((report.get("summary") or {}).keys()), "note": "These figures stand as of now; there is no period before."}
+    return report
+
+
 # ── the whole set ───────────────────────────────────────────────────────────────────────────
 
 
@@ -687,10 +844,14 @@ def resolve_period(start_date: Optional[str], end_date: Optional[str], today: da
 
 
 def build_context(token: str, plant_scope: dict, start_date: Optional[str], end_date: Optional[str], granularity: Optional[str], parts: list[str],
-                  cache_scope: str, today: Optional[date] = None) -> Ctx:
+                  cache_scope: str, today: Optional[date] = None, defer: bool = False) -> Any:
+    """The parts of one request. ``defer=True`` returns a _DeferredCtx whose fetch runs when resolved (on the
+    compare worker, so the period before is fetched side by side with the period itself)."""
     from src.date_utils import plant_today
 
     today = today or plant_today()
+    if defer:
+        return _DeferredCtx(token, plant_scope, start_date, end_date, granularity, parts, cache_scope, today)
     start, end = resolve_period(start_date, end_date, today)
     plant_ids = scope_plant_ids(plant_scope)
     fetched = fetch_parts(parts, token, plant_ids, start, end, cache_scope)
@@ -698,9 +859,50 @@ def build_context(token: str, plant_scope: dict, start_date: Optional[str], end_
     return Ctx(fetched, plant_ids, [p for p in plants if str(p.get("id")) in plant_ids], start, end, normalize_granularity(granularity), plant_scope, today)
 
 
+class _DeferredCtx:
+    def __init__(self, *args: Any):
+        self.args = args
+
+    def resolve(self) -> Ctx:
+        token, plant_scope, start_date, end_date, granularity, parts, cache_scope, today = self.args
+        return build_context(token, plant_scope, start_date, end_date, granularity, parts, cache_scope, today=today)
+
+
 def build_report(kind: str, token: str, plant_scope: dict, start_date: Optional[str], end_date: Optional[str], granularity: Optional[str],
-                 cache_scope: str = "") -> dict[str, Any]:
-    ctx = build_context(token, plant_scope, start_date, end_date, granularity, REPORT_PARTS[kind], cache_scope)
+                 cache_scope: str = "", compare: Optional[str] = None, today: Optional[date] = None) -> dict[str, Any]:
+    """One report. ``compare="previous"`` adds a ``compare`` block: the same headline figures for the period
+    before, same length (see previous_period), built side by side with the period itself from the same
+    2-minute cached parts. Every existing field stays as it was."""
+    from src.date_utils import plant_today
+
+    today = today or plant_today()
+    mode = normalize_compare(compare)
+    wants_compare = mode == "previous" and kind in COMPARE_KINDS and kind not in NOW_ONLY_KINDS
+    previous_future = None
+    previous_range: Optional[tuple[date, date]] = None
+    if wants_compare:
+        start, end = resolve_period(start_date, end_date, today)
+        previous_range = previous_period(start, end)
+        previous_future = _COMPARE_POOL.submit(
+            _build_kind, kind, build_context(token, plant_scope, previous_range[0].isoformat(), previous_range[1].isoformat(), granularity,
+                                             REPORT_PARTS[kind], cache_scope, today=today, defer=True))
+    ctx = build_context(token, plant_scope, start_date, end_date, granularity, REPORT_PARTS[kind], cache_scope, today=today)
+    report = _build_kind(kind, ctx)
+    if previous_future is not None and previous_range is not None:
+        try:
+            previous = previous_future.result(timeout=PART_TIMEOUT_SECONDS + 15)
+            error = None
+        except Exception as exc:  # the period itself still answers; the compare says why it is missing
+            previous, error = None, f"The period before could not be worked out ({type(exc).__name__})."
+        attach_compare(kind, report, previous, previous_range, error)
+    elif mode == "previous" and kind in NOW_ONLY_KINDS:
+        now_only_compare(report)
+    return report
+
+
+def _build_kind(kind: str, ctx: "Ctx") -> dict[str, Any]:
+    if isinstance(ctx, _DeferredCtx):
+        ctx = ctx.resolve()
     if kind == "production":
         return production_report(ctx)
     if kind == "sales":
@@ -729,6 +931,7 @@ def owner_pack(ctx: Ctx) -> dict[str, Any]:
         "active_job_cards": production["summary"]["active_job_cards"],
         "backlog_orders": sales["summary"]["backlog_orders"],
         "dispatch_qty": dispatch["summary"]["dispatch_qty"],
+        "dispatch_value": dispatch["summary"]["dispatch_value"],
         "inventory_value": inventory["summary"]["total_value"],
         "otif_percent": sales["summary"]["otif_percent"],
         "blocked_jobs": production["summary"]["blocked_jobs"],

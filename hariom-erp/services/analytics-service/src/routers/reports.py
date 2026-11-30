@@ -35,10 +35,17 @@ REPORT_KINDS = ("owner_pack", "production", "sales", "quality", "dispatch", "inv
 
 
 def _build_reports(token: str, plant_scope: dict, start_date: Optional[str], end_date: Optional[str], granularity: Optional[str],
-                   kind: str = "owner_pack", claims: Optional[dict] = None) -> dict[str, Any]:
-    """One report (``kind``); "owner_pack" returns the whole pack. Kept as the single entry point."""
+                   kind: str = "owner_pack", claims: Optional[dict] = None, compare: Optional[str] = None) -> dict[str, Any]:
+    """One report (``kind``); "owner_pack" returns the whole pack. Kept as the single entry point.
+    ``compare="previous"`` adds the period-before figures (30 Nov 2026 Reports R0); the screens ask for it by
+    default, the emailed pack and the checks do not."""
     scope = cache_scope_for(claims) if claims is not None else ""
-    return build_report(kind, token, plant_scope, start_date, end_date, granularity, cache_scope=scope)
+    return build_report(kind, token, plant_scope, start_date, end_date, granularity, cache_scope=scope, compare=compare)
+
+
+# 30 Nov 2026 Reports R0: every report screen gets ``compare`` (the same headline figures for the period
+# before, same length) unless it asks ``compare=none``.
+COMPARE_QUERY = Query(default="previous", description="previous (default): add the period before's figures; none: skip them")
 
 
 def _resolve_daily_owner_token() -> tuple[str, dict[str, Any]]:
@@ -154,11 +161,12 @@ def _report(kind: str):
         start_date: Optional[str] = Query(default=None),
         end_date: Optional[str] = Query(default=None),
         granularity: Optional[str] = Query(default="day"),
+        compare: Optional[str] = COMPARE_QUERY,
         token: str = Depends(get_token),
         plant_scope: dict = Depends(get_plant_scope),
         claims: dict = Depends(get_current_user_claims),
     ):
-        return _build_reports(token, plant_scope, start_date, end_date, granularity, kind, claims)
+        return _build_reports(token, plant_scope, start_date, end_date, granularity, kind, claims, compare)
 
     return handler
 
@@ -168,11 +176,12 @@ def owner_pack_report(
     start_date: Optional[str] = Query(default=None),
     end_date: Optional[str] = Query(default=None),
     granularity: Optional[str] = Query(default="day"),
+    compare: Optional[str] = COMPARE_QUERY,
     token: str = Depends(get_token),
     plant_scope: dict = Depends(get_plant_scope),
     current_user: dict = Depends(require_capability("analytics:view")),
 ):
-    return _build_reports(token, plant_scope, start_date, end_date, granularity, "owner_pack", current_user)
+    return _build_reports(token, plant_scope, start_date, end_date, granularity, "owner_pack", current_user, compare)
 
 
 @router.get("/owner-pack/html", response_class=HTMLResponse)
@@ -237,5 +246,6 @@ def sales_report(
     plant_scope: dict = Depends(get_plant_scope),
     # Read-only sales numbers: sales roles, plus the plant head and planner who see Sales pulse in the menu.
     current_user: dict = Depends(require_capability(*SALES_REPORT_CAPABILITIES)),
+    compare: Optional[str] = COMPARE_QUERY,
 ):
-    return _build_reports(token, plant_scope, start_date, end_date, granularity, "sales", current_user)
+    return _build_reports(token, plant_scope, start_date, end_date, granularity, "sales", current_user, compare)
