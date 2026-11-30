@@ -111,13 +111,13 @@ function subtitle(row: RegisterRow) {
 function SortHeader({ label, sortKey, sort, onSort, align = "right", className }: { label: string; sortKey?: SortKey; sort: SortState; onSort: (key: SortKey) => void; align?: "left" | "right"; className?: string }) {
   const active = sortKey && sort.key === sortKey
   return (
-    <th scope="col" aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : undefined} className={cn("px-2.5 py-2 font-semibold", align === "right" ? "text-right" : "text-left", className)}>
+    <th scope="col" aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : undefined} className={cn("px-2.5 py-2 align-middle font-semibold", align === "right" ? "text-right" : "text-left", className)}>
       {sortKey ? (
-        <button type="button" onClick={() => onSort(sortKey)} className={cn("inline-flex items-center gap-0.5 rounded hover:text-foreground", active && "text-foreground", align === "right" && "flex-row-reverse")}>
+        <button type="button" onClick={() => onSort(sortKey)} className={cn("inline-flex items-center gap-0.5 rounded leading-4 hover:text-foreground", active && "text-foreground", align === "right" && "flex-row-reverse")}>
           {label}
           {active ? (sort.dir === "asc" ? <ArrowUp className="h-3 w-3" aria-hidden="true" /> : <ArrowDown className="h-3 w-3" aria-hidden="true" />) : <span className="inline-block w-3" aria-hidden="true" />}
         </button>
-      ) : label}
+      ) : <span className="inline-flex items-center leading-4">{label}</span>}
     </th>
   )
 }
