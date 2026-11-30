@@ -114,138 +114,28 @@ def machine_utilization(
 def customer_360(
     start_date: Optional[str] = Query(None),
     end_date: Optional[str] = Query(None),
+    customer_id: Optional[str] = Query(None, description="One customer's page (30 Nov 2026 Reports R2, server addition 3)"),
+    compare: Optional[str] = Query("previous", description="previous (default): add the period before's figures; none: skip them"),
     token: str = Depends(get_token),
     plant_scope: dict = Depends(get_plant_scope),
+    claims: dict = Depends(get_current_user_claims),
 ):
-    today = date.today()
-    start, end = parse_date_range(start_date or (today - timedelta(days=30)).isoformat(), end_date or today.isoformat())
+    """30 Nov 2026 Reports R2 (server addition 2): on the report-builder pattern (src/customer_360.py): every
+    customer from the sales service's per-customer feed (no 500-order or 50-customer cap), meta with parts and
+    data notes, two-minute cache, on time None when nothing closed, booked ₹ and six months per customer,
+    compare with the period before. Default period: the last 3 months. Every old field is kept."""
+    from src.customer_360 import customer_360_report
 
-    customers: dict[str, dict[str, Any]] = defaultdict(lambda: {
-        "customer_id": None,
-        "customer_name": "",
-        "orders_open": 0,
-        "orders_closed": 0,
-        "orders_delayed": 0,
-        "dispatched_qty": 0.0,
-        "dispatched_value": 0.0,
-        "open_value": 0.0,
-        "on_time_count": 0,
-        "completed_count": 0,
-        "last_dispatch_at": None,
-    })
+    if customer_id is not None:
+        try:
+            import uuid
 
-    for plant_id in scope_plant_ids(plant_scope):
-        customer_rows = service_get(
-            f"{MASTER_DATA_SERVICE_URL}/master/customers/",
-            token,
-            plant_id=plant_id,
-            required=True,
-        ) or []
-        customer_names = {
-            str(customer.get("id")): str(customer.get("name") or customer.get("customer_code") or customer.get("id"))
-            for customer in customer_rows
-            if isinstance(customer, dict) and customer.get("id")
-        }
-        orders = service_get(
-            f"{SALES_SERVICE_URL}/sales-orders",
-            token,
-            params={"limit": 500},
-            plant_id=plant_id,
-            required=True,
-        ) or []
-        orders = orders if isinstance(orders, list) else orders.get("items") or []
-        for order in orders:
-            cust_id = str(order.get("customer_id") or order.get("customer_name") or "UNKNOWN")
-            row = customers[cust_id]
-            row["customer_id"] = cust_id
-            row["customer_name"] = customer_names.get(cust_id) or row["customer_name"] or cust_id
-            status = str(order.get("status") or "").upper()
-            lines = [line for line in (order.get("lines") or []) if isinstance(line, dict)]
-            # Colour-wise rates: the sales line reports its qty-weighted effective rate.
-            line_rate = lambda line: _safe_float(line.get("effective_rate_per_pc") if line.get("effective_rate_per_pc") is not None else line.get("rate_per_pc"))  # noqa: E731
-            ordered_value = sum(_safe_float(line.get("qty")) * line_rate(line) for line in lines)
-            fulfilled_value = sum(_safe_float(line.get("fulfilled_qty")) * line_rate(line) for line in lines)
-            open_value = max(0.0, ordered_value - fulfilled_value)
-            due_dates = [_parse_dt(line.get("due_date")) for line in lines]
-            promise = max((value for value in due_dates if value), default=None)
-            dispatch_events = [
-                (_parse_dt(log.get("created_at")), _safe_float(log.get("qty")), line_rate(line))
-                for line in lines
-                for log in (line.get("dispatch_logs") or [])
-                if isinstance(log, dict)
-            ]
-            range_events = [
-                event for event in dispatch_events
-                if event[0] and start <= event[0].date() <= end
-            ]
-            dispatched = max((event[0] for event in range_events), default=None)
-            final_dispatch = max((event[0] for event in dispatch_events if event[0]), default=None)
-            period_dispatch_qty = sum(event[1] for event in range_events)
-            period_dispatch_value = sum(event[1] * event[2] for event in range_events)
-            if dispatched:
-                row["last_dispatch_at"] = max(filter(None, [dispatched.isoformat(), row.get("last_dispatch_at")]))
-            if status in {"CLOSED", "COMPLETED", "DISPATCHED"}:
-                if final_dispatch and start <= final_dispatch.date() <= end:
-                    row["orders_closed"] += 1
-                    row["completed_count"] += 1
-                    if promise and final_dispatch.date() <= promise.date():
-                        row["on_time_count"] += 1
-            elif status in {
-                "DRAFT",
-                "SUBMITTED",
-                "APPROVED",
-                "OPEN",
-                "RELEASED",
-                "PARTIALLY_RELEASED",
-                "PARTIALLY_DISPATCHED",
-                "IN_PROGRESS",
-                "PLANNED",
-                "CONFIRMED",
-            }:
-                row["orders_open"] += 1
-                row["open_value"] += open_value
-                if promise and promise.date() < today:
-                    row["orders_delayed"] += 1
+            uuid.UUID(str(customer_id))
+        except ValueError:
+            from fastapi import HTTPException
 
-            # Dispatch metrics are period-based and sourced from immutable logs;
-            # current open order book remains a point-in-time metric.
-            row["dispatched_qty"] += period_dispatch_qty
-            row["dispatched_value"] += period_dispatch_value
-
-    rows: list[dict[str, Any]] = []
-    for cust in customers.values():
-        otif = (
-            round((cust["on_time_count"] / cust["completed_count"] * 100.0), 1)
-            if cust["completed_count"]
-            else 0.0
-        )
-        risk = "ok"
-        if cust["orders_delayed"] >= 3 or (cust["orders_delayed"] >= 1 and otif < 75.0):
-            risk = "critical"
-        elif cust["orders_delayed"] >= 1 or otif < 90.0:
-            risk = "watch"
-        rows.append(
-            {
-                **cust,
-                "dispatched_value": round(cust["dispatched_value"], 2),
-                "open_value": round(cust["open_value"], 2),
-                "dispatched_qty": round(cust["dispatched_qty"], 2),
-                "otif_percent": otif,
-                "risk": risk,
-            }
-        )
-    rows.sort(key=lambda r: r["dispatched_value"] + r["open_value"], reverse=True)
-    summary = {
-        "active_customers": sum(1 for r in rows if r["orders_open"] > 0),
-        "at_risk_customers": sum(1 for r in rows if r["risk"] in {"watch", "critical"}),
-        "total_open_value": round(sum(r["open_value"] for r in rows), 2),
-        "total_dispatched_value": round(sum(r["dispatched_value"] for r in rows), 2),
-    }
-    return {
-        "available_range": {"start_date": start.isoformat(), "end_date": end.isoformat()},
-        "summary": summary,
-        "rows": rows[:50],
-    }
+            raise HTTPException(status_code=400, detail="Not a customer id")
+    return customer_360_report(token, plant_scope, start_date, end_date, cache_scope_for(claims), compare=compare, customer_id=customer_id)
 
 
 # ---------------------------------------------------------------------------
