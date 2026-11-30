@@ -115,6 +115,16 @@ Each guide shows its flow, the **Field rules**, **Control checks**, **Actions an
 
 ## Step by step
 
+### How to design the job card (Owner or Admin, 30 Nov 2026)
+1. Open **Settings › Job card layout** (/system/job-card-layout). Pick one plant; with **All plants** the page is read only.
+2. **Header**: 12 boxes in 2 rows. Change the field in any box (Date, Customer, Denier, Vendor, Mandrel, Lot no. / Size, Weight, C.S, Colour, Qty, No. of bamboos, or others).
+3. **Rows**: set how many reading rows each stage has (Winder, Oven, Process line). Choose whether **target ranges** print inside the reading cells or stay **blank**, whether the **combination box** is empty or shows the recipe, where the **dispatch place** goes (front, back or off), and whether the stage-close row prints.
+4. **Back page blocks**: tick the blocks you want (size strip, paper, wet/dry ID-OD, adhesive, parchment, notch & packing, drawing, dispatch). Pick the language: English or English + Hindi.
+5. The **live preview** shows a real card of this plant. **Preview PDF** prints exactly what a card will look like.
+6. **Save as vN** makes a new version (v1, v2 …) with who and when. The card footer prints "Layout vN". A card prints with the version that is live when you print.
+7. **Reset to standard** loads one of two presets: **Client design (Nov 2026)** or **Previous standard (Oct 2026)**. **Versions** lists every save. If two people save at once, the second is told to reload (stale save refused).
+8. Whatever you choose, the card stays on one A4 sheet front and back. Output rows are not on this page.
+
 ### How to create a user
 Owner or Admin.
 1. Open **System** > **Users** and click **Add New User**.
@@ -178,6 +188,16 @@ Do this once per plant, before the first reel of the year is received in the sys
 2. Click **Save gate settings**. Other roles see the values but "Only the Owner changes these."
 3. Gates themselves (code, name, In / Out / Both, QR poster, New QR) are set up in **System › Gates**; see the Gate desk chapter.
 
+### How to set the visitor rules of a gate (Owner)
+1. On the plant card, open the **Gate** box, **Gate visitor** part (System › Plants).
+2. Set which visit purposes need the host's approval (all except Delivery by default), the reminder times (3 minutes: remind the host and tell the department; 6 minutes: tell the plant head) and the **safety rules** text shown on the check-in form, in English and Hindi.
+3. Read the safety text and the purposes once, then save.
+4. The reason lists **Visit declined** and **Visit override** are in Masters › Reason codes.
+
+### How to give a user a mobile number (30 Nov 2026)
+1. Open **System › Users**, edit the user and type the **Mobile** (10 digits). Do this for every person who can be a host.
+2. The gate desk uses it for the **Call host** button. Visitors' numbers are never shown to hosts.
+
 ### How to create a Watchman login
 1. **System** > **Users** > **Add New User**: name, login, password, role **Watchman (gate)** only, and the plant of that gate.
 2. The person signs in on the gate phone and lands on the **Gate desk**. Any other page sends them back to it.
@@ -186,7 +206,7 @@ Do this once per plant, before the first reel of the year is received in the sys
 ### How to add or edit a machine
 1. Open **System** > **Machines** and click **Add machine** (or **Edit**).
 2. Fill **Machine Code**, **Machine Name** and **Process**, and choose the **Machine State**.
-3. Enter the capacity per shift. For an oven, also enter bamboos per batch and cycle hours. For a winder, enter the ID, OD and length ranges it can make.
+3. Enter the capacity per shift. For an oven, also enter bamboos per batch and **Oven batch time (hours)** (this field was called "Cycle hours per batch"). The help line says "From loading the oven to unloading it, for one batch." Under the fields the working shows, for example "12 h shift ÷ 5.5 h = 2 batches × 120 bamboos per batch = 240 bamboos per shift". If the batches per shift you typed do not fit the shift, an amber warning says so. The machine page also shows "Last 30 days: … h per batch (N batches, from the oven log)" so you can correct the master from real data. The average assumes a 12-hour shift. For a winder, enter the ID, OD and length ranges it can make.
 4. Save. The planner uses the capacity to show the machine load. Use the wrench to send a machine to maintenance, and the disable button to hide it from production; a disabled machine can be restored.
 
 ### How to check background jobs

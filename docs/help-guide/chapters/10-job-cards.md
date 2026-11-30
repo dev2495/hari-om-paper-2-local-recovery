@@ -221,7 +221,16 @@ Roles: Store, Planner, Plant Manager, Owner, Admin. Where: Sidebar > Production 
 1. Click **Print card** on the card (or **Print card (A4)** in the list row menu).
 2. Untick **Page 3** if you do not want the run and QC log.
 3. Click **Print Job Card**. Print A4 portrait, two-sided, flip on long edge, scale 100%.
+4. The footer shows the layout version, for example "Layout v2". The Owner or Admin can look at a draft with the link option ?layout=draft before saving it.
 
+### How to read the new job card (30 Nov 2026)
+The card was redrawn as the client marked it. It is always one A4 sheet, front and back.
+1. **Front, header:** Date, Customer, Denier, Vendor, Mandrel, Lot no. / Size, Weight, C.S, Colour, Qty, No. of bamboos. **Vendor** is the parchment maker of the colour (for example AMMA for Violet Dot). Pcs per bamboo is on the back.
+2. **Front, reading cells** are blank to write in: no target ranges are printed inside them (they are on the back). The **Combination** box is empty and ruled for writing. Dispatch is no longer on the front.
+3. **Back:** size strip, paper combination with every ply's weight, wet and dry ID / OD with moisture, moisture loss and the wet weight worked from it, adhesive, parchment, notch & packing, the drawing, the dispatch table and a footer with spec no., version, dates and status. The old bamboo allowance block is gone.
+4. **Blank, never 0.00:** anything the spec does not give (a moisture band that is not set, a missing value) prints blank to write in.
+5. **Paper weights:** the back now reads the weights frozen when the card was released, so a paper that was switched off or replaced later no longer turns every weight into 0.00 g. Specifications › Print also falls back to the recipe's saved GSM. Check a few old cards once; this was not confirmed on live data.
+6. Known limits: wet CS prints the winder's pre-dry CS; output rows are not on the layout page.
 ### How to move an old-form card to batch entry
 Roles: Owner, Admin, Plant Manager, Planner, Operator.
 1. Open the card's **Old form** tab.

@@ -108,6 +108,9 @@ What you see:
 2. **Lot your role does not issue or inspect**: a lot card shows the item, plant, status in words, quantity left, received date, inward number, supplier, last QC and **Next step** (for example "Waiting for incoming QC — It cannot go to the floor yet. Ask QC to inspect it; once it passes, the store can issue it."). Links such as **Trace this reel** or **Open goods receipt P/26/014** appear when your role may use them.
 3. **Tool label**: the tools register opens for the Owner and Admin only; others see "Tool T-0042" with a note to hand it to the tool room.
 
+### How to get visitor alerts on your phone (30 Nov 2026)
+Any user who can be a host: open the bell, tap **Allow phone alerts**. On iPhone, use **Add to Home Screen** first (iOS 16.4 or later). See the Gate desk and visitors chapter for answering a visitor from **My visitors**. iPhone browsers cannot scan the gate QR; use an Android phone at the gate.
+
 ### How to move around on a phone
 1. Tap the **menu button** (three lines) for the sidebar. The role switcher and **Logout** are at its bottom.
 2. Tap the **search button** for Jump to workspace.

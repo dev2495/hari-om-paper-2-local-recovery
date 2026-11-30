@@ -9,6 +9,7 @@
 - **Every report works on the plant chosen at the top bar.** Owner and Admin can pick a plant or all plants.
 - **Each report has its own period control.** Some have buttons (7 days, 30 days, Month, Quarter, or 4 weeks, 13 weeks, 6 months), some have From / To dates, and some are fixed (for example Operations command is always the last 7 days).
 - **Exports:** Owner daily pack (PDF and printable page), Planning performance and Plan vs actual (Excel), Slitting report and Employee performance (CSV), Throughput and Dispatch & SLA (Print).
+- **New on 30 Nov 2026 (numbers you can trust):** every figure has an **ⓘ** saying how it is worked out, its period and when it was calculated. If part of a report fails, that part shows **Couldn't load · Retry**, never a false 0. A **Missing data** line names what is missing (for example "3 items have no cost"). Totals are counted by the server with no 100-row cut-off, and reports keep a 2-minute cache.
 - **New on 29 Nov 2026:** **Vendor on-time deliveries** (Purchase reports) and eight **Transport reports** (Transport › Reports, each with Excel). They are listed in the report catalog under "Dispatch & transport" and the purchase reports.
 - **New on 1 Nov 2026:** **Employee performance** (per operator, from the operator chosen on every floor log) and, on Sales pulse, **Cancelled / short-closed by reason**. Reasons in every report show the label of the reason code that was picked.
 - **When a source cannot be read, a tile shows "Not reported" or "—", never a false zero.**
@@ -189,6 +190,16 @@ For each vendor and month: dated POs due, **On time in full** (the share receive
 **Question:** which tools exist, where they are, and how much each produced. **Who:** Plant Manager, Owner, Admin. **Manage tools** opens the Physical tools master. Panels: **Category Status Matrix**, **Top Usage**, **Asset output by category** (Assets, Available, Issued, Grinding, Scrap, Actual output), **Lifetime output by physical tool**, **Output by blade grinding version** (each grinding return starts a new version) and **Recent Tool Trace**. Output is the real completed-stage output from QR asset usage; planned qty is never used in its place.
 
 ## Step by step
+
+### How to read the figures (30 Nov 2026)
+1. Click **ⓘ** beside a figure to see how it is worked out, the period and the time it was calculated.
+2. Figures that depend on the period follow the period you choose. Figures that say "right now" (stock, open orders) do not change with it.
+3. **Stock value** is in ₹ and split by type (paper, adhesive, parchment, packaging, finished goods). Items with no cost are listed, not counted as ₹0.
+4. **Low stock** = below the item's reorder level. **Machine use** = run hours logged ÷ (days × 24 h) per active machine. It needs start and end times on the floor entries; without them a machine shows 0 %.
+5. **Variance** (Reports › Variance) comes from the month-end close; the actual stays blank until entered.
+6. The loss reports skip a shift that has no reconciliation and say so in a note.
+7. On **All plants**, the purchase registers and **Vendor on-time** ask you to pick a plant first.
+8. If a card says **Couldn't load · Retry**, click **Retry**. The rest of the page stays usable.
 
 ### How to open a report and set its period
 1. Pick the plant at the top bar (Owner and Admin can choose all plants).

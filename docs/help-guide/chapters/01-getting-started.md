@@ -79,6 +79,20 @@ What you see:
 1. Click the **Logout** icon in the user box at the bottom of the sidebar (on a phone: menu button › **Logout**).
 2. You return to a plain login page. Always sign out on a shared floor tablet; floor-form drafts saved on the device belong to your login only.
 
+### How to use the workspaces sidebar (30 Nov 2026)
+The sidebar was regrouped: 64 links became **8 workspaces** (Home, Sales, Production, Quality, Purchase, Stores, Dispatch & transport, Reports) with **Settings** and **Guide** at the bottom. Same pages, same addresses, same access: nothing was removed. Each role sees only the workspaces and pages it can open (a Watchman still sees only the Gate desk).
+1. Click a workspace. Only the one you are in stays open, so you see 8 lines plus that workspace's pages.
+2. Click the workspace name to open its **home page**: a card for every page in it, with one line on what it is for and its tabs.
+3. Some small pages became tabs of a bigger page: **Job card manager** is the **Manage** tab of Job cards; **Fuel**, **Maintenance** and **Driver pay** are tabs of **Vehicle costs**; **Invoice differences** and **Debit notes** are tabs of **Bills & claims**; **Material standards**, **Stage rules** and **Production season** are tabs of **QC rules**; **Stock alerts** and **Reorder rules** are tabs of the **Stock** pages. Old links and bookmarks still work.
+4. **All reports** (Reports workspace home) replaces the long list of report links. It has search and groups by area; star any report to keep it as a shortcut.
+5. **My shortcuts**: click the star beside any page to add it at the top of the sidebar. Each role starts with a few. They are saved to your login, so the phone shows the same ones.
+6. A **red dot** on a closed workspace means something waits inside it (for example approvals pending).
+7. The **?** on a page opens that page's chapter in the handbook. **Settings** (Owner and Admin) holds Masters, System, Audit and Job card layout.
+
+### How to search for pages and records (Ctrl K, 30 Nov 2026)
+1. Press **Ctrl+K** (or **Cmd+K**) and type. Besides pages, the search now finds records: sales order, job card, AIT reel, GRN, vendor and customer. You see only records your role may open.
+2. If one source is slow (more than 2.5 seconds) the others still show.
+
 ### How to find a page (Jump to workspace)
 1. Click **Jump to workspace** or press **Cmd+K** (Mac) / **Ctrl+K** (Windows) on any page.
 2. With an empty box you see **Quick jump**: your first ten pages.

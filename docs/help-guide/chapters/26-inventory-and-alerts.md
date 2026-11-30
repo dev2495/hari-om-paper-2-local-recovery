@@ -93,7 +93,16 @@ What you see:
 
 ## Step by step
 
-### How to read the stock overview
+### How to read the new Stock overview (30 Nov 2026)
+Owner, Admin, Store, Planner, Plant Manager, GRN, RM issue.
+1. Open **Stores › Stock**. Pick a plant. With **All plants** the figures show one row per plant.
+2. Use the **type filter** and the search box (reel, grade, rack). Read the tiles at the top: stock value (with "N items have no cost"), paper on hand, usable now, waiting for QC or held, coming in over 7 days, and cover in days. Click a tile for the list behind it.
+3. **Paper by grade** has one row per grade: a bar of usable, reserved, QC pending and on hold, the reorder line, reels, use per day and **days of cover**. Under 10 days is red.
+4. **Needs attention** lists below reorder, low cover, QC waiting too long, reels not moved for 90+ days, lots with no rack, items with no cost and reels lighter than the bill. Each line opens its list.
+5. Below: **in and out** per week, **stock health**, **age of stock** in kg and ₹, **other materials** (adhesive, parchment, packaging, finished goods, each in its own unit; kg and pcs are never added), the **rack map** and the **latest movements**.
+6. **Low stock** now means below the item's reorder level (by the stock-alert rules). An item with no reorder level is never called low.
+
+### How to read the stock overview (steps before 30 Nov 2026)
 Owner, Admin, Store, Planner, Plant Manager, GRN, RM issue.
 1. Open **Inventory**. Pick one plant at the top if you see several.
 2. Read the four tiles. Click a tile to open the page behind it (report, ledger, holds or locations).

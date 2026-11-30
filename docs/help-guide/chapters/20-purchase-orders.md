@@ -95,7 +95,7 @@ Roles: Store, Plant Manager, Owner, Admin. (A Planner who opens the page is told
 2. For paper or packing, leave **PR reference** on "No requisition". For a tool or spare, pick the approved requisition.
 3. Check **Series** (RP-PM or OT), **PO date** and **Expected date**.
 4. Pick the **Vendor**. Contact, GSTIN, address and payment terms fill in; correct them if needed.
-5. In **Line 1**, pick the **Material**, type the **Ordered quantity** and **Rate**. Add **Arrives on** if this line comes on a different day from the expected date.
+5. In **Line 1**, pick the **Material** (the list shows only the materials linked to this vendor; see below), type the **Ordered quantity** and **Rate**. Under the rate a grey line shows the last price, for example "Last: ₹46.50/kg on 12 Nov · GRN P/26/011". Add **Arrives on** if this line comes on a different day from the expected date.
 6. Click **Add line** for each further material. The **Draft total** updates.
 7. Check the terms, then click **Save PO draft**. The system checks every line has a material, a quantity above 0 and a rate of 0 or more; otherwise you see "Select a vendor and complete every material, quantity and rate before saving." The PO opens with its new number, status **Draft**, and one dated delivery row per line.
 
@@ -107,6 +107,14 @@ Roles: Store, Plant Manager, Owner, Admin. (A Planner who opens the page is told
 
 ![Alt: An open PO page with grades and balances](../screens/open-order-detail.jpg)
 *Figure: an open PO page: Status, vendor, made by and approved by (by name), the Total, Called off, Received and Balance tiles with a bar, and the Grades table with each grade's rate, quantity and called off, received, balance. Buttons: Schedule delivery, Amend, Print PDF, Short close.*
+
+### How to pick a material that this vendor does not supply yet (new, 30 Nov 2026)
+Roles: Store, Planner, Plant Manager, Owner, Admin.
+1. After you pick the **Vendor**, the **Material** list shows only what that vendor supplies. The same applies to **New open PO** and to **Receive goods (no PO)** on Goods inward.
+2. If the material you need is missing, open the bottom of the list and click **Show all materials**.
+3. Pick the material. The screen asks "Link Kraft 230 · 100 BF to AKSHAT PAPERS?". Click **Link and use** to remember it for next time, or **Use once** to use it on this document only.
+4. If you change the vendor after filling lines, lines the new vendor does not supply turn amber ("Not supplied by …" with **Link**). They are kept, not deleted.
+5. A vendor with no linked materials shows every material and an amber line "No materials linked to this vendor yet. Link them in Masters › Vendors." A material is never blocked: linking only narrows the list.
 
 ### How to raise an open PO
 Roles: Store, Planner, Plant Manager, Owner, Admin (GRN and others only read).

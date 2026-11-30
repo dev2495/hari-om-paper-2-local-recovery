@@ -2,18 +2,30 @@
 
 > **What it is:** The watchman's phone desk at the plant gate: visitors in and out, photos of every bill or challan that comes in, and photos of the papers of every truck that goes out. Behind it: the Accounts **Bills inbox** for expense bills, the **Gate register** with CSV, and **System › Gates** for gates and their visitor QR posters.
 > **Who uses it:** Watchman (the gate desk only), Plant Manager (plant head), Owner and Admin. Store links material bills to GRNs and goods-out photos to challans. The plant head, Owner and Admin file expense bills.
+> **New on 30 Nov 2026:** the host approves a visitor before the watchman lets them in; every user (except a Watchman-only login) has a **My visitors** page (/my-visitors) and can invite visitors; hosts get phone alerts.
 > **Where:** Sidebar > Gate > Gate desk (/gate), Bills inbox (/gate/bills), Gate register (/gate/history), Gates & QR posters (/system/gates). Visitors use the public check-in page from the QR poster (no login).
 
 ## At a glance
 - **The watchman photographs; the office links.** At the gate nobody types bill numbers or picks challans. The watchman takes the photos, taps what kind of paper it is (and the vehicle number), and saves. **Store** links a material bill to its GRN on Goods inward (**At the gate**), and links a goods-out entry to its challan(s) on the dispatch register (**Gone out at the gate**). Expense bills are filed in the **Bills inbox**.
-- **Visitors check themselves in** by scanning the QR poster at the gate with their own phone. They get a pass with a **V-** number and a QR. The watchman checks the ID and taps **Let in** or **Deny** (with a reason). The person they came to meet is told and can reply **Send in**, **Ask to wait** or **Not available**. The host does not have to approve first.
+- **Visitors check themselves in** by scanning the QR poster at the gate with their own phone. They tick the safety rules, and get a pass with a **V-** number and a QR. **The person they came to meet is told at once and approves first.** Only after approval does the watchman check the ID and tap **Let in** (or **Deny** with a reason). A **Delivery** visitor needs no approval: Stores is told and the driver does not wait.
+- **My visitors** (every user except a Watchman-only login) lists **Waiting for me**, **Expected today**, **Inside**, **Visitor with me** and **Meeting over**, and **+ Invite a visitor** makes a pre-approved pass with a QR that can be shared on WhatsApp.
+- **Phone alerts:** a host taps **Allow phone alerts** once. Then a new visitor reaches the phone even when TubeOS is closed. With TubeOS open, the bell checks every 7 seconds and plays a chime and a pop-up.
+- **The pass stops at Out.** Scanning the pass at the gate marks the visitor out and the QR no longer opens the pass.
 - **Every gate paper gets a GE- number** (for example GE-2611-020) and every visit a **V-** number (V-2611-014). Photos are kept in the Doc Vault and never deleted.
 - **A truck is never held for an upload.** Photos taken with a weak network wait on the phone and upload by themselves. The desk shows what is still to upload.
 - **Privacy:** visitor phone numbers and photos are seen only by the watchman, the plant head, the Owner and the Admin. Visitor photos are wiped after the plant's retention period (365 days unless the Owner changes it); the visit log stays.
 
 ## The flow
 ```flow
-title: A visitor at the gate
+title: A visitor at the gate (from 30 Nov 2026: the host approves first)
+Scan the QR poster [Visitor] (own phone, tick the safety rules) -> Fill the form, get a pass (V-2611-014) -> Host is told at once [Host] (phone alert, bell) -> Approve send in / Approve I'll come to the gate / Wait / Decline [Host] -> Check ID, choose the escort, Let in [Watchman] -> Visitor with me, Meeting over [Host] -> Scan the pass at the gate, Out [Watchman] (pass stops working)
+after Host is told at once: No answer in 3 min -> Host reminded, department told; 6 min -> plant head told
+after Host is told at once: Call host, Approved on phone [Watchman]
+after Fill the form, get a pass (V-2611-014): No smartphone -> + Visitor at the desk [Watchman]
+```
+
+```flow
+title: A visitor at the gate (before 30 Nov 2026, kept for reference)
 Scan the QR poster [Visitor] (own phone, no login) -> Fill the form, get a pass (V-2611-014) -> Show the pass [Visitor] -> Check ID, Let in [Watchman] -> Host is told [Host] (Send in / Ask to wait / Not available) -> Visitor leaves, scan the pass or tap Out [Watchman]
 after Show the pass: Deny with a reason [Watchman] (pass shows "Entry not allowed today")
 after Fill the form, get a pass (V-2611-014): No smartphone -> + Visitor at the desk [Watchman] -> Check ID, Let in [Watchman]
@@ -124,19 +136,41 @@ Roles: Watchman (also Plant Manager, Owner, Admin).
 2. If asked, pick the plant at the top, then tap your gate. The phone remembers it until **Change gate**.
 3. Keep the phone on the network. If photos are waiting to upload, the strip at the top says so.
 
-### How to let a visitor in (self check-in)
-1. The visitor scans the QR poster, fills the form and shows the pass. They appear under **Waiting at gate**.
-2. Check their ID. Tap **Let in**. The message says "Anil Mehta let in. Stores has been told."
-3. The host (the person, or everyone with the department's role) gets a notification "Visitor for you: …" with **Send in**, **Ask to wait** and **Not available**. Their reply shows on the visitor's card and on the visitor's pass.
-4. If you cannot let them in, tap **Deny**, pick the reason and tap **Deny entry**. The pass shows "Entry not allowed today" with the reason.
+### How to let a visitor in (self check-in, from 30 Nov 2026)
+1. The visitor scans the QR poster, ticks the safety rules (English and Hindi), fills the form and shows the pass. The pass says "Waiting for Yash Agarwal to approve" and updates by itself. The visitor appears under **Waiting at gate**, with the host's answer on the card.
+2. Wait for the host's answer. **Let in** works only after the visit is approved. If the host does not answer, tap **Call host** (needs the host's mobile in System › Users). If the host says yes on the phone, tap **Approved on phone**; it is logged with your name and marked "by phone".
+3. Check the ID, pick the **escort**: **Guard takes to office** (default), **Host collects at gate**, or **Goes alone** (offered only for regular visitors with 3 or more earlier visits). Tap **Let in**. The pass turns green: "Approved. Please go with the guard to the office."
+4. If the host declines, the card shows the reason (**Visit declined** list). Tap **Tell visitor · close** to close it. If you cannot let someone in for your own reason, tap **Deny**, pick the reason and tap **Deny entry**.
+5. A **Delivery** visit (any purpose whose code contains DELIVERY) needs no approval: Stores is told and you can let the driver in after the ID check.
+6. Plant head only: if the host cannot be reached and the visitor must go in, use the override. It needs a reason from the list **Visit override** and a note. It is logged.
+
+### How to answer a visitor as the host (30 Nov 2026)
+Roles: everyone with a host name or department (Sales, QC, Planner, Store, Plant Manager, Owner and more).
+1. When a visitor names you, you get a phone alert (if allowed), a bell notification, and a pop-up with a chime if TubeOS is open. Open **My visitors** and look under **Waiting for me**.
+2. Tap **Approve, send in** (the watchman lets them in and the guard takes them to the office), **Approve, I'll come to the gate** (you collect them), **Wait** (choose 10, 20 or 30 minutes) or **Decline** (pick a reason from the list **Visit declined**: Not available today, In a meeting, Not expected, Wrong person, Other with a note).
+3. If the visitor named a department (for example Stores), everyone in it is told. The first answer wins; the others see "Approved by Rakesh".
+4. If nobody answers, you are reminded after 3 minutes and your department is told; after 6 minutes the plant head is told. Colleagues of a named host may answer after the 3-minute reminder.
+5. When the visitor reaches you, tap **Visitor with me** (optional). The gate desk shows "With Yash since 11:05". When you are finished, tap **Meeting over** (optional): the gate sees "On the way out".
+
+### How to invite a visitor (any user, 30 Nov 2026)
+1. Open **My visitors** and tap **+ Invite a visitor**. Fill name, mobile, company, date, time window, purpose, number of people and vehicle.
+2. Tap **Share on WhatsApp**. WhatsApp opens on your own phone with the message and the pass link ready. Nothing is sent by TubeOS.
+3. The visitor's pass has a QR. It works **once, only on its day and inside its time window**. At the gate the watchman scans it: "Pre-approved by Yash · today 11:00–13:00", checks the ID and lets the visitor in. You get "Your visitor has arrived".
+4. An invite that is no longer needed can be cancelled from My visitors.
+
+### How to allow phone alerts (30 Nov 2026)
+1. Android: open TubeOS in Chrome, tap **Allow phone alerts** (in the bell or on My visitors) and accept.
+2. iPhone (iOS 16.4 or later): in Safari tap Share, **Add to Home Screen**, open TubeOS from the new icon, then tap **Allow phone alerts**.
+3. Each host does this once on their own phone.
+4. Do not rely on it alone: if the phone blocks alerts, the host still sees the bell and My visitors when TubeOS is open.
 
 ### How to check in a visitor without a smartphone
 1. Open **Visitor** (**+ Visitor**). Type the mobile, name and company, tap the purpose, pick whom to meet, set People and the vehicle number. Take a photo if useful.
 2. Leave **Let in now (ID checked)** ticked and tap **Check in and let in**, or untick it and tap **Check in · waiting at gate**.
-3. The visit gets its V- number; the host is told when the visitor is let in.
+3. The visit gets its V- number. The host is told at once and must approve before **Let in** works (unless it is a Delivery). Tick the safety rules on the visitor's behalf only after reading them out. Untick **Let in now (ID checked)** unless the host has already approved.
 
 ### How to mark a visitor out
-1. Scan the QR on the visitor's pass with **Scan a visitor pass**, or tap **Out** on their card under **Inside**.
+1. Scan the QR on the visitor's pass with **Scan a visitor pass**, or tap **Out** on their card under **Inside**. Scanning the pass of an invited visitor who has not come in yet shows the invite ("Pre-approved by …"). A pass that is already used is refused.
 2. The message says "Mahesh Shah marked out." People still inside after the gate close time show **After closing** in red; mark them out when they leave.
 
 ### How to photograph a bill or challan coming in
@@ -188,7 +222,12 @@ Roles: Plant Manager, Owner, Admin.
 - **NEVER BLOCKS (trip match):** the goods-out entry and the **Gone out at the gate** cards on the dispatch register show the vehicle's open trip and its challans when the number matches, and an amber note when it does not. A mismatch is flagged for Transport; the truck goes anyway. A failed lookup shows nothing rather than a false "no trip".
 - **BLOCKS:** a visitor needs a 10-digit Indian mobile, a name of at least 2 letters, a purpose (Other needs a note) and whom to meet. People 1 to 50. One mobile number can have at most 3 open visits; the 4th self check-in is refused ("Please speak to the watchman at the gate").
 - **BLOCKS:** only a visitor waiting at the gate can be let in or denied; only a visitor inside can be marked out. Deny needs a **Gate entry denied** reason.
-- **BLOCKS:** only the host (the person, their department, the plant head, Owner or Admin) can reply to a visitor notification.
+- **BLOCKS (30 Nov 2026):** **Let in** is refused until the host (or the host's department) has approved, or a phone approval is recorded, or the visit is a Delivery. The plant head can override with a reason and a note.
+- **BLOCKS:** only the host (the person, their department, the plant head, Owner or Admin) can reply to a visitor notification; colleagues of a named host can answer after the 3-minute reminder.
+- **BLOCKS:** an invite pass works once, on its date and inside its time window. A used pass is refused (it stops at Out).
+- **AUTOMATIC:** reminder at 3 minutes (host and department), plant head at 6 minutes. Set in System › Plants › Gate.
+- **NEVER BLOCKS:** a delivery truck. The watchman safety tick is required on screen only, not enforced by the server.
+- **KNOWN LIMITS:** iPhone browsers cannot scan the gate QR with the page's scanner, so the gate phone should be Android (or the watchman types the V- number). Phone alerts on iPhone need Add to Home Screen first (iOS 16.4 or later). Visitor mobile numbers and photos are not shown to hosts: a host sees name, company, purpose and people.
 - **BLOCKS:** a switched-off gate, or an old QR after **New QR**, does not open the check-in form ("This gate QR is not in use any more. Ask the watchman to check you in."). Too many tries from one phone: "Too many tries. Wait a minute and try again."
 - **BLOCKS:** the public check-in page never fills in a known visitor's details from their number.
 - **BLOCKS:** filing an expense bill needs party, bill number, bill date (not in the future), amount (zero or more) and a cost head.

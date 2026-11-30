@@ -137,7 +137,7 @@ Roles: GRN, Store, Plant Manager, Owner, Admin.
 Roles: GRN, Store, Plant Manager.
 1. Set **Receipt source** to **Manual GRN · without PO** and pick the **Vendor**.
 2. Pick the **Reason for no PO** (for example MR-URGENT Urgent buy, PO to follow) and add a note such as "approved urgent local purchase".
-3. Fill the challan and invoice, pick each **Material / variety** from the master and enter the reels or quantity and the invoice rate.
+3. Fill the challan and invoice, pick each **Material / variety** and enter the reels or quantity and the invoice rate. The list shows only the vendor's linked materials; **Show all materials** and **Link and use** / **Use once** work as on a PO. Under the rate the last price shows ("Last: ₹46.50/kg on 12 Nov · GRN P/26/011").
 4. Validate and post. The receipt shows **Manual review**.
 5. The plant head or Accounts (not the person who made it) opens it in the GRN register, attaches the invoice if pending, types a **Commercial review reason** and clicks **Approve manual purchase and invoice rates**.
 
@@ -173,6 +173,18 @@ Roles: GRN, Store, Plant Manager.
 Roles: QC and Inward QC enter readings; Store and the Plant Manager can view.
 1. Click **Inspect in incoming QC** on the posted receipt, or **Inspect** in the register row.
 2. The QC entry form opens on the first lot still waiting. Inspection is explained in the Incoming QC chapter.
+
+### How to print a GRN with its reels (new, 30 Nov 2026)
+Roles: GRN, Store, Plant Manager, Owner, Admin.
+1. In the **GRN register**, click **Print ▾** on a row, or on the GRN's own page. Choose **GRN with reels** (the A4 document: gate entry, vehicle, vendor, challan, invoice, PO, and a table of every reel with AIT no., mill roll no., GSM, width, weight, QC and location), **GRN + reel labels** (the A4 page, then every reel's label, in one PDF) or **Reel labels only** (the reprint described above, which still asks for the reprint reason).
+2. To print many together, tick several rows and click **Print selected**. One PDF opens with one GRN per page.
+3. Each print is logged. Open the GRN and read **Print history** (who and when). No reason is asked for the A4 GRN.
+4. Known limits: the PDF writes the rupee as **Rs.**; the challan date shows "–" (it is not stored); **GRN + reel labels** puts labels on A4 sheets of 8 and covers reels only.
+
+### How to read the reel label (changed 30 Nov 2026)
+1. **VARIETY** now prints our material code (for example KRAFT-230-100BF), the same code as on the PO and in stock.
+2. **GSM** prints the grade's number only (for example 230), or stays blank when no number is known. It never prints text. The GSM that QC measures stays on the QC record.
+3. The mill's own variety name stays on the reel record but is no longer on the label. Labels already stuck on reels are fine; reprints come out in the new form.
 
 ### How to export or print the GRN register
 - Click **Full Excel** or **Print register** above the receipt list. The same register is in Purchase reports.

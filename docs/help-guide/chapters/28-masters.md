@@ -168,8 +168,18 @@ Owner or Admin.
 ### How to add or edit a vendor
 Owner or Admin.
 1. Open **Vendors**, click **+ New vendor** (or **Edit**).
-2. Fill **Code** and **Vendor name**, then GSTIN, PAN, MSME / Udyam, address, payment terms, bank and contact as needed. Save.
-3. The vendor now appears in PO, inward and parchment-company dropdowns.
+2. Fill **Code** and **Vendor name**, then GSTIN, PAN, MSME / Udyam, address, payment terms, bank and contact as needed.
+3. Under **Materials this vendor supplies**, tick the materials this vendor sells you (see the next section). You can also do this later.
+4. Save. The vendor now appears in PO, inward and parchment-company dropdowns.
+
+### How to link the materials a vendor supplies (new, 30 Nov 2026)
+Owner or Admin (also Store, Planner and Plant Manager through the link prompt on a PO).
+1. Open **Vendors**, open the vendor and go to **Materials this vendor supplies**.
+2. Use the type chips (**Paper**, **Parchment**, **Adhesive**, **Packaging**, **Other**) and the search box (code or grade) to find a material. Click **Link** on a row to add it.
+3. To add every width of a grade at once (for example Kraft 230 GSM), click **Add a whole grade**.
+4. Each linked row shows the **last rate** and the **last received** date (read only, from received GRNs of this vendor). Type **vendor's own name for it** if the vendor calls the material something else.
+5. To remove a link, use the remove button on the row. Linking never changes the material or its code.
+6. The first time, the lists were filled from history: every vendor was linked to every material it had ever appeared with on a PO, an open PO or a GRN. A vendor with no history starts empty. Check each list once and add or remove what is wrong.
 
 ### How to set inward QC bands
 Owner or Admin.
@@ -215,6 +225,7 @@ Owner or Admin.
 3. The item can now be picked on spec sheets and on Packing setup. When it is the only active plastic (or fadda) master, specs take it by default.
 
 ## Rules the system enforces
+- **AUTOMATIC (30 Nov 2026):** after a vendor is picked, the Material list on a PO, an open PO and a manual GRN shows only that vendor's linked materials. A vendor with no links shows the full list with an amber line "No materials linked to this vendor yet". Every link change is in the audit log.
 - **Who can change masters**: Owner and Admin (all). Reason codes also allow the Plant Manager. Order close reasons are Owner or Admin only ("Only the Owner or an Admin can change order close reasons."). Others are shown "This page is not open to your role" (BLOCKS).
 - **No hard delete**: disabling, deactivating and deleting all just set the record inactive (automatic). History keeps its references.
 - **Codes are unique per plant** (BLOCKS): for example "Paper code already exists in this plant", "Customer code or name already exists in this plant", "Supplier code or name already exists in this plant", "Employee code already exists in this plant", "Shift code already exists in this plant", "Reason code already exists in this plant". Holidays are unique per date and type.
