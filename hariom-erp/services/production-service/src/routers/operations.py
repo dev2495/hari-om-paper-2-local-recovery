@@ -1539,6 +1539,7 @@ class LagSummary(BaseModel):
 
 class LagRow(BaseModel):
     job_card_id: uuid.UUID
+    job_card_no: Optional[str] = None  # 30 Nov 2026: the card number people read, not the id
     stage_type: str
     actual_end: Optional[datetime]
     entered_at: Optional[datetime]
@@ -1614,9 +1615,12 @@ def data_entry_lag(
 
     # Worst 20 rows for the surface table
     lags_sorted = sorted(lags, key=lambda x: x[1], reverse=True)[:20]
+    card_ids = {r.job_card_id for r, _ in lags_sorted}
+    card_numbers = dict(db.query(JobCard.id, JobCard.job_card_no).filter(JobCard.id.in_(card_ids)).all()) if card_ids else {}
     laggard_rows = [
         LagRow(
             job_card_id=r.job_card_id,
+            job_card_no=card_numbers.get(r.job_card_id),
             stage_type=r.stage_type or "",
             actual_end=r.actual_end,
             entered_at=r.entered_at,

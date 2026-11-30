@@ -291,7 +291,7 @@ function OperationsCommandPage() {
         <Panel
           eyebrow="Data-entry lag"
           title="How late is stage-output entry?"
-          description="Lag = entered_at − actual_end. Median + p90 across the window; row count past 6h threshold."
+          description="Lag = when the output was entered minus when the stage actually ended. Median and p90 over the window, and how many rows were more than 6 h late."
         >
           {(lag as any)?.summary?.sample_size > 0 ? (
             <>
@@ -322,8 +322,8 @@ function OperationsCommandPage() {
                 <tbody>
                   {((lag as any).laggard_rows || []).slice(0, 8).map((r: any, i: number) => (
                     <tr key={i} className="border-b border-border">
-                      <td className="py-2 pr-3 font-mono text-xs">{String(r.job_card_id || "").slice(0, 8)}</td>
-                      <td className="py-2 pr-3 text-xs">{r.stage_type}</td>
+                      <td className="py-2 pr-3 font-mono text-xs">{r.job_card_id ? <DrillLink href={`/production/job-cards/${r.job_card_id}`}>{r.job_card_no || "Job card"}</DrillLink> : "—"}</td>
+                      <td className="py-2 pr-3 text-xs">{stageWord(r.stage_type)}</td>
                       <td className="py-2 pr-3 text-xs">{r.actual_end ? new Date(r.actual_end).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "—"}</td>
                       <td className="py-2 pr-3 text-xs">{r.entered_at ? new Date(r.entered_at).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "—"}</td>
                       <td className={`py-2 pr-3 text-right font-bold ${Number(r.lag_minutes) > 360 ? "text-signal-rose-ink" : Number(r.lag_minutes) > 60 ? "text-signal-amber-ink" : "text-muted-foreground"}`}>
@@ -335,7 +335,7 @@ function OperationsCommandPage() {
               </table></div>
             </>
           ) : (
-            <NoteCallout tone="neutral">No stage entries with both actual_end + entered_at yet.</NoteCallout>
+            <NoteCallout tone="neutral">No stage entries with both an end time and an entry time yet.</NoteCallout>
           )}
         </Panel>
 
