@@ -1,0 +1,762 @@
+"""Reports from the owning services' summaries (30 Nov 2026, Stream E: real numbers).
+
+What changed from the old snapshot (one call per job card, per order and per order timeline, lists cut at
+100 or 500, errors read as 0):
+- Each figure comes from the service that owns it, counted by its database with no cut-off
+  (production ``/analytics-feed/production``, sales ``/analytics-feed/sales``, stock ``/stock/summary``).
+- Parts are fetched side by side and cached for two minutes (``src.feeds``).
+- A part that fails is named in ``meta.parts`` with its reason and its figures are ``None`` (never 0).
+- Period figures (OTIF, closed orders, lead time, dispatch, output, inspections) follow the dates asked for.
+- Stock value is ₹ only, split by type, with items that have no cost listed instead of counted as ₹0.
+- Low stock is below the reorder level by the stock-alert rules; no reorder level is never low.
+- Machine use = run hours logged ÷ available shift hours of that machine (one definition everywhere).
+"""
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import date, datetime, timedelta
+from typing import Any, Iterable, Optional
+
+from src.feeds import Part, fetch_parts, fetch_plants
+from src.utils import scope_plant_ids
+
+SHIFT_HOURS_PER_DAY = 24.0  # two 12-hour shifts (A 08:00–20:00, B 20:00–08:00)
+FLOOR_STAGE_WORDS = {"SLITTING": "Slitting", "WINDER": "Winding", "OVEN": "Oven", "PROCESS": "Process", "PACKING": "Packing"}
+STAGE_KEYS = ("slitting_qty", "winder_qty", "oven_qty", "process_qty", "packing_qty")
+
+REPORT_PARTS: dict[str, list[str]] = {
+    "production": ["prod", "machines"],
+    "sales": ["sales", "customers"],
+    "quality": ["prod"],
+    "dispatch": ["sales", "ready"],
+    "inventory": ["stock", "ready"],
+    "plants": ["prod", "sales", "stock", "ready"],
+    "exceptions": ["prod", "sales", "customers", "stock", "flagged"],
+    "variance": ["close", "prod"],
+    "owner_pack": ["prod", "sales", "stock", "ready", "flagged", "machines", "customers", "close"],
+}
+
+
+# ── small helpers ───────────────────────────────────────────────────────────────────────────
+
+
+def parse_day(value: Optional[str], fallback: date) -> date:
+    if not value:
+        return fallback
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return fallback
+
+
+def normalize_granularity(value: Optional[str]) -> str:
+    normalized = str(value or "day").strip().lower()
+    return normalized if normalized in {"day", "week", "month"} else "day"
+
+
+def bucket_key(day_value: date, granularity: str) -> str:
+    if granularity == "week":
+        return (day_value - timedelta(days=day_value.weekday())).isoformat()
+    if granularity == "month":
+        return f"{day_value.year:04d}-{day_value.month:02d}"
+    return day_value.isoformat()
+
+
+def bucket_labels(start: date, end: date, granularity: str) -> list[str]:
+    labels: list[str] = []
+    cursor = start
+    while cursor <= end:
+        label = bucket_key(cursor, granularity)
+        if not labels or labels[-1] != label:
+            labels.append(label)
+        cursor += timedelta(days=1)
+    return labels
+
+
+def bucketise(rows: Iterable[dict[str, Any]], start: date, end: date, granularity: str, keys: Iterable[str]) -> list[dict[str, Any]]:
+    """Daily rows ({date, key: n}) summed into the chosen buckets, every bucket present."""
+    keys = list(keys)
+    series = {label: {"bucket": label, **{key: 0 for key in keys}} for label in bucket_labels(start, end, granularity)}
+    for row in rows:
+        try:
+            day = date.fromisoformat(str(row.get("date"))[:10])
+        except ValueError:
+            continue
+        if day < start or day > end:
+            continue
+        bucket = series.get(bucket_key(day, granularity))
+        if bucket is None:
+            continue
+        for key in keys:
+            value = row.get(key)
+            if isinstance(value, (int, float)):
+                bucket[key] = round(bucket[key] + value, 2)
+    return list(series.values())
+
+
+def pct(part: float, whole: float, digits: int = 1) -> Optional[float]:
+    return round(part * 100.0 / whole, digits) if whole else None
+
+
+def _sum(values: Iterable[Any]) -> float:
+    """Sum keeping whole numbers whole (counts stay 23, not 23.0)."""
+    items = [value for value in values if isinstance(value, (int, float)) and not isinstance(value, bool)]
+    if all(isinstance(value, int) for value in items):
+        return sum(items)
+    return round(sum(float(value) for value in items), 2)
+
+
+def available_hours(start: date, end: date, today: date) -> float:
+    """Shift hours a machine was available in the period (days up to today × 24 h of two shifts)."""
+    last = min(end, today)
+    if last < start:
+        return 0.0
+    return ((last - start).days + 1) * SHIFT_HOURS_PER_DAY
+
+
+def machine_use_rows(machines_by_plant: dict[str, list[dict[str, Any]]], floor_by_plant: dict[str, dict[str, Any]], start: date, end: date, today: date) -> list[dict[str, Any]]:
+    """Machine use = run hours logged ÷ available shift hours of that machine. Pure (unit-tested)."""
+    hours = available_hours(start, end, today)
+    rows: list[dict[str, Any]] = []
+    for plant_id, floor in floor_by_plant.items():
+        logged = {str(row.get("machine_id")): row for row in (floor or {}).get("machines") or []}
+        known = set()
+        for machine in machines_by_plant.get(plant_id) or []:
+            machine_id = str(machine.get("id") or "")
+            if not machine_id or machine.get("is_active") is False or machine.get("active") is False:
+                continue
+            known.add(machine_id)
+            row = logged.get(machine_id) or {}
+            run_hours = float(row.get("run_hours") or 0.0)
+            rows.append({
+                "machine_id": machine_id, "machine_code": machine.get("code") or machine_id[:8], "machine_name": machine.get("name") or machine.get("code"),
+                "plant_id": plant_id, "stage": row.get("stage") or str(machine.get("department") or "").upper(), "department": machine.get("department"),
+                "run_hours": round(run_hours, 2), "available_hours": hours, "utilization_percent": pct(run_hours, hours) if hours else None,
+                "runs": int(row.get("runs") or 0), "untimed_runs": int(row.get("untimed_runs") or 0), "good": int(row.get("good") or 0),
+                "made": int(row.get("made") or 0), "rejected": int(row.get("rejected") or 0), "unit": row.get("unit"),
+            })
+        for machine_id, row in logged.items():
+            if machine_id in known:
+                continue
+            run_hours = float(row.get("run_hours") or 0.0)
+            rows.append({
+                "machine_id": machine_id, "machine_code": machine_id[:8], "machine_name": "Machine not in Masters", "plant_id": plant_id,
+                "stage": row.get("stage"), "department": None, "run_hours": round(run_hours, 2), "available_hours": hours,
+                "utilization_percent": pct(run_hours, hours) if hours else None, "runs": int(row.get("runs") or 0),
+                "untimed_runs": int(row.get("untimed_runs") or 0), "good": int(row.get("good") or 0), "made": int(row.get("made") or 0),
+                "rejected": int(row.get("rejected") or 0), "unit": row.get("unit"),
+            })
+    rows.sort(key=lambda row: (-(row["utilization_percent"] or 0), -row["runs"], str(row["machine_code"])))
+    return rows
+
+
+def overall_machine_use(rows: list[dict[str, Any]]) -> Optional[float]:
+    available = sum(float(row.get("available_hours") or 0) for row in rows)
+    logged = sum(float(row.get("run_hours") or 0) for row in rows)
+    return pct(logged, available) if available else None
+
+
+class Ctx:
+    """The parts of one report request and what it needs to describe them."""
+
+    def __init__(self, parts: dict[str, Part], plant_ids: list[str], plants: list[dict[str, Any]], start: date, end: date, granularity: str,
+                 plant_scope: dict, today: date):
+        self.parts = parts
+        self.plant_ids = plant_ids
+        self.plants = plants
+        self.plant_names = {str(p.get("id")): str(p.get("name") or p.get("code") or p.get("id")) for p in plants}
+        self.start, self.end, self.granularity, self.today = start, end, granularity, today
+        self.plant_scope = plant_scope
+        self.calculated_at = datetime.utcnow().isoformat() + "Z"
+
+    def ok(self, name: str) -> bool:
+        part = self.parts.get(name)
+        return bool(part and part.ok)
+
+    def data(self, name: str) -> dict[str, Any]:
+        part = self.parts.get(name)
+        return dict(part.by_plant) if part else {}
+
+    def section(self, name: str, key: str) -> dict[str, Any]:
+        """One section of a per-plant feed (prod.cards, prod.floor...). Missing when that section failed."""
+        out = {}
+        for plant_id, payload in self.data(name).items():
+            if isinstance(payload, dict) and isinstance(payload.get(key), (dict, list)):
+                out[plant_id] = payload[key]
+        return out
+
+    def section_ok(self, name: str, key: str) -> bool:
+        if not self.ok(name):
+            return False
+        for payload in self.data(name).values():
+            parts = (payload or {}).get("parts") or {}
+            if key in parts and not parts[key].get("ok"):
+                return False
+            if payload.get(key) is None:
+                return False
+        return True
+
+    def section_error(self, name: str, key: str) -> Optional[str]:
+        part = self.parts.get(name)
+        if part is None:
+            return None
+        if not part.ok:
+            return part.error_text(self.plant_names)
+        for plant_id, payload in part.by_plant.items():
+            info = ((payload or {}).get("parts") or {}).get(key)
+            if info and not info.get("ok"):
+                return info.get("error") or "Could not load."
+            if isinstance(payload, dict) and payload.get(key) is None:
+                return "The service did not send this part (it may need restarting after an update)."
+        return None
+
+    def part_status(self, keys: dict[str, tuple[str, Optional[str]]]) -> dict[str, Any]:
+        out = {}
+        for label, (name, section) in keys.items():
+            part = self.parts.get(name)
+            error = self.section_error(name, section) if section else (part.error_text(self.plant_names) if part and not part.ok else None)
+            out[label] = {"ok": error is None, "error": error, "ms": part.ms if part else None, "cached": part.cached if part else None}
+        return out
+
+    def meta(self, keys: dict[str, tuple[str, Optional[str]]], notes: list[dict[str, Any]]) -> dict[str, Any]:
+        return {
+            "calculated_at": self.calculated_at,
+            "period": {"start_date": self.start.isoformat(), "end_date": self.end.isoformat(), "granularity": self.granularity},
+            "plant_scope": "ALL" if self.plant_scope.get("scope_all") else self.plant_scope.get("selected_plant_id"),
+            "plants": [{"plant_id": pid, "plant_name": self.plant_names.get(pid, pid)} for pid in self.plant_ids],
+            "parts": self.part_status(keys),
+            "data_notes": [note for note in notes if note],
+        }
+
+    def filters(self) -> dict[str, Any]:
+        return {"start_date": self.start.isoformat(), "end_date": self.end.isoformat(), "granularity": self.granularity,
+                "plant_scope": "ALL" if self.plant_scope.get("scope_all") else self.plant_scope.get("selected_plant_id")}
+
+    def stamp(self, report: dict[str, Any]) -> dict[str, Any]:
+        report["filters"] = self.filters()
+        report["available_range"] = {"start_date": self.start.isoformat(), "end_date": self.end.isoformat()}
+        return report
+
+
+def _note(count: Any, one: str, many: str, href: Optional[str] = None, key: Optional[str] = None) -> Optional[dict[str, Any]]:
+    try:
+        value = int(count or 0)
+    except (TypeError, ValueError):
+        return None
+    if value <= 0:
+        return None
+    text = (one if value == 1 else many).replace("{n}", f"{value:,}")
+    return {"key": key or one, "count": value, "text": text, "href": href}
+
+
+def _customer_names(ctx: Ctx) -> dict[str, str]:
+    names: dict[str, str] = {}
+    for rows in ctx.data("customers").values():
+        for row in rows if isinstance(rows, list) else []:
+            if isinstance(row, dict) and row.get("id"):
+                names[str(row["id"])] = str(row.get("name") or row.get("customer_code") or "")
+    return names
+
+
+# ── production ──────────────────────────────────────────────────────────────────────────────
+
+
+def production_report(ctx: Ctx) -> dict[str, Any]:
+    cards = ctx.section("prod", "cards")
+    floor = ctx.section("prod", "floor")
+    adherence = ctx.section("prod", "adherence")
+    cards_ok, floor_ok, adherence_ok = ctx.section_ok("prod", "cards"), ctx.section_ok("prod", "floor"), ctx.section_ok("prod", "adherence")
+    machines_ok = ctx.ok("machines") and floor_ok
+    machine_rows = machine_use_rows(ctx.data("machines"), floor, ctx.start, ctx.end, ctx.today) if machines_ok else []
+
+    pipeline: dict[str, int] = defaultdict(int)
+    blocked_rows: list[dict[str, Any]] = []
+    for plant_id, block in cards.items():
+        for row in block.get("stage_pipeline") or []:
+            pipeline[str(row.get("stage_type"))] += int(row.get("count") or 0)
+        blocked_rows.extend(block.get("blocked_rows") or [])
+    daily: list[dict[str, Any]] = [row for block in floor.values() for row in block.get("series") or []]
+    counted = defaultdict(int)
+    for block in adherence.values():
+        for key in ("done", "partly", "moved", "not_run", "slots"):
+            counted[key] += int(block.get(key) or 0)
+    finished = counted["done"] + counted["partly"] + counted["moved"] + counted["not_run"]
+    untimed = sum(int(block.get("untimed_runs") or 0) for block in floor.values())
+    runs = sum(int(block.get("runs") or 0) for block in floor.values())
+
+    report = {
+        "summary": {
+            "active_job_cards": sum(int(b.get("active_job_cards") or 0) for b in cards.values()) if cards_ok else None,
+            "blocked_jobs": len(blocked_rows) if cards_ok else None,
+            "schedule_adherence_percent": pct(counted["done"], finished) if adherence_ok else None,
+            "planned_slots": counted["slots"] if adherence_ok else None,
+            "avg_machine_utilization_percent": overall_machine_use(machine_rows) if machines_ok else None,
+            "run_hours": _sum(row["run_hours"] for row in machine_rows) if machines_ok else None,
+            "available_hours": _sum(row["available_hours"] for row in machine_rows) if machines_ok else None,
+            "runs": runs if floor_ok else None,
+            "untimed_runs": untimed if floor_ok else None,
+            "packed_qty": _sum(row.get("packing_qty") for row in daily) if floor_ok else None,
+        },
+        "series": bucketise(daily, ctx.start, ctx.end, ctx.granularity, STAGE_KEYS) if floor_ok else [],
+        "machine_utilization": machine_rows,
+        "stage_pipeline": [{"stage_type": key, "count": value} for key, value in sorted(pipeline.items())],
+        "blocked_rows": blocked_rows,
+        "operators": [row for block in floor.values() for row in block.get("operators") or []],
+        "rejects": [row for block in floor.values() for row in block.get("rejects") or []],
+        "stage_days": _merge_stage_days(floor.values()),
+    }
+    report["meta"] = ctx.meta(
+        {"active_job_cards": ("prod", "cards"), "blocked_jobs": ("prod", "cards"), "schedule_adherence_percent": ("prod", "adherence"),
+         "avg_machine_utilization_percent": ("machines", None) if not ctx.ok("machines") else ("prod", "floor"),
+         "series": ("prod", "floor"), "packed_qty": ("prod", "floor")},
+        [_note(untimed, "1 floor run has no start or end time (left out of machine use)", "{n} floor runs have no start or end time (left out of machine use)", "/production/job-cards", "untimed_runs") if floor_ok else None,
+         _note(sum(int(b.get("runs_without_machine") or 0) for b in floor.values()), "1 run has no machine", "{n} runs have no machine", None, "runs_without_machine") if floor_ok else None],
+    )
+    return ctx.stamp(report)
+
+
+def _merge_stage_days(blocks: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    totals: dict[str, list[float]] = defaultdict(lambda: [0.0, 0])
+    labels: dict[str, str] = {}
+    for block in blocks:
+        for row in block.get("stage_days") or []:
+            stage = row["stage"]
+            totals[stage][0] += float(row["avg_days"]) * int(row["samples"])
+            totals[stage][1] += int(row["samples"])
+            labels[stage] = row.get("label") or stage
+    out = []
+    for stage in FLOOR_STAGE_WORDS:
+        total, samples = totals.get(stage, [0.0, 0])
+        if samples:
+            out.append({"stage": stage, "label": labels.get(stage, stage), "avg_days": round(total / samples, 2), "samples": samples})
+    return out
+
+
+# ── sales and dispatch ──────────────────────────────────────────────────────────────────────
+
+
+def _sales_totals(ctx: Ctx) -> dict[str, Any]:
+    feeds = ctx.data("sales")
+    summary_keys = ("orders", "open_orders", "backlog_orders", "approval_queue", "orders_created", "closed_orders", "otif_measured", "otif_orders",
+                    "on_time_orders", "delayed_orders", "dispatch_qty", "dispatch_value", "open_value", "open_without_rate", "open_without_due")
+    totals = {key: _sum((feed.get("summary") or {}).get(key) for feed in feeds.values()) for key in summary_keys}
+
+    def weighted(key: str, weight: str) -> Optional[float]:
+        pairs = [((feed.get("summary") or {}).get(key), (feed.get("summary") or {}).get(weight)) for feed in feeds.values()]
+        pairs = [(float(value), float(count or 0)) for value, count in pairs if value is not None and count]
+        total = sum(count for _, count in pairs)
+        return round(sum(value * count for value, count in pairs) / total, 2) if total else None
+
+    totals["otif_percent"] = pct(totals["otif_orders"], totals["otif_measured"], 2)
+    totals["order_to_dispatch_days"] = weighted("order_to_dispatch_days", "closed_orders")
+    totals["release_to_dispatch_days"] = weighted("release_to_dispatch_days", "closed_orders")
+    totals["order_to_release_days"] = weighted("order_to_release_days", "closed_orders")
+    return totals
+
+
+def sales_report(ctx: Ctx) -> dict[str, Any]:
+    ok = ctx.ok("sales")
+    totals = _sales_totals(ctx) if ok else {}
+    names = _customer_names(ctx)
+    delayed = []
+    daily = []
+    for plant_id, feed in ctx.data("sales").items():
+        daily.extend(feed.get("series") or [])
+        for row in feed.get("delayed_rows") or []:
+            delayed.append({**row, "customer_name": names.get(str(row.get("customer_id")), "—")})
+    delayed.sort(key=lambda row: row.get("due_date") or "")
+    keys = ("orders_created", "orders_closed", "dispatch_qty", "dispatch_value")
+    summary = {key: (totals.get(key) if ok else None) for key in
+               ("backlog_orders", "closed_orders", "otif_percent", "otif_measured", "order_to_dispatch_days", "release_to_dispatch_days",
+                "order_to_release_days", "delayed_orders", "dispatch_qty", "orders_created", "open_orders", "approval_queue", "open_value")}
+    report = {"summary": summary, "series": bucketise(daily, ctx.start, ctx.end, ctx.granularity, keys) if ok else [], "delayed_rows": delayed}
+    report["meta"] = ctx.meta(
+        {key: ("sales", None) for key in summary} | {"series": ("sales", None)},
+        [_note(totals.get("open_without_rate"), "1 open order has no rate", "{n} open orders have no rate", "/sales-orders", "no_rate") if ok else None,
+         _note(totals.get("open_without_due"), "1 open order has no due date", "{n} open orders have no due date", "/sales-orders", "no_due") if ok else None,
+         {"key": "customers", "text": "Customer names could not be loaded", "count": 1} if ok and not ctx.ok("customers") else None],
+    )
+    return ctx.stamp(report)
+
+
+def ready_at_gate(row: dict[str, Any]) -> bool:
+    """A card on the dispatch register that still has pieces to ship (fully shipped cards are history)."""
+    if row.get("remaining_qty") is not None:
+        try:
+            return float(row.get("remaining_qty") or 0.0) > 0.0001
+        except (TypeError, ValueError):
+            pass
+    return str(row.get("dispatch_status") or "").upper() != "SEALED"
+
+
+def sealed_challans_in_window(ready_jobs: list[dict[str, Any]], start: date, end: date) -> int:
+    """Sealed challans in the date range: a card can ship in several challans, so count each one."""
+    seen: set[str] = set()
+    for row in ready_jobs:
+        for shipment in row.get("shipments") or []:
+            key = str(shipment.get("id") or "")
+            day = parse_day(str(shipment.get("created_at") or "")[:10], date.min)
+            if key and key not in seen and start <= day <= end:
+                seen.add(key)
+    return len(seen)
+
+
+READY_FIELDS = ("id", "job_card_no", "plant_id", "customer_name", "sales_order_no", "customer_po", "size_label", "colour", "due_date", "priority",
+                "packed_qty", "dispatched_qty", "remaining_qty", "dispatch_status", "handoff_state")
+
+
+def _ready_rows(ctx: Ctx) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for plant_id, payload in ctx.data("ready").items():
+        for row in payload if isinstance(payload, list) else []:
+            rows.append({**row, "plant_id": row.get("plant_id") or plant_id})
+    return rows
+
+
+def dispatch_report(ctx: Ctx) -> dict[str, Any]:
+    sales_ok, ready_ok = ctx.ok("sales"), ctx.ok("ready")
+    totals = _sales_totals(ctx) if sales_ok else {}
+    ready = _ready_rows(ctx)
+    at_gate = [row for row in ready if ready_at_gate(row)]
+    daily = [row for feed in ctx.data("sales").values() for row in feed.get("series") or []]
+    report = {
+        "summary": {
+            "dispatch_qty": totals.get("dispatch_qty") if sales_ok else None,
+            "closed_orders": totals.get("closed_orders") if sales_ok else None,
+            "ready_job_count": len(at_gate) if ready_ok else None,
+            "sealed_dispatches": sealed_challans_in_window(ready, ctx.start, ctx.end) if ready_ok else None,
+        },
+        "series": bucketise(daily, ctx.start, ctx.end, ctx.granularity, ("orders_closed", "dispatch_qty")) if sales_ok else [],
+        "ready_jobs": [{key: row.get(key) for key in READY_FIELDS} for row in at_gate],
+    }
+    report["meta"] = ctx.meta({"dispatch_qty": ("sales", None), "closed_orders": ("sales", None), "ready_job_count": ("ready", None),
+                               "sealed_dispatches": ("ready", None), "series": ("sales", None)}, [])
+    return ctx.stamp(report)
+
+
+# ── quality ─────────────────────────────────────────────────────────────────────────────────
+
+
+def quality_report(ctx: Ctx) -> dict[str, Any]:
+    ok = ctx.section_ok("prod", "quality")
+    blocks = ctx.section("prod", "quality")
+    passed = sum(int(b.get("passed") or 0) for b in blocks.values())
+    failed = sum(int(b.get("failed") or 0) for b in blocks.values())
+    checked = sum(int(b.get("checked") or 0) for b in blocks.values())
+    pending = sum(int(b.get("pending_or_record_only") or 0) for b in blocks.values())
+    holds = [row for b in blocks.values() for row in b.get("hold_rows") or []]
+    fail_by_stage: dict[str, int] = defaultdict(int)
+    for b in blocks.values():
+        for row in b.get("fail_by_stage") or []:
+            fail_by_stage[row["stage_type"]] += int(row.get("count") or 0)
+    daily = [row for b in blocks.values() for row in b.get("series") or []]
+    rate = pct(passed, passed + failed, 2)
+    report = {
+        "summary": {
+            "checked": checked if ok else None, "passed": passed if ok else None, "failed": failed if ok else None,
+            "pending_or_record_only": pending if ok else None, "measured": passed + failed if ok else None,
+            "compliance_percent": rate if ok else None, "pass_rate": rate if ok else None,
+            "has_inspection_data": (checked > 0) if ok else None, "active_holds": len(holds) if ok else None,
+        },
+        "series": bucketise(daily, ctx.start, ctx.end, ctx.granularity, ("checked", "passed", "failed", "pending")) if ok else [],
+        "hold_rows": holds,
+        "fail_by_stage": [{"stage_type": stage, "count": count} for stage, count in sorted(fail_by_stage.items(), key=lambda item: -item[1])],
+    }
+    report["meta"] = ctx.meta({key: ("prod", "quality") for key in ("checked", "pass_rate", "failed", "active_holds", "series")}, [])
+    return ctx.stamp(report)
+
+
+# ── stock ───────────────────────────────────────────────────────────────────────────────────
+
+
+def _stock_value(feeds: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    by_type: dict[str, dict[str, Any]] = {}
+    no_cost: list[dict[str, Any]] = []
+    for plant_id, feed in feeds.items():
+        value = feed.get("value") or {}
+        for row in value.get("by_type") or []:
+            bucket = by_type.setdefault(row["type"], {"type": row["type"], "label": row.get("label") or row["type"].title(), "value_inr": 0.0, "items": 0, "no_cost_items": 0})
+            bucket["value_inr"] = round(bucket["value_inr"] + float(row.get("value_inr") or 0), 2)
+            bucket["items"] += int(row.get("items") or 0)
+            bucket["no_cost_items"] += int(row.get("no_cost_items") or 0)
+        for row in (value.get("no_cost") or {}).get("items") or []:
+            no_cost.append({**row, "plant_id": row.get("plant_id") or plant_id})
+    return {
+        "total_inr": _sum((feed.get("value") or {}).get("total_inr") for feed in feeds.values()),
+        "by_type": sorted(by_type.values(), key=lambda row: -row["value_inr"]),
+        "no_cost_count": sum(int(((feed.get("value") or {}).get("no_cost") or {}).get("count") or 0) for feed in feeds.values()),
+        "no_cost_items": no_cost,
+    }
+
+
+def _low_stock(feeds: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    rows = []
+    for plant_id, feed in feeds.items():
+        for row in (feed.get("low_stock") or {}).get("rows") or []:
+            rows.append({**row, "id": row.get("item_id"), "available_qty": row.get("usable_qty"), "plant_id": row.get("plant_id") or plant_id})
+    rows.sort(key=lambda row: (row.get("severity") != "CRITICAL", str(row.get("name") or "")))
+    return {
+        "count": sum(int((feed.get("low_stock") or {}).get("count") or 0) for feed in feeds.values()),
+        "critical": sum(int((feed.get("low_stock") or {}).get("critical") or 0) for feed in feeds.values()),
+        "no_reorder_level_count": sum(int((feed.get("low_stock") or {}).get("no_reorder_level_count") or 0) for feed in feeds.values()),
+        "rows": rows,
+    }
+
+
+def stock_notes(ctx: Ctx) -> list[Optional[dict[str, Any]]]:
+    if not ctx.ok("stock"):
+        return []
+    feeds = ctx.data("stock")
+    value, low = _stock_value(feeds), _low_stock(feeds)
+    return [_note(value["no_cost_count"], "1 item has no cost (not in the stock value)", "{n} items have no cost (not in the stock value)", "/inventory/rm-costing", "no_cost"),
+            _note(low["no_reorder_level_count"], "1 item has no reorder level (never shown as low)", "{n} items have no reorder level (never shown as low)",
+                  "/inventory/stock-alert-policies", "no_reorder_level")]
+
+
+def inventory_report(ctx: Ctx) -> dict[str, Any]:
+    ok, ready_ok = ctx.ok("stock"), ctx.ok("ready")
+    feeds = ctx.data("stock")
+    value, low = _stock_value(feeds), _low_stock(feeds)
+    health = defaultdict(float)
+    age: dict[str, dict[str, Any]] = {}
+    racks: list[dict[str, Any]] = []
+    paper_kg = reels = 0.0
+    for plant_id, feed in feeds.items():
+        for key, amount in (feed.get("health") or {}).items():
+            if isinstance(amount, (int, float)):
+                health[key] += float(amount)
+        for row in feed.get("age") or []:
+            bucket = age.setdefault(row["bucket"], {"bucket": row["bucket"], "kg": 0.0, "value_inr": 0.0})
+            bucket["kg"] = round(bucket["kg"] + float(row.get("kg") or 0), 2)
+            bucket["value_inr"] = round(bucket["value_inr"] + float(row.get("value_inr") or 0), 2)
+        racks.extend({**row, "plant_id": row.get("plant_id") or plant_id} for row in feed.get("racks") or [])
+        paper = (feed.get("tiles") or {}).get("paper_on_hand") or {}
+        paper_kg += float(paper.get("kg") or 0)
+        reels += float(paper.get("reels") or 0)
+    ready_count = len([row for row in _ready_rows(ctx) if ready_at_gate(row)])
+    occupied = sum(1 for row in racks if float(row.get("kg") or 0) > 0 or int(row.get("pcs") or 0) > 0 or int(row.get("reels") or 0) > 0)
+    summary = {
+        "total_value": value["total_inr"] if ok else None,
+        "value_by_type": value["by_type"] if ok else [],
+        "no_cost_count": value["no_cost_count"] if ok else None,
+        "low_stock_count": low["count"] if ok else None,
+        "low_stock_critical": low["critical"] if ok else None,
+        "no_reorder_level_count": low["no_reorder_level_count"] if ok else None,
+        "usable_kg": round(health.get("usable_kg", 0.0), 2) if ok else None,
+        "reserved_kg": round(health.get("reserved_kg", 0.0), 2) if ok else None,
+        "qc_hold_qty": round(health.get("qc_pending_kg", 0.0), 2) if ok else None,
+        "blocked_qty": round(health.get("hold_kg", 0.0), 2) if ok else None,
+        "paper_kg": round(paper_kg, 2) if ok else None,
+        "paper_reels": int(reels) if ok else None,
+        "dispatch_ready_job_count": ready_count if ready_ok else None,
+        "occupied_locations": occupied if ok else None,
+        "total_locations": len(racks) if ok else None,
+    }
+    status_mix = [{"stock_status": label, "weight_kg": round(health.get(key, 0.0), 2)} for key, label in
+                  (("usable_kg", "Usable"), ("reserved_kg", "Reserved"), ("qc_pending_kg", "Waiting for QC"), ("hold_kg", "On hold"))] if ok else []
+    report = {
+        "summary": summary, "status_mix": status_mix, "aging_buckets": list(age.values()), "locations": racks,
+        "value_by_type": value["by_type"], "no_cost_items": value["no_cost_items"],
+        "risk_items": {"low_stock": low["rows"]},
+    }
+    report["meta"] = ctx.meta({key: ("stock", None) for key in summary if key != "dispatch_ready_job_count"} | {"dispatch_ready_job_count": ("ready", None)}, stock_notes(ctx))
+    return ctx.stamp(report)
+
+
+# ── plants, exceptions ──────────────────────────────────────────────────────────────────────
+
+
+def plant_compare(ctx: Ctx) -> dict[str, Any]:
+    cards = ctx.section("prod", "cards")
+    rows = []
+    for plant_id in ctx.plant_ids:
+        plant = next((p for p in ctx.plants if str(p.get("id")) == plant_id), {})
+        sales = (ctx.data("sales").get(plant_id) or {}).get("summary") or {}
+        stock = ctx.data("stock").get(plant_id) or {}
+        ready = [row for row in (ctx.data("ready").get(plant_id) or []) if isinstance(row, dict) and ready_at_gate(row)]
+        card_block = cards.get(plant_id) or {}
+        health = stock.get("health") or {}
+        stock_ok = plant_id in ctx.data("stock")
+        rows.append({
+            "plant_id": plant_id, "plant_code": plant.get("code") or plant_id[-4:], "plant_name": plant.get("name") or ctx.plant_names.get(plant_id, plant_id),
+            "job_cards": card_block.get("active_job_cards") if card_block else None,
+            "blocked_jobs": card_block.get("blocked_count") if card_block else None,
+            "inventory_value": (stock.get("value") or {}).get("total_inr") if stock_ok else None,
+            "no_cost_count": ((stock.get("value") or {}).get("no_cost") or {}).get("count") if stock_ok else None,
+            "blocked_qty": health.get("hold_kg") if stock_ok else None,
+            "qc_pending_kg": health.get("qc_pending_kg") if stock_ok else None,
+            "low_stock": (stock.get("low_stock") or {}).get("count") if stock_ok else None,
+            "ready_job_count": len(ready) if plant_id in ctx.data("ready") else None,
+            "delayed_orders": sales.get("delayed_orders") if sales else None,
+            "otif_percent": sales.get("otif_percent") if sales else None,
+            "dispatch_qty": sales.get("dispatch_qty") if sales else None,
+        })
+    rows.sort(key=lambda row: str(row["plant_code"]))
+    report = {"rows": rows}
+    report["meta"] = ctx.meta({"job_cards": ("prod", "cards"), "inventory_value": ("stock", None), "ready_job_count": ("ready", None),
+                               "delayed_orders": ("sales", None)}, stock_notes(ctx))
+    return ctx.stamp(report)
+
+
+FLOOR_FLAG_LABELS = {
+    "UNSCHEDULED": "Before planning", "MACHINE_CHANGED": "Other machine", "MATERIAL_PREP_PENDING": "Before slitting record",
+    "QC_NOT_RECORDED": "Moisture not recorded", "COUNT_GAP": "Process count gap", "QC_OUT_OF_BAND": "Final QC out of band",
+    "TIME_REVERSED": "End time before start",
+}
+FLAG_FIELDS = ("reason", "job_card_no", "customer", "stage", "entry_no", "business_date", "shift_code", "operator_name", "produced", "accepted",
+               "entered_by", "entered_at", "job_card_id", "plant_id")
+
+
+def exception_report(ctx: Ctx, sales: dict[str, Any], production: dict[str, Any], quality: dict[str, Any], inventory: dict[str, Any]) -> dict[str, Any]:
+    flagged = [{**row, "plant_id": row.get("plant_id") or plant_id} for plant_id, rows in ctx.data("flagged").items() for row in (rows if isinstance(rows, list) else [])]
+    flagged_ok = ctx.ok("flagged")
+    report = {
+        "summary": {
+            "delayed_orders": sales["summary"].get("delayed_orders"),
+            "low_stock_items": inventory["summary"].get("low_stock_count"),
+            "blocked_jobs": production["summary"].get("blocked_jobs"),
+            "active_qc_holds": quality["summary"].get("active_holds"),
+            "floor_entries_to_review": len(flagged) if flagged_ok else None,
+        },
+        "unscheduled_entries": [{"check": FLOOR_FLAG_LABELS.get(str(row.get("flag") or ""), "Review"), **{k: row.get(k) for k in FLAG_FIELDS}} for row in flagged],
+        "delayed_orders": sales.get("delayed_rows") or [],
+        "low_stock": inventory.get("risk_items", {}).get("low_stock") or [],
+        "blocked_jobs": production.get("blocked_rows") or [],
+        "active_holds": quality.get("hold_rows") or [],
+    }
+    report["meta"] = ctx.meta({"delayed_orders": ("sales", None), "low_stock_items": ("stock", None), "blocked_jobs": ("prod", "cards"),
+                               "active_qc_holds": ("prod", "quality"), "floor_entries_to_review": ("flagged", None)},
+                              stock_notes(ctx) + [_note(len(flagged) if len(flagged) >= 200 else 0, "", "The floor list shows the newest {n} entries", "/reports/exceptions", "flag_cap")])
+    return ctx.stamp(report)
+
+
+# ── variance (month-end close) ──────────────────────────────────────────────────────────────
+
+
+def variance_report(ctx: Ctx) -> dict[str, Any]:
+    """The month-end close figures of the period's last month: theoretical use, issued (ledger) and the
+    actual use entered at month end, plus rejections from the floor log."""
+    ok = ctx.ok("close")
+    closes = ctx.data("close")
+    keys = ("total_theoretical_consumption_kg", "total_ledger_issued_kg", "total_actual_month_end_consumption_kg", "total_actual_consumption_kg",
+            "total_variance_kg", "total_theoretical_cost", "total_actual_cost", "total_variance_cost", "rows_over_tolerance", "rows_needing_explanation")
+    totals = {key: _sum(close.get(key) for close in closes.values()) for key in keys}
+    items = []
+    for plant_id, close in closes.items():
+        for row in close.get("rows") or []:
+            items.append({"plant_id": plant_id, "item_code": row.get("item_code"), "name": row.get("item_name"), "uom": row.get("item_uom"),
+                          "theoretical": row.get("theoretical_consumption_kg"), "ledger": row.get("ledger_issued_kg"),
+                          "actual": row.get("actual_month_end_consumption_kg"), "variance_kg": row.get("variance_kg"), "variance_cost": row.get("variance_cost"),
+                          "over_tolerance": row.get("over_tolerance"), "needs_explanation": row.get("needs_explanation")})
+    items.sort(key=lambda row: -abs(float(row.get("variance_kg") or 0)))
+    theoretical = totals["total_theoretical_consumption_kg"]
+    ledger = totals["total_ledger_issued_kg"]
+    actual = totals["total_actual_month_end_consumption_kg"]
+    actual_entered = actual > 0
+    month = f"{ctx.end.year:04d}-{ctx.end.month:02d}"
+    rejects = [row for block in ctx.section("prod", "floor").values() for row in block.get("rejects") or []]
+    summary = {
+        "month": month,
+        "theoretical_kg": theoretical if ok else None,
+        "ledger_kg": ledger if ok else None,
+        "actual_kg": actual if ok and actual_entered else None,
+        "actual_entered": actual_entered if ok else None,
+        "variance_kg": totals["total_variance_kg"] if ok and actual_entered else None,
+        "variance_percent": pct(actual - theoretical, theoretical, 2) if ok and actual_entered and theoretical else None,
+        "variance_value": totals["total_variance_cost"] if ok and actual_entered else None,
+        "rows_over_tolerance": int(totals["rows_over_tolerance"]) if ok else None,
+        "issued_vs_theory_kg": round(ledger - theoretical, 2) if ok else None,
+        "count_vs_issued_kg": round(actual - ledger, 2) if ok and actual_entered else None,
+    }
+    report = {"summary": summary, "items": items, "rejects": rejects}
+    report["meta"] = ctx.meta({key: ("close", None) for key in summary} | {"rejects": ("prod", "floor")},
+                              [{"key": "actual_missing", "count": 1, "text": f"Month-end actual use is not entered for {datetime(ctx.end.year, ctx.end.month, 1):%b %Y} yet",
+                                "href": "/production/reconciliation"} if ok and not actual_entered else None])
+    return ctx.stamp(report)
+
+
+# ── the whole set ───────────────────────────────────────────────────────────────────────────
+
+
+def resolve_period(start_date: Optional[str], end_date: Optional[str], today: date) -> tuple[date, date]:
+    end = parse_day(end_date, today)
+    start = parse_day(start_date, end - timedelta(days=29))
+    if start > end:
+        start, end = end, start
+    return start, end
+
+
+def build_context(token: str, plant_scope: dict, start_date: Optional[str], end_date: Optional[str], granularity: Optional[str], parts: list[str],
+                  cache_scope: str, today: Optional[date] = None) -> Ctx:
+    from src.date_utils import plant_today
+
+    today = today or plant_today()
+    start, end = resolve_period(start_date, end_date, today)
+    plant_ids = scope_plant_ids(plant_scope)
+    fetched = fetch_parts(parts, token, plant_ids, start, end, cache_scope)
+    plants = fetch_plants(token, cache_scope)
+    return Ctx(fetched, plant_ids, [p for p in plants if str(p.get("id")) in plant_ids], start, end, normalize_granularity(granularity), plant_scope, today)
+
+
+def build_report(kind: str, token: str, plant_scope: dict, start_date: Optional[str], end_date: Optional[str], granularity: Optional[str],
+                 cache_scope: str = "") -> dict[str, Any]:
+    ctx = build_context(token, plant_scope, start_date, end_date, granularity, REPORT_PARTS[kind], cache_scope)
+    if kind == "production":
+        return production_report(ctx)
+    if kind == "sales":
+        return sales_report(ctx)
+    if kind == "quality":
+        return quality_report(ctx)
+    if kind == "dispatch":
+        return dispatch_report(ctx)
+    if kind == "inventory":
+        return inventory_report(ctx)
+    if kind == "plants":
+        return plant_compare(ctx)
+    if kind == "variance":
+        return variance_report(ctx)
+    if kind == "exceptions":
+        return exception_report(ctx, sales_report(ctx), production_report(ctx), quality_report(ctx), inventory_report(ctx))
+    return owner_pack(ctx)
+
+
+def owner_pack(ctx: Ctx) -> dict[str, Any]:
+    production, sales, quality = production_report(ctx), sales_report(ctx), quality_report(ctx)
+    dispatch, inventory, variance = dispatch_report(ctx), inventory_report(ctx), variance_report(ctx)
+    plants = plant_compare(ctx)
+    exceptions = exception_report(ctx, sales, production, quality, inventory)
+    headline = {
+        "active_job_cards": production["summary"]["active_job_cards"],
+        "backlog_orders": sales["summary"]["backlog_orders"],
+        "dispatch_qty": dispatch["summary"]["dispatch_qty"],
+        "inventory_value": inventory["summary"]["total_value"],
+        "otif_percent": sales["summary"]["otif_percent"],
+        "blocked_jobs": production["summary"]["blocked_jobs"],
+        "low_stock_items": inventory["summary"]["low_stock_count"],
+        "active_qc_holds": quality["summary"]["active_holds"],
+        "adherence_percent": production["summary"]["schedule_adherence_percent"],
+        "machine_use_percent": production["summary"]["avg_machine_utilization_percent"],
+    }
+    notes: list[dict[str, Any]] = []
+    seen = set()
+    for report in (inventory, sales, production, variance):
+        for note in report["meta"]["data_notes"]:
+            if note["key"] not in seen:
+                seen.add(note["key"])
+                notes.append(note)
+    parts = {}
+    for name, report in (("production", production), ("sales", sales), ("quality", quality), ("dispatch", dispatch), ("inventory", inventory),
+                         ("variance", variance), ("exceptions", exceptions)):
+        for key, status in report["meta"]["parts"].items():
+            parts[f"{name}.{key}"] = status
+    pack = {
+        "filters": ctx.filters(),
+        "available_range": {"start_date": ctx.start.isoformat(), "end_date": ctx.end.isoformat()},
+        "headline": headline,
+        "production": production, "sales": sales, "quality": quality, "dispatch": dispatch, "inventory": inventory,
+        "plant_compare": plants["rows"], "exceptions": exceptions,
+        "reconciliation": {"summary": {**variance["summary"], "theoretical_kg": variance["summary"]["theoretical_kg"]}, "items": variance["items"]},
+        "variance": variance,
+    }
+    pack["meta"] = {**ctx.meta({}, notes), "parts": parts}
+    return pack

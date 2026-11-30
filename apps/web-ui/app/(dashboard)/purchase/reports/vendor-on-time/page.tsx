@@ -77,6 +77,7 @@ export default function VendorOnTimePage() {
 
   return (
     <ProcurementShell eyebrow="Purchase reports" title="Vendor on-time deliveries"
+      allPlantsNote="Pick a plant at the top. Vendor on-time is counted per plant, from that plant's dated POs and goods inward."
       description="For each vendor and month: dated POs due, how many came on time and in full, late, short, not delivered or still open. Only kg QC accepted count. Dated POs made at the gate, moved into another delivery or closed early are counted apart.">
       <section className="erp-panel grid gap-3 rounded-xl p-3 sm:grid-cols-3 sm:p-4" aria-label="Report filters">
         <Field label="From month"><input type="month" className={cn(fieldClass, "max-sm:h-11")} value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} /></Field>

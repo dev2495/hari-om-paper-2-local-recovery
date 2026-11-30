@@ -2,6 +2,8 @@
 
 import type { ReactNode } from "react"
 import Link from "next/link"
+
+import { KpiInfo, PartError, type KpiInfoSpec } from "@/components/reports/kpi-info"
 import { ArrowRight, ChevronRight } from "lucide-react"
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
 
@@ -114,6 +116,12 @@ export type KpiRailItem = {
   tone?: KpiTone
   href?: string
   onClick?: () => void
+  /** 30 Nov Stream E: the ⓘ (how it is worked out, period, calculated at, rows). */
+  info?: KpiInfoSpec
+  /** The part behind this card failed: show "Couldn't load · Retry" with the reason, never a false 0. */
+  error?: string | null
+  loading?: boolean
+  onRetry?: () => void
 }
 
 const railTone: Record<KpiTone, string> = {
@@ -145,10 +153,19 @@ export function KpiRail({ items, columns = 6 }: { items: KpiRailItem[]; columns?
               (item.href || item.onClick) && "cursor-pointer hover:border-primary/30",
             )}
           >
-            <p className="truncate text-[12px] font-medium text-muted-foreground">{item.label}</p>
-            <p className="mt-1.5 text-[22px] font-semibold leading-tight tracking-tight tabular-nums text-foreground">{item.value}</p>
-            {item.detail ? <p className="mt-1 line-clamp-2 text-[11.5px] leading-4 text-muted-foreground">{item.detail}</p> : null}
-            {item.delta ? (
+            <div className="flex items-start justify-between gap-2">
+              <p className="truncate text-[12px] font-medium text-muted-foreground">{item.label}</p>
+              {item.info ? <KpiInfo label={item.label} spec={item.info} /> : null}
+            </div>
+            {item.error ? (
+              <div className="mt-1.5"><PartError reason={item.error} onRetry={item.onRetry} compact /></div>
+            ) : item.loading ? (
+              <p className="mt-1.5 text-[15px] font-medium leading-tight text-muted-foreground" role="status">Loading…</p>
+            ) : (
+              <p className="mt-1.5 text-[22px] font-semibold leading-tight tracking-tight tabular-nums text-foreground">{item.value}</p>
+            )}
+            {item.detail && !item.error && !item.loading ? <p className="mt-1 line-clamp-2 text-[11.5px] leading-4 text-muted-foreground">{item.detail}</p> : null}
+            {item.delta && !item.error && !item.loading ? (
               <p
                 className={cn(
                   "mt-auto pt-2 text-[11.5px] font-semibold tabular-nums",

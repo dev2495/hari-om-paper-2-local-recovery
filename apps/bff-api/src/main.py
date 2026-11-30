@@ -289,6 +289,11 @@ from src.routes import record_search as _record_search  # noqa: E402
 app.include_router(_preferences.router, prefix="/api/auth", tags=["Preferences"])
 app.include_router(_record_search.router, prefix="/api/search", tags=["Search"])
 # end 30 Nov Stream D
+# 30 Nov Stream E: real numbers (analytics summaries) and the Stock overview summary.
+from src.routes import analytics_e30 as _analytics_e30  # noqa: E402
+from src.routes import stock_summary_e30 as _stock_summary_e30  # noqa: E402
+app.include_router(_analytics_e30.router, prefix="/api/analytics", tags=["Analytics"])
+app.include_router(_stock_summary_e30.router, prefix="/api/inventory", tags=["Inventory"])
 
 
 @app.get("/")

@@ -4,11 +4,11 @@ from collections import defaultdict
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from src.config import MASTER_DATA_SERVICE_URL, PRODUCTION_SERVICE_URL
 from src.date_utils import parse_date_range
-from src.dependencies import get_plant_scope, get_token
+from src.dependencies import get_current_user_claims, get_plant_scope, get_token
 from src.utils import scope_plant_ids, service_get
 
 router = APIRouter(prefix="/production", tags=["Production"])
@@ -321,52 +321,33 @@ def production_winder(
     end_date: str = Query(...),
     token: str = Depends(get_token),
     plant_scope: dict = Depends(get_plant_scope),
+    claims: dict = Depends(get_current_user_claims),
 ):
-    rows = _collect_stage_rows(
-        stage_type="WINDER",
-        start_date=start_date,
-        end_date=end_date,
-        token=token,
-        plant_scope=plant_scope,
-    )
-    winder_capacity = 0.0
-    for scoped_plant_id in scope_plant_ids(plant_scope):
-        machines = service_get(f"{MASTER_DATA_SERVICE_URL}/master/machines/", token, plant_id=scoped_plant_id) or []
-        winder_capacity += sum(
-            float(machine.get("capacity_value") or 0.0)
-            for machine in machines
-            if str(machine.get("department", "")).upper() == "WINDER"
-        )
+    """Winding per day from the floor log (30 Nov 2026, Stream E). Machine use follows the one definition:
+    winder run hours logged ÷ available shift hours of the winders (24 h a day each)."""
+    from src.feeds import cache_scope_for
+    from src.report_builder import build_context
 
-    buckets: dict[str, dict[str, float]] = defaultdict(
-        lambda: {
-            "produced_bamboo": 0.0,
-            "accepted_bamboo": 0.0,
-            "scrap_bamboo": 0.0,
-        }
-    )
-    for row in rows:
-        bucket = buckets[row["date"]]
-        bucket["produced_bamboo"] += row["input_qty"]
-        bucket["accepted_bamboo"] += row["output_qty"]
-        bucket["scrap_bamboo"] += row["scrap_qty"]
-
-    response = []
-    for day, metrics in sorted(buckets.items()):
-        accepted = metrics["accepted_bamboo"]
-        produced = metrics["produced_bamboo"] or (accepted + metrics["scrap_bamboo"])
-        utilization = (accepted / winder_capacity * 100.0) if winder_capacity > 0 else 0.0
-        response.append(
-            {
-                "date": day,
-                "produced_bamboo": round(produced, 2),
-                "accepted_bamboo": round(accepted, 2),
-                "scrap_bamboo": round(metrics["scrap_bamboo"], 2),
-                "configured_capacity": round(winder_capacity, 2),
-                "utilization_percent": round(utilization, 2),
-            }
-        )
-    return response
+    ctx = build_context(token, plant_scope, start_date, end_date, "day", ["prod", "machines"], cache_scope_for(claims))
+    if not (ctx.section_ok("prod", "floor") and ctx.ok("machines")):
+        raise HTTPException(status_code=502, detail=ctx.section_error("prod", "floor") or (ctx.parts["machines"].error_text(ctx.plant_names) if "machines" in ctx.parts else "Could not load"))
+    winders = sum(1 for rows in ctx.data("machines").values() for machine in rows or []
+                  if str(machine.get("department", "")).upper() == "WINDER" and machine.get("is_active") is not False)
+    days: dict[str, dict[str, float]] = defaultdict(lambda: {"made": 0.0, "good": 0.0, "rejected": 0.0, "hours": 0.0})
+    for block in ctx.section("prod", "floor").values():
+        for row in block.get("series") or []:
+            bucket = days[row["date"]]
+            bucket["made"] += float(row.get("winder_made") or 0)
+            bucket["good"] += float(row.get("winder_qty") or 0)
+            bucket["rejected"] += float(row.get("winder_rejected") or 0)
+            bucket["hours"] += float(row.get("winder_hours") or 0)
+    available = winders * 24.0
+    return [
+        {"date": day, "produced_bamboo": round(m["made"], 2), "accepted_bamboo": round(m["good"], 2), "scrap_bamboo": round(m["rejected"], 2),
+         "run_hours": round(m["hours"], 2), "available_hours": available, "winders": winders,
+         "utilization_percent": round(m["hours"] * 100.0 / available, 2) if available else None}
+        for day, m in sorted(days.items())
+    ]
 
 
 @router.get("/oven")

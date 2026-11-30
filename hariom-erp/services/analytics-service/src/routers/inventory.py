@@ -1,7 +1,7 @@
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from typing import List, Dict, Any
 from collections import defaultdict
-from src.dependencies import get_token, get_plant_scope
+from src.dependencies import get_current_user_claims, get_token, get_plant_scope
 from src.utils import service_get, scope_plant_ids
 from src.config import INVENTORY_SERVICE_URL
 
@@ -11,18 +11,26 @@ router = APIRouter(prefix="/inventory", tags=["Inventory Insight"])
 def inventory_valuation(
     token: str = Depends(get_token),
     plant_scope: dict = Depends(get_plant_scope),
+    claims: dict = Depends(get_current_user_claims),
 ):
-    items = []
-    for scoped_plant_id in scope_plant_ids(plant_scope):
-        valuation = service_get(f"{INVENTORY_SERVICE_URL}/inventory/valuation/summary", token, plant_id=scoped_plant_id, required=True)
-        items.extend(valuation.get("rows", []))
-    grouped = defaultdict(float)
-    for row in items:
-        grouped[row.get("type") or "UNKNOWN"] += float(row.get("inventory_value") or 0)
+    """Stock value in ₹ split by type (30 Nov 2026, Stream E), from the stock summary of each plant.
+    Items without a cost are listed in ``no_cost_items`` and left out of the total (never counted as ₹0)."""
+    from src.feeds import cache_scope_for
+    from src.report_builder import _stock_value, build_context
+
+    ctx = build_context(token, plant_scope, None, None, "day", ["stock"], cache_scope_for(claims))
+    if not ctx.ok("stock"):
+        raise HTTPException(status_code=502, detail=ctx.parts["stock"].error_text(ctx.plant_names) or "Could not load the stock value")
+    value = _stock_value(ctx.data("stock"))
     return {
-        "total_value": round(sum(float(row.get("inventory_value") or 0) for row in items), 2),
-        "breakdown": [{"type": key, "value": round(value, 2)} for key, value in grouped.items()],
-        "items": items,
+        "total_value": value["total_inr"],
+        "breakdown": [{"type": row["type"], "label": row["label"], "value": row["value_inr"], "items": row["items"], "no_cost_items": row["no_cost_items"]}
+                      for row in value["by_type"]],
+        "no_cost_count": value["no_cost_count"],
+        "no_cost_items": value["no_cost_items"],
+        "items": [],
+        "calculated_at": ctx.calculated_at,
+        "meta": ctx.meta({"total_value": ("stock", None)}, []),
     }
 
 

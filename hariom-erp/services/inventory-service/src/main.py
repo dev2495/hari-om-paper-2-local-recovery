@@ -1315,6 +1315,9 @@ app.include_router(reel_serial.tank_router)  # glue tank number setting (2026-11
 app.include_router(books.router)
 app.include_router(tool_assets.router)
 from .routers import documents; app.include_router(documents.router)  # noqa: E402,E702 Doc Vault (2026-11-06)
+# 30 Nov Stream E: stock summary
+from .routers import stock_summary as stock_summary_routes  # noqa: E402
+app.include_router(stock_summary_routes.router)
 
 
 @app.get("/")

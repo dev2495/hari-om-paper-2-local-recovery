@@ -30,6 +30,7 @@ import { Area, Bar, BarChart, CartesianGrid, Cell, ComposedChart, Legend, Line, 
 
 import { ChartBox, ChartEmptyState, ChartTooltip } from "@/components/erp/charts"
 import { MetricCard, type MetricTone } from "@/components/erp/shell"
+import { DataLine, PartError, partErrorReason, type KpiInfoSpec } from "@/components/reports/kpi-info"
 import { Donut, RadialGauge, StackedMeter } from "@/components/erp/viz"
 import { useRouter } from "next/navigation"
 import { useQueryClient } from "@tanstack/react-query"
@@ -49,6 +50,7 @@ import { useCustomers } from "@/hooks/use-master-data"
 import { useNotifications } from "@/hooks/use-workspace"
 import { jobCardRef } from "@/lib/job-card-display"
 import { ACTION_LABELS, NOTIFICATION_CATEGORIES, notificationCategory, notificationPriority, relativeTime, type InboxNotification } from "@/lib/notifications"
+import { dataNotes, isNum, kpiError, kpiInfo } from "@/lib/kpi-info-texts"
 import { displayPlantScope } from "@/lib/plant-scope"
 import { cn } from "@/lib/utils"
 import { LANDING_LABELS, inboxTargetFor, quickActionsFor, type LandingRole } from "@/lib/workspace"
@@ -146,6 +148,14 @@ const STAGE_COLORS: Record<string, string> = {
   process_qty: "hsl(var(--chart-3))",
   packing_qty: "hsl(var(--chart-7))",
 }
+// Each stage in its own unit: Winding and Oven count bamboos, Process and Packing count pieces. Never added together.
+const STAGE_NAMES: Record<string, string> = {
+  winder_qty: "Winding (bamboos)",
+  oven_qty: "Oven (bamboos)",
+  process_qty: "Process (pcs)",
+  packing_qty: "Packing (pcs)",
+}
+const INVENTORY_COLORS = ["hsl(var(--chart-2))", "hsl(var(--chart-6))", "hsl(var(--chart-7))", "hsl(var(--chart-3))", "hsl(var(--chart-1))", "hsl(var(--chart-8))"]
 
 function Card({ title, subtitle, action, children, className }: { title: string; subtitle?: string; action?: ReactNode; children: ReactNode; className?: string }) {
   return (
@@ -232,7 +242,7 @@ function InboxLine({ item, roles }: { item: InboxNotification; roles: Array<stri
 /**
  * One command center for every role: same data, shaped per job. Every number comes
  * from a server aggregate or the analytics owner pack for the chosen period; a failed
- * source renders "Not reported", never zero.
+ * part renders "Couldn't load · Retry" with its reason, never zero (30 Nov Stream E).
  */
 const ANALYTICS_KPIS: KpiKey[] = ["orderBook", "bookedValue", "dispatchedValue", "otif", "leadTime", "dispatchQty", "produced", "activeCards", "overdue", "adherence", "utilization", "qcPass", "inventoryValue", "blocked"]
 const ANALYTICS_CHARTS: ChartKey[] = ["orderFlow", "output", "orderStatus", "stageDonut", "commercial", "pipeline", "machines", "quality", "inventory", "customers"]
@@ -247,7 +257,7 @@ export function CommandCenter({ role, testId, variant = "landing", header }: { r
   const range = useMemo(() => periodRange(period), [period])
   const packParams = useMemo(() => ({ ...range, ...(activePlant ? { plant: activePlant } : {}) }), [range, activePlant])
   // The owner pack needs analytics:view (Owner, Admin, Planner, PlantManager); other roles never ask for it,
-  // so an Operator's landing and floor pages show no 403 (fixed 2026-10-30). Their KPIs read "Not reported".
+  // so an Operator's landing and floor pages show no 403 (fixed 2026-10-30). Their pack KPIs are not shown.
   const packReadable = [user?.role, ...(user?.roles || [])].some((role) => ["Owner", "Admin", "Planner", "PlantManager"].includes(String(role)))
   const packQuery = useOwnerPack(packParams, { enabled: packReadable })
   const salesQuery = useSalesOrderAggregates()
@@ -263,11 +273,23 @@ export function CommandCenter({ role, testId, variant = "landing", header }: { r
   const packReady = Boolean(packQuery.data)
   const fetching = packQuery.isFetching || salesQuery.isFetching || jobsQuery.isFetching
 
+  // 30 Nov Stream E: each report in the pack carries its own meta (parts, period, data notes); a failed part sends null.
+  const P: any = pack.production || {}
+  const S: any = pack.sales || {}
+  const Q: any = pack.quality || {}
+  const D: any = pack.dispatch || {}
+  const I: any = pack.inventory || {}
+  const prodSum: any = P.summary || {}
+  const salesSum: any = S.summary || {}
+  const qcSum: any = Q.summary || {}
+  const dispatchSum: any = D.summary || {}
+  const packError = packQuery.isError ? partErrorReason(packQuery.error) : null
+  const partErr = (report: any, key: string) => packError || kpiError(report?.meta, key)
+  const retryPack = () => void packQuery.refetch()
   const productionSeries: any[] = Array.isArray(pack.production?.series) ? pack.production.series : []
   const orderSeries: any[] = Array.isArray(pack.sales?.series) ? pack.sales?.series : []
   const qualitySeries: any[] = Array.isArray(pack.quality?.series) ? pack.quality.series : []
   const outputRows = productionSeries.map((row) => ({ label: bucketLabel(row.bucket), winder_qty: Number(row.winder_qty || 0), oven_qty: Number(row.oven_qty || 0), process_qty: Number(row.process_qty || 0), packing_qty: Number(row.packing_qty || 0) }))
-  const produced = outputRows.reduce((total, row) => total + row.packing_qty, 0)
   const flowRows = orderSeries.map((row) => ({ label: bucketLabel(row.bucket), created: Number(row.orders_created || 0), closed: Number(row.orders_closed || 0), dispatch: Number(row.dispatch_qty || 0) }))
   const qualityRows = qualitySeries.map((row) => ({ label: bucketLabel(row.bucket), passed: Number(row.passed || 0), failed: Number(row.failed || 0) }))
   // Packing and QC close with Process, so their counts belong to Process.
@@ -279,38 +301,44 @@ export function CommandCenter({ role, testId, variant = "landing", header }: { r
   }
   const pipelineRows = Array.from(pipelineCounts, ([stage, count]) => ({ stage, count }))
     .sort((a: any, b: any) => (STAGE_ORDER.indexOf(a.stage) + 99) % 99 - (STAGE_ORDER.indexOf(b.stage) + 99) % 99)
-  const machineRows = (Array.isArray(pack.production?.machine_utilization) ? pack.production.machine_utilization : []).slice(0, 8)
-  const inv: any = pack.inventory?.summary || {}
-  const inventoryMix = [
-    { name: "Raw material", value: Number(inv.rm_value || 0), color: "hsl(var(--chart-2))" },
-    { name: "Work in progress", value: Number(inv.wip_value || 0), color: "hsl(var(--chart-6))" },
-    { name: "Finished goods", value: Number(inv.fg_value || 0), color: "hsl(var(--chart-7))" },
-  ].filter((row) => row.value > 0)
+  const machineRows = (Array.isArray(P.machine_utilization) ? P.machine_utilization : []).slice(0, 8)
+  const inv: any = I.summary || {}
+  // Stock value in ₹ by material type (paper, adhesive, parchment, packaging, finished goods); items with no cost are listed, not ₹0.
+  const valueByType: any[] = Array.isArray(inv.value_by_type) ? inv.value_by_type : Array.isArray(I.value_by_type) ? I.value_by_type : []
+  const inventoryMix = valueByType
+    .map((row: any, index: number) => ({ name: String(row.label || row.type || "Other"), value: Number(row.value_inr || 0), color: INVENTORY_COLORS[index % INVENTORY_COLORS.length] }))
+    .filter((row) => row.value > 0)
+  const noCostCount = Number(inv.no_cost_count || 0)
+  const noCostText = noCostCount ? `${num(noCostCount)} ${noCostCount === 1 ? "item has" : "items have"} no cost` : ""
+  const inventoryDetail = [...inventoryMix.slice(0, 2).map((row) => `${row.name} ${inr(row.value)}`), noCostText].filter(Boolean).join(" · ") || "By material type, ₹ only"
+  const otifMeasured = Number(salesSum.otif_measured || 0)
+  const otifShown = isNum(salesSum.otif_percent) && otifMeasured > 0
+  // Sales and job-card totals are live counts; their ⓘ says "Right now" and the time they were read.
+  const salesMeta = { calculated_at: salesAggregates?.as_of || (salesQuery.dataUpdatedAt ? new Date(salesQuery.dataUpdatedAt).toISOString() : null) }
+  const jobsMeta = { calculated_at: jobs.as_of || (jobsQuery.dataUpdatedAt ? new Date(jobsQuery.dataUpdatedAt).toISOString() : null) }
   const customers = (Array.isArray(salesAggregates?.open_value_by_customer) ? salesAggregates?.open_value_by_customer : []).slice(0, 6)
 
   const spark = (key: string, rows: any[]) => rows.map((row) => Number(row[key] || 0))
-  const kpis: Record<KpiKey, { label: string; value: string; detail: string; icon: LucideIcon; tone: MetricTone; href?: string; spark?: number[]; progress?: number | null; ready: boolean }> = {
-    orderBook: { label: "Open order book", value: inr(Number(salesAggregates?.open_order_book_value)), detail: `${num(salesAggregates?.open_order_count)} open orders · ${num(salesAggregates?.open_qty)} pcs`, icon: IndianRupee, tone: "teal", href: "/sales-orders", ready: has(salesAggregates?.open_order_book_value) },
-    bookedValue: { label: "Booked value", value: inr(Number(salesAggregates?.booked_value)), detail: `${num(salesAggregates?.total_order_count)} orders booked, all time`, icon: IndianRupee, tone: "blue", href: "/sales-orders?status=all", ready: has(salesAggregates?.booked_value) },
-    dispatchedValue: { label: "Dispatched value", value: inr(Number(salesAggregates?.dispatched_value)), detail: "Fulfilled quantity × line rate, all time", icon: Truck, tone: "emerald", href: "/reports/dispatch", ready: has(salesAggregates?.dispatched_value) },
-    dispatchQty: { label: "Dispatched in period", value: `${num(pack.dispatch?.summary?.dispatch_qty)} pcs`, detail: `${num(pack.dispatch?.summary?.closed_orders)} orders closed`, icon: PackageCheck, tone: "cyan", spark: spark("dispatch_qty", orderSeries), href: "/reports/dispatch", ready: packReady },
-    otif: { label: "On time, in full", value: pack.sales?.summary?.closed_orders ? pct(Number(pack.sales?.summary.otif_percent)) : "No closures", detail: `${num(pack.sales?.summary?.closed_orders)} closed orders measured`, icon: Gauge, tone: "violet", progress: pack.sales?.summary?.closed_orders ? Number(pack.sales?.summary.otif_percent) : null, href: "/reports/sales", ready: packReady },
-    leadTime: { label: "Release → dispatch", value: pack.sales?.summary?.release_to_dispatch_days ? `${num(pack.sales?.summary.release_to_dispatch_days, 1)} days` : "—", detail: "Average order lead time on closed orders", icon: CalendarClock, tone: "blue", ready: packReady },
-    activeCards: { label: "Open job cards", value: num(jobs.open_cards), detail: `${num(jobs.due_priority)} due soon · ${num(jobs.completed_cards)} completed`, icon: Factory, tone: "blue", href: "/production/job-cards", ready: has(jobs.open_cards) },
-    overdue: { label: "Overdue job cards", value: num(jobs.due_overdue), detail: jobs.overdue_label || "Past their promised date", icon: TimerOff, tone: Number(jobs.due_overdue) ? "rose" : "slate", href: "/production/job-cards?due=overdue", ready: has(jobs.due_overdue) },
-    blocked: { label: "Blocked cards", value: num(jobs.blocked), detail: "Waiting on material, machine or a decision", icon: ShieldAlert, tone: Number(jobs.blocked) ? "rose" : "slate", href: "/production/job-cards", ready: has(jobs.blocked) },
-    adherence: { label: "Schedule adherence", value: pct(Number(pack.production?.summary?.schedule_adherence_percent)), detail: "Stages finished on their planned day", icon: ClipboardCheck, tone: "amber", progress: Number(pack.production?.summary?.schedule_adherence_percent), href: "/reports/operations", ready: packReady },
-    utilization: Number(pack.production?.summary?.avg_machine_utilization_percent) > 400
-      ? { label: "Machine load", value: "Not comparable", detail: "Machine capacity and assigned load are in different units — fix capacity in machine setup", icon: Workflow, tone: "amber", href: "/system/machines", ready: packReady }
-      : { label: "Machine load", value: pct(Number(pack.production?.summary?.avg_machine_utilization_percent)), detail: "Assigned load vs rated capacity, top machines", icon: Workflow, tone: "violet", progress: Number(pack.production?.summary?.avg_machine_utilization_percent), href: "/reports/production", ready: packReady },
-    qcPass: { label: "QC pass rate", value: pack.quality?.summary?.has_inspection_data ? pct(Number(pack.quality.summary.pass_rate)) : "No inspections", detail: `${num(pack.quality?.summary?.checked)} checked · ${num(pack.quality?.summary?.failed)} failed`, icon: FlaskConical, tone: "emerald", progress: pack.quality?.summary?.has_inspection_data ? Number(pack.quality.summary.pass_rate) : null, href: "/reports/quality", ready: packReady },
-    qcHolds: { label: "Open QC holds", value: num(jobs.qc_holds), detail: "Job cards stopped for a quality decision", icon: PauseCircle, tone: Number(jobs.qc_holds) ? "amber" : "slate", href: "/quality", ready: has(jobs.qc_holds) },
-    inventoryValue: { label: "Inventory value", value: inr(Number(inv.total_value)), detail: `RM ${inr(Number(inv.rm_value))} · WIP ${inr(Number(inv.wip_value))} · FG ${inr(Number(inv.fg_value))}`, icon: Warehouse, tone: "violet", href: "/inventory", ready: packReady },
-    lowStock: { label: "Low-stock materials", value: num(inv.low_stock_count), detail: `${num(inv.overstock_count)} overstocked`, icon: Boxes, tone: Number(inv.low_stock_count) ? "amber" : "slate", href: "/inventory/stock-alerts", ready: packReady },
-    dispatchReady: { label: "Ready to dispatch", value: num(jobs.dispatch_ready), detail: "Finished and cleared job cards", icon: Truck, tone: "emerald", href: "/logistics/dispatch", ready: has(jobs.dispatch_ready) },
-    expired: { label: "Expired sales orders", value: num(salesAggregates?.expired_open_count), detail: `${num(salesAggregates?.expiring_7d_count)} more expire within 7 days`, icon: TimerOff, tone: Number(salesAggregates?.expired_open_count) ? "rose" : "slate", href: "/sales-orders", ready: has(salesAggregates?.expired_open_count) },
-    holdQty: { label: "On customer hold", value: `${num(salesAggregates?.hold_qty)} pcs`, detail: `${num(salesAggregates?.held_order_count)} POs held and closed`, icon: PauseCircle, tone: "amber", href: "/sales-orders?status=closed", ready: has(salesAggregates?.hold_qty) },
-    produced: { label: "Packed in period", value: `${num(produced)} pcs`, detail: "Finished output recorded at packing", icon: PackageCheck, tone: "teal", spark: outputRows.map((row) => row.packing_qty), href: "/reports/production", ready: packReady },
+  const kpis: Record<KpiKey, { label: string; value: string; detail: string; icon: LucideIcon; tone: MetricTone; href?: string; spark?: number[]; progress?: number | null; ready?: boolean; info?: KpiInfoSpec; error?: string | null }> = {
+    orderBook: { label: "Open order book", value: inr(Number(salesAggregates?.open_order_book_value)), detail: `${num(salesAggregates?.open_order_count)} open orders · ${num(salesAggregates?.open_qty)} pcs`, icon: IndianRupee, tone: "teal", href: "/sales-orders", ready: has(salesAggregates?.open_order_book_value), info: kpiInfo("open_order_book_value", salesMeta) },
+    bookedValue: { label: "Booked value", value: inr(Number(salesAggregates?.booked_value)), detail: `${num(salesAggregates?.total_order_count)} orders booked, all time`, icon: IndianRupee, tone: "blue", href: "/sales-orders?status=all", ready: has(salesAggregates?.booked_value), info: kpiInfo("booked_value", salesMeta) },
+    dispatchedValue: { label: "Dispatched value", value: inr(Number(salesAggregates?.dispatched_value)), detail: "Fulfilled quantity × line rate, all time", icon: Truck, tone: "emerald", href: "/reports/dispatch", ready: has(salesAggregates?.dispatched_value), info: kpiInfo("dispatched_value", salesMeta) },
+    dispatchQty: { label: "Dispatched in period", value: isNum(dispatchSum.dispatch_qty) ? `${num(dispatchSum.dispatch_qty)} pcs` : "—", detail: `${isNum(dispatchSum.closed_orders) ? num(dispatchSum.closed_orders) : "—"} orders closed`, icon: PackageCheck, tone: "cyan", spark: spark("dispatch_qty", orderSeries), href: "/reports/dispatch", info: kpiInfo("dispatch_qty", D.meta), error: partErr(D, "dispatch_qty") },
+    otif: { label: "On time, in full", value: otifShown ? pct(Number(salesSum.otif_percent)) : "No closures", detail: otifMeasured ? `${num(otifMeasured)} closed orders with a due date` : "No order with a due date closed in the period", icon: Gauge, tone: "violet", progress: otifShown ? Number(salesSum.otif_percent) : null, href: "/reports/sales", info: kpiInfo("otif_percent", S.meta), error: partErr(S, "otif_percent") },
+    leadTime: { label: "Order → last dispatch", value: isNum(salesSum.order_to_dispatch_days) ? `${num(salesSum.order_to_dispatch_days, 1)} days` : "No closures", detail: "Average days on orders closed in the period", icon: CalendarClock, tone: "blue", href: "/reports/sales", info: kpiInfo("order_to_dispatch_days", S.meta), error: partErr(S, "order_to_dispatch_days") },
+    activeCards: { label: "Open job cards", value: num(jobs.open_cards), detail: `${num(jobs.due_priority)} due soon · ${num(jobs.completed_cards)} completed`, icon: Factory, tone: "blue", href: "/production/job-cards", ready: has(jobs.open_cards), info: kpiInfo("open_cards", jobsMeta) },
+    overdue: { label: "Overdue job cards", value: num(jobs.due_overdue), detail: jobs.overdue_label || "Past their promised date", icon: TimerOff, tone: Number(jobs.due_overdue) ? "rose" : "slate", href: "/production/job-cards?due=overdue", ready: has(jobs.due_overdue), info: kpiInfo("due_overdue", jobsMeta) },
+    blocked: { label: "Blocked cards", value: num(jobs.blocked), detail: "On a QC hold or waiting at the QC stage", icon: ShieldAlert, tone: Number(jobs.blocked) ? "rose" : "slate", href: "/production/job-cards", ready: has(jobs.blocked), info: kpiInfo("jobs_blocked", jobsMeta) },
+    adherence: { label: "Schedule adherence", value: isNum(prodSum.schedule_adherence_percent) ? pct(Number(prodSum.schedule_adherence_percent)) : "No finished slots", detail: isNum(prodSum.planned_slots) ? `${num(prodSum.planned_slots)} planned slots · done in their own slot` : "Planned slots done in their own slot", icon: ClipboardCheck, tone: "amber", progress: isNum(prodSum.schedule_adherence_percent) ? Number(prodSum.schedule_adherence_percent) : null, href: "/reports/operations", info: kpiInfo("schedule_adherence_percent", P.meta), error: partErr(P, "schedule_adherence_percent") },
+    utilization: { label: "Machine use", value: isNum(prodSum.avg_machine_utilization_percent) ? pct(Number(prodSum.avg_machine_utilization_percent)) : "No machines", detail: isNum(prodSum.run_hours) && isNum(prodSum.available_hours) ? `Run hours ÷ available shift hours · ${num(prodSum.run_hours, 1)} h of ${num(prodSum.available_hours)} h` : "Run hours ÷ available shift hours", icon: Workflow, tone: "violet", progress: isNum(prodSum.avg_machine_utilization_percent) ? Number(prodSum.avg_machine_utilization_percent) : null, href: "/reports/operations", info: kpiInfo("avg_machine_utilization_percent", P.meta), error: partErr(P, "avg_machine_utilization_percent") },
+    qcPass: { label: "QC pass rate", value: qcSum.has_inspection_data ? (isNum(qcSum.pass_rate) ? pct(Number(qcSum.pass_rate)) : "No pass or fail yet") : "No inspections", detail: `${isNum(qcSum.checked) ? num(qcSum.checked) : "—"} checked · ${isNum(qcSum.failed) ? num(qcSum.failed) : "—"} failed`, icon: FlaskConical, tone: "emerald", progress: qcSum.has_inspection_data && isNum(qcSum.pass_rate) ? Number(qcSum.pass_rate) : null, href: "/reports/quality", info: kpiInfo("pass_rate", Q.meta), error: partErr(Q, "pass_rate") },
+    qcHolds: { label: "Open QC holds", value: num(jobs.qc_holds), detail: "Job cards stopped for a quality decision", icon: PauseCircle, tone: Number(jobs.qc_holds) ? "amber" : "slate", href: "/quality", ready: has(jobs.qc_holds), info: kpiInfo("qc_holds", jobsMeta) },
+    inventoryValue: { label: "Inventory value", value: isNum(inv.total_value) ? inr(Number(inv.total_value)) : "—", detail: inventoryDetail, icon: Warehouse, tone: "violet", href: "/inventory", info: kpiInfo("total_value", I.meta), error: partErr(I, "total_value") },
+    lowStock: { label: "Low-stock materials", value: isNum(inv.low_stock_count) ? num(inv.low_stock_count) : "—", detail: `${isNum(inv.low_stock_critical) ? num(inv.low_stock_critical) : "—"} critical · usable below the reorder level`, icon: Boxes, tone: Number(inv.low_stock_count) ? "amber" : "slate", href: "/inventory/stock-alerts", info: kpiInfo("low_stock_count", I.meta), error: partErr(I, "low_stock_count") },
+    dispatchReady: { label: "Ready to dispatch", value: num(jobs.dispatch_ready), detail: "Finished and cleared job cards", icon: Truck, tone: "emerald", href: "/logistics/dispatch", ready: has(jobs.dispatch_ready), info: kpiInfo("dispatch_ready", jobsMeta) },
+    expired: { label: "Expired sales orders", value: num(salesAggregates?.expired_open_count), detail: `${num(salesAggregates?.expiring_7d_count)} more expire within 7 days`, icon: TimerOff, tone: Number(salesAggregates?.expired_open_count) ? "rose" : "slate", href: "/sales-orders", ready: has(salesAggregates?.expired_open_count), info: kpiInfo("expired_open_count", salesMeta) },
+    holdQty: { label: "On customer hold", value: `${num(salesAggregates?.hold_qty)} pcs`, detail: `${num(salesAggregates?.held_order_count)} POs held and closed`, icon: PauseCircle, tone: "amber", href: "/sales-orders?status=closed", ready: has(salesAggregates?.hold_qty), info: kpiInfo("hold_qty", salesMeta) },
+    produced: { label: "Packed in period", value: isNum(prodSum.packed_qty) ? `${num(prodSum.packed_qty)} pcs` : "—", detail: "Boxes packed, plus the packing form on older cards", icon: PackageCheck, tone: "teal", spark: outputRows.map((row) => row.packing_qty), href: "/production/box-labels", info: kpiInfo("packed_qty", P.meta), error: partErr(P, "packed_qty") },
   }
 
   const attention = useMemo(() => {
@@ -318,7 +346,7 @@ export function CommandCenter({ role, testId, variant = "landing", header }: { r
     for (const row of (pack.sales?.delayed_rows || []).slice(0, 4)) rows.push({ id: `d-${row.order_id}`, area: "Late order", title: row.order_no || "Order", detail: `${row.customer_name || "Customer"} · due ${row.due_date ? dayjs(row.due_date).format("D MMM") : "—"}`, href: `/sales-orders/${row.order_id}`, tone: "rose" })
     for (const row of (pack.production?.blocked_rows || []).slice(0, 4)) rows.push({ id: `b-${row.job_card_id || row.id}`, area: "Blocked", title: jobCardRef(row), detail: `${String(row.current_stage || "Stage").toLowerCase()} · ${row.block_reason || row.reason || row.customer_name || "needs a decision"}`, href: `/production/job-cards/${row.job_card_id || row.id}`, tone: "rose" })
     for (const row of (pack.exceptions?.active_holds || []).slice(0, 3)) rows.push({ id: `h-${row.id}`, area: "QC hold", title: jobCardRef(row), detail: row.reason || "Quality hold", href: "/quality", tone: "amber" })
-    for (const row of (pack.inventory?.risk_items?.low_stock || []).slice(0, 3)) rows.push({ id: `s-${row.id || row.item_code}`, area: "Low stock", title: row.name || row.item_code || "Material", detail: `${num(row.available_qty)} available`, href: "/inventory/stock-alerts", tone: "amber" })
+    for (const row of (pack.inventory?.risk_items?.low_stock || []).slice(0, 3)) rows.push({ id: `s-${row.item_id || row.id || row.item_code}`, area: "Low stock", title: row.name || row.item_code || "Material", detail: `${num(row.usable_qty ?? row.available_qty)}${row.unit ? ` ${String(row.unit).toLowerCase()}` : ""} usable · reorder at ${num(row.reorder_level)}`, href: "/inventory/stock-alerts", tone: row.severity === "CRITICAL" ? "rose" : "amber" })
     return rows
   }, [pack])
 
@@ -337,7 +365,7 @@ export function CommandCenter({ role, testId, variant = "landing", header }: { r
       if (Number(jobs.qc_holds) > 0) parts.push(counted(Number(jobs.qc_holds), "card on QC hold", "cards on QC hold"))
     }
     if (packReady) {
-      const lateOrders = Number(pack.sales?.summary?.delayed_orders ?? (pack.sales?.delayed_rows || []).length)
+      const lateOrders = isNum(salesSum.delayed_orders) ? salesSum.delayed_orders : (pack.sales?.delayed_rows || []).length
       if (lateOrders > 0) parts.push(counted(lateOrders, "late order", "late orders"))
       if (Number(inv.low_stock_count) > 0) parts.push(counted(Number(inv.low_stock_count), "low-stock material", "low-stock materials"))
     }
@@ -370,10 +398,18 @@ export function CommandCenter({ role, testId, variant = "landing", header }: { r
     void inbox.refetch()
   }
 
+  // A chart whose part failed says so (with the reason and Retry); while the pack loads it says "Loading…".
+  const chartBlock = (report: any, key: string, height: number) => {
+    const reason = partErr(report, key)
+    if (reason) return <div className="flex items-center justify-center px-4" style={{ minHeight: height }}><PartError reason={reason} onRetry={retryPack} /></div>
+    if (packQuery.isLoading) return <p className="flex items-center justify-center text-[13px] text-muted-foreground" role="status" style={{ minHeight: height }}>Loading…</p>
+    return null
+  }
+
   const chart: Record<ChartKey, ReactNode> = {
     output: (
-      <Card key="output" title="Production output by stage" subtitle="Pieces recorded at each stage in the period" action={<CardLink href="/reports/production">Throughput</CardLink>}>
-        {outputRows.some((row) => row.winder_qty + row.oven_qty + row.process_qty + row.packing_qty > 0) ? (
+      <Card key="output" title="Production output by stage" subtitle="Good output per stage: Winding and Oven in bamboos, Process and Packing in pcs" action={<CardLink href="/reports/production">Throughput</CardLink>}>
+        {chartBlock(P, "series", 260) ?? (outputRows.some((row) => row.winder_qty > 0 || row.oven_qty > 0 || row.process_qty > 0 || row.packing_qty > 0) ? (
           <ChartBox height={260}>
             <BarChart data={outputRows} margin={{ top: 4, right: 4, left: -8, bottom: 0 }}>
               <CartesianGrid vertical={false} strokeDasharray="3 3" />
@@ -381,17 +417,17 @@ export function CommandCenter({ role, testId, variant = "landing", header }: { r
               <YAxis tickLine={false} axisLine={false} width={48} tickFormatter={(value) => num(value)} />
               <ChartTooltip />
               <Legend iconType="circle" iconSize={8} />
-              {(["winder_qty", "oven_qty", "process_qty", "packing_qty"] as const).map((key, index, keys) => (
-                <Bar key={key} dataKey={key} name={key.replace("_qty", "").replace(/^./, (c) => c.toUpperCase())} stackId="stage" fill={STAGE_COLORS[key]} radius={index === keys.length - 1 ? [3, 3, 0, 0] : 0} maxBarSize={26} />
+              {(["winder_qty", "oven_qty", "process_qty", "packing_qty"] as const).map((key) => (
+                <Bar key={key} dataKey={key} name={STAGE_NAMES[key]} fill={STAGE_COLORS[key]} radius={[3, 3, 0, 0]} maxBarSize={10} />
               ))}
             </BarChart>
           </ChartBox>
-        ) : <div className="h-[260px]"><ChartEmptyState label={packQuery.isLoading ? "Loading output…" : "No stage output recorded in this period."} /></div>}
+        ) : <div className="h-[260px]"><ChartEmptyState label="No stage output recorded in this period." /></div>)}
       </Card>
     ),
     orderFlow: (
       <Card key="orderFlow" title="Order flow" subtitle="Orders booked vs closed, with pieces dispatched" action={<CardLink href="/reports/sales">Sales pulse</CardLink>}>
-        {flowRows.some((row) => row.created + row.closed + row.dispatch > 0) ? (
+        {chartBlock(S, "series", 260) ?? (flowRows.some((row) => row.created + row.closed + row.dispatch > 0) ? (
           <ChartBox height={260}>
             <ComposedChart data={flowRows} margin={{ top: 4, right: 4, left: -8, bottom: 0 }}>
               <defs>
@@ -411,12 +447,12 @@ export function CommandCenter({ role, testId, variant = "landing", header }: { r
               <Line yAxisId="orders" type="monotone" dataKey="closed" name="Orders closed" stroke="hsl(var(--chart-7))" strokeWidth={2} dot={false} />
             </ComposedChart>
           </ChartBox>
-        ) : <div className="h-[260px]"><ChartEmptyState label={packQuery.isLoading ? "Loading order flow…" : "No orders booked, closed or dispatched in this period."} /></div>}
+        ) : <div className="h-[260px]"><ChartEmptyState label="No orders booked, closed or dispatched in this period." /></div>)}
       </Card>
     ),
     pipeline: (
       <Card key="pipeline" title="Where open work is" subtitle="Open job cards by current stage" action={<CardLink href="/production/job-cards">Job cards</CardLink>}>
-        {pipelineRows.length ? (
+        {chartBlock(P, "active_job_cards", 160) ?? (pipelineRows.length ? (
           <div className="space-y-2">
             {pipelineRows.map((row: any, index: number) => {
               const max = Math.max(1, ...pipelineRows.map((item: any) => item.count))
@@ -433,34 +469,34 @@ export function CommandCenter({ role, testId, variant = "landing", header }: { r
               )
             })}
           </div>
-        ) : <p className="py-10 text-center text-[13px] text-muted-foreground">{packQuery.isLoading ? "Loading…" : "No open job cards."}</p>}
+        ) : <p className="py-10 text-center text-[13px] text-muted-foreground">No open job cards.</p>)}
       </Card>
     ),
     machines: (
-      <Card key="machines" title="Machine load" subtitle="Assigned load against rated capacity" action={<CardLink href="/planning/board">Planner</CardLink>}>
-        {machineRows.length ? (
+      <Card key="machines" title="Machine use" subtitle="Run hours ÷ available shift hours (24 h a day), per machine" action={<CardLink href="/reports/operations">Operations</CardLink>}>
+        {chartBlock(P, "avg_machine_utilization_percent", 160) ?? (machineRows.length ? (
           <div className="space-y-2">
             {machineRows.map((row: any) => {
               const value = Number(row.utilization_percent || 0)
               return (
                 <div key={row.machine_id}>
                   <div className="flex items-center justify-between gap-2 text-[12.5px]">
-                    <span className="truncate font-medium text-foreground/85">{row.machine_code}<span className="font-normal text-muted-foreground"> · {num(row.jobs)} jobs</span></span>
-                    <span className={cn("font-semibold tabular-nums", value > 100 ? "text-signal-rose-ink" : value > 85 ? "text-signal-amber-ink" : "")} title={value > 400 ? `${num(row.assigned_load)} assigned vs capacity ${num(row.capacity_value)} — units differ` : undefined}>{value > 400 ? "Units differ" : pct(value)}</span>
+                    <span className="truncate font-medium text-foreground/85">{row.machine_name || row.machine_code}<span className="font-normal text-muted-foreground"> · {num(row.run_hours, 1)} h of {num(row.available_hours)} h</span></span>
+                    <span className={cn("font-semibold tabular-nums", value > 100 && "text-signal-rose-ink")}>{isNum(row.utilization_percent) ? pct(value) : "—"}</span>
                   </div>
                   <div className="mt-1 h-2 overflow-hidden rounded-full bg-muted">
-                    <div className={cn("h-full origin-left rounded-full animate-[bar-grow_700ms_var(--ease-workspace)_both]", value > 100 ? "bg-signal-rose-ink/70" : value > 85 ? "bg-signal-amber-ink/70" : "bg-primary/70")} style={{ width: `${Math.min(100, value)}%` }} />
+                    <div className={cn("h-full origin-left rounded-full animate-[bar-grow_700ms_var(--ease-workspace)_both]", value > 100 ? "bg-signal-rose-ink/70" : "bg-primary/70")} style={{ width: `${Math.min(100, value)}%` }} />
                   </div>
                 </div>
               )
             })}
           </div>
-        ) : <p className="py-10 text-center text-[13px] text-muted-foreground">{packQuery.isLoading ? "Loading…" : "No machine assignments yet."}</p>}
+        ) : <p className="py-10 text-center text-[13px] text-muted-foreground">No active machines for this plant.</p>)}
       </Card>
     ),
     quality: (
-      <Card key="quality" title="Inspection results" subtitle={pack.quality?.summary?.has_inspection_data ? `${num(pack.quality.summary.checked)} inspections · ${pct(Number(pack.quality.summary.pass_rate))} pass` : "Pass and fail by day"} action={<CardLink href="/reports/quality">Quality</CardLink>}>
-        {qualityRows.some((row) => row.passed + row.failed > 0) ? (
+      <Card key="quality" title="Inspection results" subtitle={qcSum.has_inspection_data && isNum(qcSum.pass_rate) ? `${num(qcSum.checked)} inspections · ${pct(Number(qcSum.pass_rate))} pass` : "Pass and fail by day"} action={<CardLink href="/reports/quality">Quality</CardLink>}>
+        {chartBlock(Q, "series", 200) ?? (qualityRows.some((row) => row.passed + row.failed > 0) ? (
           <>
             <ChartBox height={200}>
               <BarChart data={qualityRows} margin={{ top: 4, right: 4, left: -16, bottom: 0 }}>
@@ -480,12 +516,12 @@ export function CommandCenter({ role, testId, variant = "landing", header }: { r
               </div>
             ) : null}
           </>
-        ) : <div className="h-[200px]"><ChartEmptyState label={packQuery.isLoading ? "Loading inspections…" : "No inspections recorded in this period."} /></div>}
+        ) : <div className="h-[200px]"><ChartEmptyState label="No inspections recorded in this period." /></div>)}
       </Card>
     ),
     inventory: (
-      <Card key="inventory" title="Inventory mix" subtitle={`${inr(Number(inv.total_value))} across RM, WIP and FG`} action={<CardLink href="/inventory">Stock</CardLink>}>
-        {inventoryMix.length ? (
+      <Card key="inventory" title="Inventory mix" subtitle={isNum(inv.total_value) ? `${inr(Number(inv.total_value))} by material type, ₹ only` : "Stock value by material type, ₹ only"} action={<CardLink href="/inventory">Stock</CardLink>}>
+        {chartBlock(I, "total_value", 170) ?? (inventoryMix.length ? (
           <div className="flex flex-col items-center gap-4 sm:flex-row">
             <div className="h-[170px] w-[170px] shrink-0">
               <ChartBox height={170}>
@@ -506,13 +542,14 @@ export function CommandCenter({ role, testId, variant = "landing", header }: { r
                   <dd className="w-12 text-right text-[12px] tabular-nums text-muted-foreground">{pct((row.value / Math.max(1, Number(inv.total_value) || inventoryMix.reduce((t, r) => t + r.value, 0))) * 100)}</dd>
                 </div>
               ))}
-              <div className="flex gap-4 border-t border-border pt-2 text-[12px] text-muted-foreground">
-                <span>QC hold <strong className="text-foreground">{num(inv.qc_hold_qty)}</strong></span>
-                <span>Blocked <strong className="text-foreground">{num(inv.blocked_qty)}</strong></span>
+              <div className="flex flex-wrap gap-x-4 gap-y-1 border-t border-border pt-2 text-[12px] text-muted-foreground">
+                <span>Waiting for QC <strong className="text-foreground">{num(inv.qc_hold_qty)} kg</strong></span>
+                <span>On hold <strong className="text-foreground">{num(inv.blocked_qty)} kg</strong></span>
+                {noCostText ? <Link href="/inventory/rm-costing" className="font-medium text-signal-amber-ink underline decoration-dotted underline-offset-2">{noCostText}</Link> : null}
               </div>
             </dl>
           </div>
-        ) : <p className="py-10 text-center text-[13px] text-muted-foreground">{packQuery.isLoading ? "Loading…" : "No stock value reported for this scope."}</p>}
+        ) : <p className="py-10 text-center text-[13px] text-muted-foreground">{noCostText ? `No stock with a cost for this scope · ${noCostText}.` : "No stock value for this scope."}</p>)}
       </Card>
     ),
     customers: (
@@ -642,31 +679,39 @@ export function CommandCenter({ role, testId, variant = "landing", header }: { r
       {kpiKeys.length ? <section className="stagger grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-3 2xl:grid-cols-4" aria-label="Key figures">
         {kpiKeys.map((key) => {
           const kpi = kpis[key]
-          const failed = (key in { orderBook: 1, bookedValue: 1, dispatchedValue: 1, expired: 1, holdQty: 1 } && salesQuery.isError) || (["activeCards", "overdue", "blocked", "qcHolds", "dispatchReady"].includes(key) && jobsQuery.isError) || (!["orderBook", "bookedValue", "dispatchedValue", "expired", "holdQty", "activeCards", "overdue", "blocked", "qcHolds", "dispatchReady"].includes(key) && (packQuery.isError || !packReadable))
-          const loading = !kpi.ready && !failed
+          const source = KPI_SOURCE[key]
+          const sourceQuery = source === "pack" ? packQuery : source === "jobs" ? jobsQuery : salesQuery
+          // A failed part shows "Couldn't load · Retry" with its reason; while loading the card says "Loading…".
+          const error = source === "pack" ? kpi.error || null : sourceQuery.isError ? partErrorReason(sourceQuery.error) : null
+          const loading = !error && sourceQuery.isLoading
           return (
             <MetricCard
               key={key}
               label={kpi.label}
-              value={failed ? "Not reported" : loading ? "…" : kpi.value}
-              detail={failed ? "Source unavailable — not shown as zero" : kpi.detail}
+              value={kpi.ready === false ? "—" : kpi.value}
+              detail={kpi.detail}
               icon={kpi.icon}
               tone={kpi.tone}
               href={kpi.href}
-              spark={!failed && kpi.spark && kpi.spark.some(Boolean) ? kpi.spark : undefined}
-              progress={!failed && !loading ? kpi.progress ?? null : null}
+              info={kpi.info}
+              error={error}
+              loading={loading}
+              onRetry={() => void sourceQuery.refetch()}
+              spark={!error && !loading && kpi.spark && kpi.spark.some(Boolean) ? kpi.spark : undefined}
+              progress={!error && !loading ? kpi.progress ?? null : null}
             />
           )
         })}
       </section> : null}
+      {kpiKeys.length && packReadable ? <DataLine notes={dataNotes(pack.meta)} className="-mt-2" /> : null}
 
       {analytics || ownerTabs ? (
         <section className="erp-panel rounded-xl p-4 sm:p-5" aria-label="Health gauges">
           <div className="mb-2 flex items-center justify-between"><h3 className="text-[14.5px] font-semibold tracking-tight">Operating health</h3><span className="text-[12px] text-muted-foreground">{dayjs(range.start_date).format("D MMM")} – {dayjs(range.end_date).format("D MMM")}</span></div>
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-            <RadialGauge label="On time, in full" value={pack.sales?.summary?.closed_orders ? Number(pack.sales.summary.otif_percent) : null} detail={`${num(pack.sales?.summary?.closed_orders)} closed orders`} color="hsl(var(--chart-3))" />
-            <RadialGauge label="Schedule adherence" value={packReady ? Number(pack.production?.summary?.schedule_adherence_percent || 0) : null} detail="Stages on their planned day" color="hsl(var(--chart-6))" />
-            <RadialGauge label="QC pass rate" value={pack.quality?.summary?.has_inspection_data ? Number(pack.quality.summary.pass_rate) : null} detail={`${num(pack.quality?.summary?.checked)} inspections`} color="hsl(var(--chart-7))" />
+            <RadialGauge label="On time, in full" value={otifShown ? Number(salesSum.otif_percent) : null} detail={partErr(S, "otif_percent") ? "Couldn't load" : `${num(otifMeasured)} closed orders measured`} color="hsl(var(--chart-3))" />
+            <RadialGauge label="Schedule adherence" value={isNum(prodSum.schedule_adherence_percent) ? Number(prodSum.schedule_adherence_percent) : null} detail={partErr(P, "schedule_adherence_percent") ? "Couldn't load" : "Planned slots done in their own slot"} color="hsl(var(--chart-6))" />
+            <RadialGauge label="QC pass rate" value={qcSum.has_inspection_data && isNum(qcSum.pass_rate) ? Number(qcSum.pass_rate) : null} detail={partErr(Q, "pass_rate") ? "Couldn't load" : `${num(qcSum.checked)} inspections`} color="hsl(var(--chart-7))" />
             <RadialGauge label="Order book delivered" value={Number(salesAggregates?.booked_value) ? (Number(salesAggregates?.dispatched_value || 0) / Number(salesAggregates.booked_value)) * 100 : null} detail="Dispatched ÷ booked value" color="hsl(var(--chart-1))" />
           </div>
         </section>
@@ -728,16 +773,20 @@ export function CommandCenter({ role, testId, variant = "landing", header }: { r
         {analytics ? (
           <Card title="Exception streams" subtitle="Live counts behind the attention list">
             <dl className="divide-y divide-border overflow-hidden rounded-lg border border-border text-[13px]">
-              {[
-                ["Late customer orders", Number(pack.sales?.summary?.delayed_orders || 0), "/reports/sales"],
-                ["Blocked job cards", Number(pack.production?.summary?.blocked_jobs || 0), "/reports/operations"],
-                ["Active QC holds", Number(pack.headline?.active_qc_holds || 0), "/reports/quality"],
-                ["Materials below reorder", Number(inv.low_stock_count || 0), "/inventory/stock-alerts"],
-                ["Expired sales orders", Number(salesAggregates?.expired_open_count || 0), "/sales-orders"],
-              ].map(([label, value, href]) => (
-                <Link key={String(label)} href={String(href)} className="flex items-center justify-between gap-3 px-3 py-2.5 transition-colors hover:bg-foreground/[.025]">
+              {([
+                ["Late customer orders", salesSum.delayed_orders, "/reports/sales", packQuery],
+                ["Blocked job cards", prodSum.blocked_jobs, "/reports/operations", packQuery],
+                ["Active QC holds", pack.headline?.active_qc_holds ?? qcSum.active_holds, "/reports/quality", packQuery],
+                ["Materials below reorder", inv.low_stock_count, "/inventory/stock-alerts", packQuery],
+                ["Expired sales orders", salesAggregates?.expired_open_count, "/sales-orders", salesQuery],
+              ] as Array<[string, unknown, string, { isLoading: boolean }]>).map(([label, value, href, source]) => (
+                <Link key={label} href={href} className="flex min-h-11 items-center justify-between gap-3 px-3 py-2.5 transition-colors hover:bg-foreground/[.025]">
                   <dt className="text-foreground/85">{label}</dt>
-                  <dd className={cn("rounded-full px-2 py-0.5 text-[12px] font-semibold tabular-nums", Number(value) ? "bg-signal-amber-soft text-signal-amber-ink" : "bg-signal-emerald-soft text-signal-emerald-ink")}>{num(Number(value))}</dd>
+                  {isNum(value) ? (
+                    <dd className={cn("rounded-full px-2 py-0.5 text-[12px] font-semibold tabular-nums", value ? "bg-signal-amber-soft text-signal-amber-ink" : "bg-signal-emerald-soft text-signal-emerald-ink")}>{num(value)}</dd>
+                  ) : (
+                    <dd className={cn("text-[12px] font-medium", source.isLoading ? "text-muted-foreground" : "text-signal-rose-ink")}>{source.isLoading ? "Loading…" : "Couldn't load"}</dd>
+                  )}
                 </Link>
               ))}
             </dl>
