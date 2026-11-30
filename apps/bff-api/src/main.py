@@ -273,6 +273,12 @@ app.include_router(_gate.router, prefix="/api/gate", tags=["Gate"])
 app.include_router(_gate.public_router, prefix="/api/public/visit", tags=["Gate public"])
 from src.routes import transport as _transport  # noqa: E402  Transport & vehicle maintenance (R3, 2026-11-29)
 app.include_router(_transport.router, prefix="/api/transport", tags=["Transport"])
+# 30 Nov Stream D: sidebar — My shortcuts saved to the login, and the Ctrl K record search.
+from src.routes import preferences as _preferences  # noqa: E402
+from src.routes import record_search as _record_search  # noqa: E402
+app.include_router(_preferences.router, prefix="/api/auth", tags=["Preferences"])
+app.include_router(_record_search.router, prefix="/api/search", tags=["Search"])
+# end 30 Nov Stream D
 
 
 @app.get("/")

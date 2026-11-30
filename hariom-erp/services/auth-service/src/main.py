@@ -18,6 +18,10 @@ app.include_router(users.router)
 app.include_router(notifications.router)
 app.include_router(audit_events.router)
 app.include_router(plants.router)
+# 30 Nov Stream D: My shortcuts saved to the login (user_preferences, created by create_all below).
+from .routers import preferences as _preferences  # noqa: E402
+app.include_router(_preferences.router)
+# end 30 Nov Stream D
 
 models.Base.metadata.create_all(bind=engine)
 
