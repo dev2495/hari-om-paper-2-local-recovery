@@ -14,6 +14,8 @@ import { Field, MessageBar, ProcurementShell, WorkPanel, areaClass, fieldClass, 
 import { EmptyQueryState, ErrorState, LoadingState } from "@/components/workspace/query-state"
 import { useInventoryItems } from "@/hooks/use-inventory"
 import { useVendors } from "@/hooks/use-master-data"
+import { useVendorMaterialScope } from "@/hooks/use-vendor-materials"
+import { LastRateHint, NoLinksHint, NotSuppliedHint, VendorMaterialSelect } from "@/components/procurement/vendor-material-select"
 import { useCreateOpenOrder, useOpenOrder, usePurchaseSettings, useUpdateOpenOrder } from "@/hooks/use-open-orders"
 import type { OpenOrderInput } from "@/lib/api-open-orders"
 import { apiErrorText } from "@/lib/api-rm-calendar"
@@ -87,6 +89,8 @@ export function OpenOrderForm({ orderId }: { orderId?: string }) {
   }, [existing])
 
   const vendor = vendors.find((row) => String(row.id) === header.supplier_id)
+  // The vendor's own materials first, "Show all" and the link prompt (30 Nov 2026, plan section 3).
+  const materialScope = useVendorMaterialScope(header.supplier_id || null)
   const setLine = (key: string, patch: Partial<LineDraft>) => setLines((current) => current.map((line) => (line.key === key ? { ...line, ...patch } : line)))
   const total = Number(header.total_qty_kg || 0)
   const linesKg = lines.reduce((sum, line) => sum + Number(line.qty_kg || 0), 0)
@@ -196,6 +200,7 @@ export function OpenOrderForm({ orderId }: { orderId?: string }) {
 
       <WorkPanel title="Materials" description="One line per paper grade. Rate and quantity may stay blank (they print as –); a rate is needed before a dated PO from it is approved."
         action={<button type="button" className={secondaryButton} onClick={() => setLines((current) => [...current, emptyLine()])}><Plus className="h-4 w-4" aria-hidden="true" />Add material</button>}>
+        <NoLinksHint scope={materialScope} className="mb-3" />
         {itemsQuery.isError ? <MessageBar tone="error">Materials could not be loaded: {apiErrorText(itemsQuery.error)}</MessageBar> : null}
         <div className="space-y-3">
           {lines.map((line, index) => {
@@ -209,13 +214,15 @@ export function OpenOrderForm({ orderId }: { orderId?: string }) {
                 </div>
                 <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,2fr)_repeat(5,minmax(0,1fr))]">
                   <Field label="Material">
-                    <select className={input} value={line.item_id} onChange={(event) => setLine(line.key, { item_id: event.target.value })} aria-label={`Line ${index + 1} material`}>
-                      <option value="">{itemsQuery.isLoading ? "Loading materials…" : "Pick the paper grade"}</option>
-                      {items.map((row) => <option key={row.id} value={row.id}>{row.item_code} · {row.name}{String(row.type) === "RAW_PAPER" ? "" : ` (${String(row.type || "").replaceAll("_", " ").toLowerCase()})`}</option>)}
-                    </select>
+                    <VendorMaterialSelect scope={materialScope} items={items} vendorName={vendor?.name || existing?.supplier_name} className={input} value={line.item_id}
+                      ariaLabel={`Line ${index + 1} material`} placeholder={itemsQuery.isLoading ? "Loading materials…" : "Pick the paper grade"}
+                      optionLabel={(row) => `${row.item_code} · ${row.name}${String(row.type) === "RAW_PAPER" ? "" : ` (${String(row.type || "").replaceAll("_", " ").toLowerCase()})`}`}
+                      onChange={(itemId) => setLine(line.key, { item_id: itemId })} />
+                    <NotSuppliedHint scope={materialScope} item={item} vendorName={vendor?.name || existing?.supplier_name} />
                   </Field>
                   <Field label="Rate · ₹ / kg" hint="optional">
                     <input type="number" min="0" step="0.01" inputMode="decimal" className={num} value={line.rate} onChange={(event) => setLine(line.key, { rate: event.target.value })} aria-label={`Line ${index + 1} rate in rupees per kg`} placeholder="–" />
+                    <LastRateHint scope={materialScope} itemId={line.item_id} />
                   </Field>
                   <Field label="Quantity · kg" hint="optional">
                     <input type="number" min="0" step="1" inputMode="decimal" className={num} value={line.qty_kg} onChange={(event) => setLine(line.key, { qty_kg: event.target.value })} aria-label={`Line ${index + 1} quantity in kg`} placeholder="–" />

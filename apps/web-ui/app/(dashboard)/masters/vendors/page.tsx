@@ -30,6 +30,7 @@ import {
   useVendors,
 } from "@/hooks/use-master-data"
 import { GST_STATES, fromGstin, gstinError, stateName, vendorAddress, vendorFormErrors } from "@/lib/party-formats"
+import { NewVendorMaterials, VendorMaterialsPanel, useLinkNewVendorMaterials } from "@/components/master/vendor-materials-panel"
 
 type Vendor = {
   id: string
@@ -175,6 +176,9 @@ function VendorsBody() {
   const [showFieldErrors, setShowFieldErrors] = useState(false)
 
   const [confirmKind, setConfirmKind] = useState<null | "deactivate" | "delete">(null)
+  // Materials ticked on "+ New vendor" (30 Nov 2026, plan section 3): linked right after the vendor is created.
+  const [newMaterials, setNewMaterials] = useState<Set<string>>(new Set())
+  const linkNewMaterials = useLinkNewVendorMaterials()
   const [confirmBusy, setConfirmBusy] = useState(false)
 
   const vendors: Vendor[] = useMemo(
@@ -216,6 +220,7 @@ function VendorsBody() {
   const openCreate = () => {
     setEditingId(null)
     setForm(emptyForm())
+    setNewMaterials(new Set())
     setFormError(null)
     setShowFieldErrors(false)
     setFormMode("create")
@@ -290,7 +295,16 @@ function VendorsBody() {
           })
         }
         if (vendorId) setSelectedId(vendorId)
-        showToast("Vendor created", "success")
+        if (vendorId && newMaterials.size) {
+          try {
+            await linkNewMaterials(String(vendorId), newMaterials)
+          } catch (err) {
+            showToast(`Vendor created, but its materials were not linked: ${errorMessage(err)}. Link them on the Materials tab.`, "error")
+            setFormMode(null)
+            return
+          }
+        }
+        showToast(newMaterials.size ? `Vendor created with ${newMaterials.size} ${newMaterials.size === 1 ? "material" : "materials"}` : "Vendor created", "success")
       }
       setFormMode(null)
     } catch (err) {
@@ -599,6 +613,11 @@ function VendorsBody() {
               content: <VendorOverview vendor={selectedVendor} />,
             },
             {
+              key: "materials",
+              label: "Materials",
+              content: <VendorMaterialsPanel vendor={selectedVendor} />,
+            },
+            {
               key: "contacts",
               label: "Contacts",
               count: contacts.length,
@@ -713,6 +732,12 @@ function VendorsBody() {
           creating={formMode === "create"}
           sameGstin={vendors.find((v) => v.gst_no && v.gst_no === form.gst_no.replace(/\s+/g, "").toUpperCase() && (formMode === "create" || v.id !== editingId)) || null}
         />
+        {formMode === "create" ? (
+          <section className="mt-4 space-y-2 border-t border-border pt-4">
+            <h3 className="text-[12.5px] font-semibold text-foreground">Materials this vendor supplies</h3>
+            <NewVendorMaterials selected={newMaterials} onChange={setNewMaterials} />
+          </section>
+        ) : null}
         {formError ? (
           <p role="alert" className="mt-3 flex items-start gap-1.5 rounded-lg border border-signal-rose-line bg-signal-rose-soft px-3 py-2 text-xs font-medium text-signal-rose-ink">
             <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />

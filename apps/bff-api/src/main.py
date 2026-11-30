@@ -273,6 +273,10 @@ app.include_router(_gate.router, prefix="/api/gate", tags=["Gate"])
 app.include_router(_gate.public_router, prefix="/api/public/visit", tags=["Gate public"])
 from src.routes import transport as _transport  # noqa: E402  Transport & vehicle maintenance (R3, 2026-11-29)
 app.include_router(_transport.router, prefix="/api/transport", tags=["Transport"])
+# 30 Nov Stream A: vendor materials (masters + last rate + day-one seed) and the oven batch time from the floor log.
+from src.routes import vendor_materials as _vendor_materials  # noqa: E402
+app.include_router(_vendor_materials.router, prefix="/api/master", tags=["Vendor materials"])
+app.include_router(_vendor_materials.oven_router, prefix="/api/production", tags=["Production"])
 
 
 @app.get("/")

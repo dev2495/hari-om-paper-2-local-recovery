@@ -31,6 +31,10 @@ app.include_router(shop_floor.holiday_router)
 app.include_router(shop_floor.reason_router)
 app.include_router(common_masters.router)
 
+# 30 Nov Stream A: materials each vendor supplies (new table vendor_material_link, made by create_all below).
+from .routers import vendor_materials  # noqa: E402
+app.include_router(vendor_materials.router)
+
 # Base table creation for fresh environments.
 models.Base.metadata.create_all(bind=engine)
 
