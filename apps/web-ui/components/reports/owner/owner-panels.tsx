@@ -191,11 +191,39 @@ export function OwnerPanels({ pack, st, period, agg, aggState, jobs, jobsState, 
   // ── plants side by side ───────────────────────────────────────────────────────────────────────
   const plantRows = s.plants
 
+  // ── phone section headers: one line each (the panels fold below sm) ──────────────────────────
+  const known = (state: PartState, text: string) => (state.loading ? "Loading…" : state.error ? "Couldn't load" : text)
+  const packState = st()
+  const streamTotal = streams.reduce((total, row) => total + (row.value || 0), 0)
+  const outputPacked = prodSeries.reduce((total, row) => total + Number(row.packing_qty || 0), 0)
+  const pipelineCards = FLOW_STAGES.reduce((total, stage) => total + (stage.key === "DISPATCH" ? atGate ?? pipeline.get("DISPATCH") ?? 0 : pipeline.get(stage.key) || 0), 0)
+  const otifNow = figure(pack, "otif_percent")
+  const qcNow = figure(pack, "qc_pass_percent")
+  const stockNow = figure(pack, "inventory_value")
+  const sum = {
+    flow: known(packState, dispatchValue === null ? `Nothing dispatched in ${tag}` : `${inrWords(dispatchValue)} dispatched in ${tag}`),
+    needs: known(packState, needs.length ? `${num(needs.length)} to decide · ${needs[0].title}` : "Nothing waits for you"),
+    health: known(packState, `On time ${otifNow === null ? "not measured" : pct(otifNow)} · QC pass ${qcNow === null ? "not measured" : pct(qcNow)}`),
+    streams: known(packState, streamTotal ? `${num(streamTotal)} open across ${num(streams.length)} lists` : "None open"),
+    book: known(aggState, booked ? `${inrWords(booked)} booked · ${inrWords(Number(agg.dispatched_value || 0))} dispatched` : "Nothing booked yet"),
+    bookStatus: known(aggState, `${qty(agg.total_order_count, "orders")} by where they are`),
+    customers: known(aggState, topCustomers.length ? `${customerNames.get(String(topCustomers[0].customer_id)) || topCustomers[0].customer_name || "Customer"} · ${inrWords(Number(topCustomers[0].open_value || 0))}` : "No open order value"),
+    output: known(packState, `${qty(outputPacked, "pcs")} packed in ${tag}`),
+    openWork: known(packState, `${qty(pipelineCards, "cards")} on the route${figure(pack, "blocked_jobs") ? ` · ${num(figure(pack, "blocked_jobs"))} stopped` : ""}`),
+    cards: known(jobsState, `${num(openCards)} open · ${num(jobs.completed_cards)} completed`),
+    machines: known(packState, use.measured === false ? "Not measured" : figure(pack, "machine_use_percent") === null ? "Not measured" : `${pct(figure(pack, "machine_use_percent"))} of shift hours`),
+    inspection: known(packState, `${qty(figure(pack, "qc_checked"), "checks")} · ${num(figure(pack, "qc_failed"))} failed`),
+    stock: known(packState, stockNow === null ? "No stock with a cost" : `${inrWords(stockNow)} in stock`),
+    material: known(packState, !items.length ? "Nothing issued this month yet" : allCounted ? `All ${num(active)} counted` : `Count needed for ${num(Math.max(0, active - counted))} of ${num(active)}`),
+    plants: known(packState, plantRows.length > 1 ? `${num(plantRows.length)} plants` : plantName || "This plant"),
+  }
+
   return (
     <>
       <ReportGrid wide>
         <ReportPanel
           title="Order flow"
+          collapse={{ key: "owner-order-flow", defaultOpen: true, summary: sum.flow }}
           hint={<><ScopeTag scope="period" label={tag} className="mr-1.5 align-[1px]" />Per {period.granularity}. One unit at a time: switch between ₹, pieces and orders.</>}
           action={{ href: `/reports/sales?${pq}`, label: "Sales" }}
           state={st("sales.series")}
@@ -214,7 +242,7 @@ export function OwnerPanels({ pack, st, period, agg, aggState, jobs, jobsState, 
           </dl>
         </ReportPanel>
 
-        <ReportPanel title="Needs your decision" hint="Most urgent first. Each line opens its list." action={{ href: `/reports/exceptions?${pq}`, label: "All exceptions" }} state={st()} skeletonHeight={250}>
+        <ReportPanel title="Needs your decision" collapse={{ key: "owner-needs", defaultOpen: true, summary: sum.needs }} hint="Most urgent first. Each line opens its list." action={{ href: `/reports/exceptions?${pq}`, label: "All exceptions" }} state={st()} skeletonHeight={250}>
           {needs.length ? (
             <ul className="-mx-2 space-y-0.5" data-testid="owner-needs">{needs.map((item) => <NeedLine key={item.kind} item={item} />)}</ul>
           ) : (
@@ -227,7 +255,7 @@ export function OwnerPanels({ pack, st, period, agg, aggState, jobs, jobsState, 
       </ReportGrid>
 
       <ReportGrid wide>
-        <ReportPanel title="Operating health" hint={<><ScopeTag scope="period" label={tag} className="mr-1.5 align-[1px]" />Against the targets (the tick on each ring); vs {period.compareLabel} under each.</>}>
+        <ReportPanel title="Operating health" collapse={{ key: "owner-health", summary: sum.health }} hint={<><ScopeTag scope="period" label={tag} className="mr-1.5 align-[1px]" />Against the targets (the tick on each ring); vs {period.compareLabel} under each.</>}>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <TargetGauge label="On time, in full" value={figure(pack, "otif_percent")} target={TARGETS.otif} color={CHART.c3} state={st("sales.otif_percent")}
               notMeasured={pack && figure(pack, "otif_percent") === null ? { reason: s.reasons.otif_percent || "No order closed" } : null}
@@ -244,7 +272,7 @@ export function OwnerPanels({ pack, st, period, agg, aggState, jobs, jobsState, 
           </div>
         </ReportPanel>
 
-        <ReportPanel title="Exception streams" hint={<><ScopeTag scope="now" className="mr-1.5 align-[1px]" />Live counts behind Needs your decision.</>} action={{ href: "/reports/exceptions", label: "Exceptions" }}>
+        <ReportPanel title="Exception streams" collapse={{ key: "owner-streams", summary: sum.streams }} hint={<><ScopeTag scope="now" className="mr-1.5 align-[1px]" />Live counts behind Needs your decision.</>} action={{ href: "/reports/exceptions", label: "Exceptions" }}>
           <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border text-[13px]" data-testid="owner-streams">
             {streams.map((row) => (
               <li key={row.key}>
@@ -267,7 +295,7 @@ export function OwnerPanels({ pack, st, period, agg, aggState, jobs, jobsState, 
       </ReportGrid>
 
       <ReportGrid cols={3}>
-        <ReportPanel title="Where the order book stands" hint={<><ScopeTag scope="now" className="mr-1.5 align-[1px]" />{booked ? `${inrWords(booked)} booked across all orders to date` : "All orders to date, in ₹"}</>}
+        <ReportPanel title="Where the order book stands" collapse={{ key: "owner-book", summary: sum.book }} hint={<><ScopeTag scope="now" className="mr-1.5 align-[1px]" />{booked ? `${inrWords(booked)} booked across all orders to date` : "All orders to date, in ₹"}</>}
           action={{ href: "/sales-orders", label: "Orders" }} state={aggState} skeletonHeight={150}>
           <StackedBar format={(value) => inrWords(value)} parts={[
             { label: "Dispatched", value: Number(agg.dispatched_value || 0), color: CHART.c7 },
@@ -285,14 +313,14 @@ export function OwnerPanels({ pack, st, period, agg, aggState, jobs, jobsState, 
           </div>
         </ReportPanel>
 
-        <ReportPanel title="Order book by status" hint={<><ScopeTag scope="now" className="mr-1.5 align-[1px]" />{num(agg.total_order_count)} sales orders, by where they are. Tap a step.</>}
+        <ReportPanel title="Order book by status" collapse={{ key: "owner-book-status", summary: sum.bookStatus }} hint={<><ScopeTag scope="now" className="mr-1.5 align-[1px]" />{num(agg.total_order_count)} sales orders, by where they are. Tap a step.</>}
           action={{ href: "/sales-orders?status=all", label: "Orders" }} state={aggState} skeletonHeight={150}>
           <StackedBar legend={false} format={(value) => qty(value, "orders")} parts={steps.map((step, index) => ({ label: step.label, value: step.value, color: [CHART.c6, CHART.c2, CHART.c1, CHART.c7, CHART.c5][index] }))} />
           <BarList className="mt-3" unit="orders" onRowClick={(key) => router.push(steps.find((step) => step.key === key)?.href || "/sales-orders")}
             rows={steps.map((step, index) => ({ key: step.key, label: step.label, value: step.value, color: [CHART.c6, CHART.c2, CHART.c1, CHART.c7, CHART.c5][index] }))} />
         </ReportPanel>
 
-        <ReportPanel title="Largest open orders by customer" hint={<><ScopeTag scope="now" className="mr-1.5 align-[1px]" />Open order value. Tap a customer for Customer 360.</>}
+        <ReportPanel title="Largest open orders by customer" collapse={{ key: "owner-customers", summary: sum.customers }} hint={<><ScopeTag scope="now" className="mr-1.5 align-[1px]" />Open order value. Tap a customer for Customer 360.</>}
           action={{ href: "/reports/customer-360", label: "Customer 360" }} state={aggState} skeletonHeight={150}>
           <BarList unit="₹" emptyText="No open order value." onRowClick={(id) => router.push(`/reports/customer-360?customer=${encodeURIComponent(id)}`)}
             rows={topCustomers.map((row) => ({ key: String(row.customer_id), label: customerNames.get(String(row.customer_id)) || row.customer_name || "Customer", value: Number(row.open_value || 0) }))} />
@@ -301,7 +329,7 @@ export function OwnerPanels({ pack, st, period, agg, aggState, jobs, jobsState, 
       </ReportGrid>
 
       <ReportGrid wide>
-        <ReportPanel title="Production output by stage" hint={<><ScopeTag scope="period" label={tag} className="mr-1.5 align-[1px]" />Good output per {period.granularity}, each stage in its own unit (never added together).</>}
+        <ReportPanel title="Production output by stage" collapse={{ key: "owner-output", summary: sum.output }} hint={<><ScopeTag scope="period" label={tag} className="mr-1.5 align-[1px]" />Good output per {period.granularity}, each stage in its own unit (never added together).</>}
           action={{ href: `/reports/production?${pq}`, label: "Production" }} state={st("production.series")} skeletonHeight={260}>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {OUTPUT_STAGES.map((stage) => {
@@ -321,7 +349,7 @@ export function OwnerPanels({ pack, st, period, agg, aggState, jobs, jobsState, 
           </div>
         </ReportPanel>
 
-        <ReportPanel title="Where open work is" hint={<><ScopeTag scope="now" className="mr-1.5 align-[1px]" />Open job cards along the route. Tap a stage for its cards.</>}
+        <ReportPanel title="Where open work is" collapse={{ key: "owner-open-work", summary: sum.openWork }} hint={<><ScopeTag scope="now" className="mr-1.5 align-[1px]" />Open job cards along the route. Tap a stage for its cards.</>}
           action={{ href: "/production/job-cards", label: "Job cards" }} state={st("production.active_job_cards")} skeletonHeight={260}>
           <ol className="space-y-1.5" data-testid="owner-flow">
             {FLOW_STAGES.map((stage, index) => {
@@ -350,13 +378,13 @@ export function OwnerPanels({ pack, st, period, agg, aggState, jobs, jobsState, 
       </ReportGrid>
 
       <ReportGrid cols={3}>
-        <ReportPanel title="Open job cards by stage" hint={<><ScopeTag scope="now" className="mr-1.5 align-[1px]" />{num(openCards)} open · {num(jobs.completed_cards)} completed. Tap a stage.</>}
+        <ReportPanel title="Open job cards by stage" collapse={{ key: "owner-cards", summary: sum.cards }} hint={<><ScopeTag scope="now" className="mr-1.5 align-[1px]" />{num(openCards)} open · {num(jobs.completed_cards)} completed. Tap a stage.</>}
           action={{ href: "/production/job-cards", label: "Job cards" }} state={jobsState} skeletonHeight={170}>
           <BarList unit="cards" emptyText="No open job cards." onRowClick={(stage) => router.push(`/production/job-cards?stage=${stage}`)}
             rows={stageCounts.map((row: any) => ({ key: String(row.stage), label: stageWords(row.stage), value: Number(row.count), color: STAGE_COLORS[String(row.stage).toUpperCase()] || CHART.c1, detail: openCards ? `${pct((Number(row.count) / openCards) * 100, 0)} of open cards` : undefined }))} />
         </ReportPanel>
 
-        <ReportPanel title="Machine use" hint={<><ScopeTag scope="period" label={tag} className="mr-1.5 align-[1px]" />Run hours ÷ available shift hours (24 h a day), per machine.</>}
+        <ReportPanel title="Machine use" collapse={{ key: "owner-machine-use", summary: sum.machines }} hint={<><ScopeTag scope="period" label={tag} className="mr-1.5 align-[1px]" />Run hours ÷ available shift hours (24 h a day), per machine.</>}
           action={{ onClick: () => onOpen("machines"), label: "Per machine" }} state={st("production.avg_machine_utilization_percent")} skeletonHeight={170}>
           {use.measured === false ? (
             <div className="space-y-3">
@@ -374,7 +402,7 @@ export function OwnerPanels({ pack, st, period, agg, aggState, jobs, jobsState, 
           )}
         </ReportPanel>
 
-        <ReportPanel title="Inspection results" hint={<><ScopeTag scope="period" label={tag} className="mr-1.5 align-[1px]" />Checks passed and failed per {period.granularity}.</>}
+        <ReportPanel title="Inspection results" collapse={{ key: "owner-inspection", summary: sum.inspection }} hint={<><ScopeTag scope="period" label={tag} className="mr-1.5 align-[1px]" />Checks passed and failed per {period.granularity}.</>}
           action={{ href: `/reports/quality?${pq}`, label: "Quality" }} state={st("quality.series")} skeletonHeight={170}>
           <ReportBarChart data={qualitySeries} x="bucket" granularity={period.granularity} unit="checks" height={150}
             series={[{ key: "passed", label: "Passed", color: CHART.good, stack: "q" }, { key: "failed", label: "Failed", color: CHART.bad, stack: "q" }]}
@@ -390,7 +418,7 @@ export function OwnerPanels({ pack, st, period, agg, aggState, jobs, jobsState, 
       </ReportGrid>
 
       <ReportGrid cols={2}>
-        <ReportPanel title="Inventory mix" hint={<><ScopeTag scope="now" className="mr-1.5 align-[1px]" />{figure(pack, "inventory_value") !== null ? `${inrWords(figure(pack, "inventory_value"))} by material type, ₹ only` : "Stock value by material type, ₹ only"}</>}
+        <ReportPanel title="Inventory mix" collapse={{ key: "owner-stock-mix", summary: sum.stock }} hint={<><ScopeTag scope="now" className="mr-1.5 align-[1px]" />{figure(pack, "inventory_value") !== null ? `${inrWords(figure(pack, "inventory_value"))} by material type, ₹ only` : "Stock value by material type, ₹ only"}</>}
           action={{ onClick: () => onOpen("stock"), label: "Details" }} state={st("inventory.total_value")} skeletonHeight={140}>
           {byType.length ? (
             <StackedBar format={(value) => inrWords(value)} parts={byType.map((row, index) => ({ label: row.label || row.type, value: Number(row.value_inr), color: TYPE_COLORS[index % TYPE_COLORS.length] }))} />
@@ -403,7 +431,7 @@ export function OwnerPanels({ pack, st, period, agg, aggState, jobs, jobsState, 
           </div>
         </ReportPanel>
 
-        <ReportPanel title={`Material check${v.month ? `, ${new Date(`${v.month}-01T00:00:00+05:30`).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "Asia/Kolkata" })}` : ""}`}
+        <ReportPanel collapse={{ key: "owner-material-check", summary: sum.material }} title={`Material check${v.month ? `, ${new Date(`${v.month}-01T00:00:00+05:30`).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "Asia/Kolkata" })}` : ""}`}
           hint="Issued from stores vs what the recipes say vs the month-end count. A gap is judged only once the count is in." action={{ href: `/reports/variance?${pq}`, label: "Material check" }}
           state={st("variance.ledger_kg")} skeletonHeight={140}>
           {items.length && !allCounted ? (
@@ -427,7 +455,7 @@ export function OwnerPanels({ pack, st, period, agg, aggState, jobs, jobsState, 
         </ReportPanel>
       </ReportGrid>
 
-      <ReportPanel id="plants" title="Plants side by side" hint={allPlants ? "Every plant you can see. Stock and orders are now; dispatched and on time follow the period. A blank is a part that could not be loaded, never 0." : `${plantName || "This plant"} only. Pick All plants at the top to compare plants.`}
+      <ReportPanel id="plants" collapse={{ key: "owner-plants", summary: sum.plants }} title="Plants side by side" hint={allPlants ? "Every plant you can see. Stock and orders are now; dispatched and on time follow the period. A blank is a part that could not be loaded, never 0." : `${plantName || "This plant"} only. Pick All plants at the top to compare plants.`}
         state={st()} skeletonHeight={160}>
         {plantRows.length > 1 ? (
           <div className="space-y-4">

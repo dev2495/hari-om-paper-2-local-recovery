@@ -79,12 +79,33 @@
   .rf-touch { min-height: 44px; }
 }
 
+/* ── phone sections (ReportPanel collapse): fold to the header below sm; height + opacity, off when reduced ── */
+.rf-collapse-chev { transition: transform 220ms var(--ease-workspace); }
+@media (max-width: 639px) {
+  .rf-collapse-body { display: grid; grid-template-rows: 1fr; opacity: 1; }
+  /* 8 px of room each side so rows that bleed (-mx-2) and focus rings are not cut by the fold */
+  .rf-collapse-inner { min-height: 0; overflow: hidden; margin: 0 -8px; padding: 0 8px; }
+  .rf-collapse-pad { padding-top: 12px; }
+  .rf-collapse-title { display: none; }
+  .rf-collapse[data-open="false"] > .rf-collapse-body { grid-template-rows: 0fr; opacity: 0; visibility: hidden; }
+  .rf-collapse[data-animate="true"] > .rf-collapse-body { transition: grid-template-rows 280ms var(--ease-workspace), opacity 220ms ease, visibility 280ms; }
+  .rf-collapse[data-open="true"] .rf-collapse-chev { transform: rotate(180deg); }
+  /* a folded tile row: smaller padding and value, a short sparkline (KpiRow dense) */
+  .rf-kpi-row-dense { gap: 8px; }
+  .rf-kpi-row-dense .rf-kpi { padding: 7px 10px 8px; }
+  .rf-kpi-row-dense .rf-kpi-value { font-size: 18px; line-height: 24px; }
+  .rf-kpi-row-dense .rf-kpi-body { min-height: 40px; margin-top: 2px; }
+  .rf-kpi-row-dense .rf-kpi-detail { font-size: 11.5px; line-height: 16px; }
+  .rf-kpi-row-dense .rf-kpi-visual { padding-top: 3px; }
+  .rf-kpi-row-dense .rf-kpi-visual svg { height: 12px !important; }
+}
+
 /* ── reduced motion: instant ─────────────────────────────────────────────────────────────────── */
 @media (prefers-reduced-motion: reduce) {
   .rf-reveal, .rf-reveal.is-in, .rf-stagger > *, .rf-stagger.is-in > *, .rf-swap, .rf-spark-line, .rf-spark-area, .rf-bar-x, .rf-bar-y, .rf-ring-arc,
   .rf-backdrop, .rf-drawer { animation: none !important; opacity: 1; transform: none; }
   .rf-stagger:not(.is-in) > * { opacity: 1; }
-  .rf-lift, .rf-lift:hover, .rf-seg-indicator, .rf-tab-indicator, .rf-refresh, .rf-row { transition: none !important; transform: none; }
+  .rf-lift, .rf-lift:hover, .rf-seg-indicator, .rf-tab-indicator, .rf-refresh, .rf-row, .rf-collapse-body, .rf-collapse-chev { transition: none !important; transform: none; }
 }
 
 /* ── print: A4, no motion, no navigation, no buttons ─────────────────────────────────────────── */
@@ -105,4 +126,9 @@
   .rf-page .rf-table thead th { position: static !important; }
   .rf-page .rf-cards { display: none !important; }
   .rf-page .rf-table-desktop { display: block !important; }
+  .rf-collapse-toggle { display: none !important; }
+  .rf-collapse-title { display: block !important; }
+  .rf-collapse > .rf-collapse-body { display: block !important; opacity: 1 !important; visibility: visible !important; }
+  .rf-collapse-inner { overflow: visible !important; margin: 0 !important; padding: 0 !important; }
+  .rf-collapse-pad { padding-top: 0 !important; }
 }

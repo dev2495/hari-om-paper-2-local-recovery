@@ -195,7 +195,7 @@ export function OwnerPack({ embedded = false }: { embedded?: boolean }) {
           </p>
 
           <KpiGroup title="Orders & money" hint={`₹ in lakh and crore; tap for the orders. ${tag} figures compare with ${vs}.`}>
-            <KpiRow cols={6}>
+            <KpiRow cols={6} dense>
               <KpiTile testId="kpi-order-book" label="Open order book" scope="now" format="inr" value={agg.open_order_book_value} state={aggState}
                 detail={<><b>{num(figure(pack, "open_orders") ?? agg.open_order_count)}</b> open orders · <b>{qty(agg.open_qty, "pcs")}</b></>}
                 note={figure(pack, "approval_queue") ? `${num(figure(pack, "approval_queue"))} waiting for approval` : undefined} noteTone="warn"
@@ -223,7 +223,7 @@ export function OwnerPack({ embedded = false }: { embedded?: boolean }) {
           </KpiGroup>
 
           <KpiGroup title="Floor" hint="Each stage in its own unit; machine use only from timed runs.">
-            <KpiRow cols={6}>
+            <KpiRow cols={6} dense>
               <KpiTile testId="kpi-packed" label="Packed in period" scope="period" periodTag={tag} unit="pcs" value={packed} state={st("production.packed_qty")}
                 detail="Boxes packed, plus the packing form on older cards" compare={{ label: vs, previous: before(pack, "packed_qty") }}
                 info={info("packed_qty", "production")} href={`/reports/production?${pq}`} visual={spark(seriesOf(prodSeries, "packing_qty"), `Packed pieces per ${period.granularity}`, CHART.c1)} />
@@ -246,7 +246,7 @@ export function OwnerPack({ embedded = false }: { embedded?: boolean }) {
           </KpiGroup>
 
           <KpiGroup title="Quality & stock" hint="QC pass rate against the 95% target; stock in ₹ only, items with no cost named.">
-            <KpiRow cols={4}>
+            <KpiRow cols={4} dense>
               <KpiTile testId="kpi-qc-pass" label="QC pass rate" scope="period" periodTag={tag} format="percent" value={qcPass} state={st("quality.pass_rate")}
                 notMeasured={pack && qcPass === null ? { reason: s.reasons.qc_pass_percent || `No inspection passed or failed in ${tag}` } : null}
                 detail={<><b>{num(qcChecked)}</b> checked · <b>{num(qcFailed)}</b> failed · target {TARGETS.qcPass}%</>} tone={qcPass !== null && qcPass < TARGETS.qcPass ? "warn" : null}

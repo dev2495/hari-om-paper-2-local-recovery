@@ -146,7 +146,7 @@ export function KpiTile({
         <p className="min-w-0 text-[11.5px] font-semibold leading-tight text-muted-foreground max-sm:line-clamp-2 sm:truncate" title={label}>{label}</p>
         {info ? <KpiInfo label={label} spec={info} className="pointer-events-auto relative z-10 ml-auto" /> : null}
       </div>
-      <div className="pointer-events-none relative z-[1] mt-1 min-h-[52px]">
+      <div className="rf-kpi-body pointer-events-none relative z-[1] mt-1 min-h-[52px]">
         {loading ? (
           <div role="status" aria-label={`${label}: loading`}>
             <Skeleton className="mt-1 h-6 w-28 rounded-md" />
@@ -158,11 +158,11 @@ export function KpiTile({
           <div className="pointer-events-auto relative z-10"><NotMeasured compact {...notMeasured} /></div>
         ) : (
           <>
-            <p className={cn("whitespace-nowrap text-[21px] font-bold leading-7 tracking-tight tabular-nums", tone === "alert" && "text-signal-rose-ink")}>
+            <p className={cn("rf-kpi-value whitespace-nowrap text-[21px] font-bold leading-7 tracking-tight tabular-nums", tone === "alert" && "text-signal-rose-ink")}>
               {parts ? parts.main : "—"}
               {parts && shownUnit ? <small className="ml-1 text-[12.5px] font-semibold text-muted-foreground">{shownUnit}</small> : null}
             </p>
-            {detail ? <div className="text-[12px] leading-5 text-muted-foreground [&_b]:font-semibold [&_b]:text-foreground">{detail}</div> : null}
+            {detail ? <div className="rf-kpi-detail text-[12px] leading-5 text-muted-foreground [&_b]:font-semibold [&_b]:text-foreground">{detail}</div> : null}
             {compare && measured ? <CompareLine current={Number(value)} compare={compare} format={format} unit={unit} /> : null}
             {note ? (
               <p className={cn("text-[11.5px] font-semibold", noteTone === "warn" ? "text-signal-amber-ink" : noteTone === "alert" ? "text-signal-rose-ink" : "text-muted-foreground")}>{note}</p>
@@ -170,14 +170,14 @@ export function KpiTile({
           </>
         )}
       </div>
-      {visual && measured ? <div className="pointer-events-none relative z-[1] mt-auto pt-1.5">{visual}</div> : null}
+      {visual && measured ? <div className="rf-kpi-visual pointer-events-none relative z-[1] mt-auto pt-1.5">{visual}</div> : null}
     </div>
   )
 }
 
 /** 4 to 6 tiles, the most important first: 2 across on a phone, 3 on a laptop, all on a wide screen. */
-export function KpiRow({ children, cols = 6, className }: { children: ReactNode; cols?: 3 | 4 | 5 | 6; className?: string }) {
+export function KpiRow({ children, cols = 6, dense, className }: { children: ReactNode; cols?: 3 | 4 | 5 | 6; /** Compact tiles below `sm` (smaller padding and value, short sparkline). */ dense?: boolean; className?: string }) {
   // With the sidebar open a 1366 px screen has ~1150 px for the page: 3 across there, all across from 1536 px.
   const wide = { 3: "md:grid-cols-3", 4: "lg:grid-cols-4", 5: "md:grid-cols-3 2xl:grid-cols-5", 6: "md:grid-cols-3 2xl:grid-cols-6" }[cols]
-  return <Stagger className={cn("rf-kpi-row grid grid-cols-2 gap-2.5", wide, className)}>{children}</Stagger>
+  return <Stagger className={cn("rf-kpi-row grid grid-cols-2 gap-2.5", dense && "rf-kpi-row-dense", wide, className)}>{children}</Stagger>
 }
