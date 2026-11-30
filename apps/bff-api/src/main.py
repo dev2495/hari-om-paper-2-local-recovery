@@ -283,6 +283,12 @@ app.include_router(_job_card_layout.router, prefix="/api/production", tags=["Job
 # 30 Nov Stream C: phone alerts (web push) for visitors; auth-service keeps the devices and the keys.
 from src.routes import push as _push  # noqa: E402
 app.include_router(_push.router, prefix="/api/auth/push", tags=["Phone alerts"])
+# 30 Nov Stream D: sidebar — My shortcuts saved to the login, and the Ctrl K record search.
+from src.routes import preferences as _preferences  # noqa: E402
+from src.routes import record_search as _record_search  # noqa: E402
+app.include_router(_preferences.router, prefix="/api/auth", tags=["Preferences"])
+app.include_router(_record_search.router, prefix="/api/search", tags=["Search"])
+# end 30 Nov Stream D
 
 
 @app.get("/")
