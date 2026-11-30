@@ -1,5 +1,5 @@
 {
-  "version": "2026-11-30",
+  "version": "2026-11-30-reports",
   "note": "The sidebar (30 Nov 2026, plan section 11, decision 11): 8 workspaces, Settings and Guide at the bottom. Same addresses and the same access as the 64-link sidebar of 946c740. roles null = every signed-in role; Owner and Admin pass every page and tab except ownerOnly ones; a Watchman-only login sees /gate only. A tab with roles null follows its page. 'legacy' names the old sidebar entries that land on a page (scripts/e2e reads this file).",
   "workspaces": [
     {
@@ -281,22 +281,29 @@
   ],
   "guide": { "key": "guide", "name": "Guide", "href": "/help", "roles": null, "legacy": ["Guide"] },
   "reports": [
-    { "key": "intelligence", "name": "Intelligence", "href": "/analytics", "area": "home", "roles": ["Owner", "Admin", "Planner", "PlantManager", "Store", "Dispatch", "Sales", "QC"], "desc": "Live KPIs for the period and the report library.", "legacy": "Intelligence" },
-    { "key": "owner-pack", "name": "Owner daily pack", "href": "/reports/owner", "area": "home", "roles": ["Owner", "Admin"], "desc": "Board pack: order book, dispatch, OTIF, production, stock.", "legacy": "Owner daily pack" },
-    { "key": "operations-command", "name": "Operations command", "href": "/reports/operations", "area": "production", "roles": ["PlantManager", "Planner"], "desc": "Stage throughput, adherence and blockers.", "legacy": "Operations command" },
-    { "key": "throughput", "name": "Throughput", "href": "/reports/production", "area": "production", "roles": ["PlantManager", "Planner"], "desc": "Output per stage and per machine.", "legacy": "Throughput" },
-    { "key": "planning-performance", "name": "Planning performance", "href": "/reports/planning", "area": "production", "roles": ["PlantManager", "Planner"], "desc": "How well the plan held: slots done in their shift, machine load, missed slots.", "legacy": "Planning performance" },
-    { "key": "plan-vs-actual", "name": "Plan vs actual", "href": "/reports/plan-vs-actual", "area": "production", "roles": ["PlantManager", "Planner"], "desc": "Did each run happen on the planned day, shift and machine?", "legacy": "Plan vs actual" },
+    { "key": "owner-pack", "name": "Owner daily pack", "href": "/reports/owner", "area": "home", "roles": ["Owner", "Admin", "PlantManager"], "desc": "How we did this month and today, and what needs a decision: money, orders, the floor, quality and stock.", "legacy": "Owner daily pack" },
+    { "key": "sales", "name": "Sales", "href": "/reports/sales", "area": "sales", "roles": ["Sales", "PlantManager"], "desc": "What we booked, what we sent and what is late: ₹ and pcs by week, on time, lead time.", "legacy": "Sales pulse" },
+    { "key": "customer-360", "name": "Customer 360", "href": "/reports/customer-360", "area": "sales", "roles": ["Sales"], "desc": "Biggest customers, on time per customer, who needs a call; one page per customer.", "legacy": "Customer 360" },
+    {
+      "key": "production", "name": "Production", "href": "/reports/production", "area": "production", "roles": ["PlantManager", "Planner"], "desc": "Did the floor make what it should, and what is stopping it: output by stage, machines, operators.", "legacy": "Throughput",
+      "tabs": [
+        { "name": "Output", "href": "/reports/production?tab=output" },
+        { "name": "Machines", "href": "/reports/production?tab=machines" },
+        { "name": "Operators", "href": "/reports/production?tab=operators" },
+        { "name": "Stopped work", "href": "/reports/production?tab=stopped" },
+        { "name": "Entry delay", "href": "/reports/production?tab=entry-delay" }
+      ]
+    },
+    { "key": "plan-vs-actual", "name": "Plan vs actual", "href": "/reports/plan-vs-actual", "area": "production", "roles": ["PlantManager", "Planner"], "desc": "Did the plan hold, by day, stage, shift and machine; the exceptions first.", "legacy": "Plan vs actual" },
     { "key": "employee-performance", "name": "Employee performance", "href": "/reports/employees", "area": "production", "roles": ["Owner", "Admin", "PlantManager", "Planner"], "desc": "Per operator: runs, made, good, rejected, flagged QC readings and shifts.", "legacy": "Employee performance" },
-    { "key": "tooling-ledger", "name": "Tooling ledger", "href": "/reports/tooling", "area": "production", "roles": ["PlantManager"], "desc": "Tool assets, grinding and the usage trail.", "legacy": "Tooling ledger" },
-    { "key": "sales-pulse", "name": "Sales pulse", "href": "/reports/sales", "area": "sales", "roles": ["Sales", "PlantManager"], "desc": "Order flow, OTIF, lead time and customers.", "legacy": "Sales pulse" },
-    { "key": "customer-360", "name": "Customer 360", "href": "/reports/customer-360", "area": "sales", "roles": ["Sales"], "desc": "Per customer: demand, delivery and risk.", "legacy": "Customer 360" },
-    { "key": "quality-analytics", "name": "Quality analytics", "href": "/reports/quality", "area": "quality", "roles": ["QC", "InwardQC", "PlantManager"], "desc": "Pass rates by stage and material, flagged readings, holds and complaints.", "legacy": "Quality analytics" },
-    { "key": "supplier-reels", "name": "Supplier & reels", "href": "/reports/loss", "area": "purchase", "roles": ["Store", "PlantManager"], "desc": "Supplier and reel performance, losses.", "legacy": "Supplier & reels" },
-    { "key": "purchase-reports", "name": "Purchase reports", "href": "/purchase/registers", "area": "purchase", "roles": ["Owner", "Admin", "Store", "Accounts", "Planner", "PlantManager"], "desc": "Excel exports and printable purchase registers.", "legacy": "Purchase reports" },
-    { "key": "inventory-intelligence", "name": "Inventory intelligence", "href": "/reports/inventory", "area": "stores", "roles": ["Store", "Planner", "PlantManager"], "desc": "Stock value, ageing and velocity.", "legacy": "Inventory intelligence" },
-    { "key": "slitting-report", "name": "Slitting report", "href": "/reports/slitting", "area": "stores", "roles": ["Store", "PlantManager", "Planner"], "desc": "Reels to the slitter: coils made, wastage and pending slitting cards.", "legacy": "Slitting report" },
-    { "key": "dispatch-sla", "name": "Dispatch & SLA", "href": "/reports/dispatch", "area": "dispatch", "roles": ["Dispatch", "Sales"], "desc": "Dispatch volume, readiness and SLA.", "legacy": "Dispatch & SLA" },
+    { "key": "tooling", "name": "Tooling", "href": "/reports/tooling", "area": "production", "roles": ["PlantManager"], "desc": "Tools by type, output per tool and between sharpenings, tool history.", "legacy": "Tooling ledger" },
+    { "key": "material-check", "name": "Material check", "href": "/reports/variance", "area": "production", "roles": ["PlantManager", "Planner", "QC"], "desc": "Did we use what the recipes say, once the month is counted: per material, kg and pcs apart.", "legacy": "Material variance" },
+    { "key": "quality", "name": "Quality", "href": "/reports/quality", "area": "quality", "roles": ["QC", "InwardQC", "PlantManager"], "desc": "Right first time per check point, what fails most, holds and complaints.", "legacy": "Quality analytics" },
+    { "key": "suppliers-paper", "name": "Suppliers & paper", "href": "/reports/loss", "area": "purchase", "roles": ["Store", "PlantManager"], "desc": "Which mill gives good paper on time, at the right weight and rate; loss per supplier.", "legacy": "Supplier & reels" },
+    { "key": "purchase-registers", "name": "Purchase registers", "href": "/purchase/registers", "area": "purchase", "roles": ["Owner", "Admin", "Store", "Accounts", "Planner", "PlantManager"], "desc": "Excel exports and printable purchase registers.", "legacy": "Purchase reports" },
+    { "key": "stock-overview", "name": "Stock overview", "href": "/inventory", "link": true, "area": "stores", "roles": ["Store", "Planner", "PlantManager"], "desc": "What we have, what is usable, its value and age, and what moves fast or not at all.", "legacy": "Inventory intelligence" },
+    { "key": "slitting", "name": "Slitting", "href": "/reports/slitting", "area": "stores", "roles": ["Store", "PlantManager", "Planner"], "desc": "What went to the slitter and what came back; the slitting cards still to write.", "legacy": "Slitting report" },
+    { "key": "dispatch", "name": "Dispatch", "href": "/reports/dispatch", "area": "dispatch", "roles": ["Dispatch", "Sales"], "desc": "What we sent, was it on time, and what waits at the gate.", "legacy": "Dispatch & SLA" },
     {
       "key": "transport-reports", "name": "Transport reports", "href": "/transport/reports", "area": "dispatch", "roles": ["Transport", "PlantManager", "Accounts"], "desc": "₹/kg per customer, cost per vehicle, mileage, km, tyre life, transporter payable.", "legacy": "Reports",
       "tabs": [
@@ -310,6 +317,22 @@
         { "name": "Transporter payable", "href": "/transport/reports?report=transporter-payable" }
       ]
     }
+  ],
+  "reportRedirectsNote": "30 Nov 2026 reports redo (plan section 11): 23 report pages became 15. Each old address opens the page that now answers the same question (the absorbing stream owns the redirect page). 'to' is for every role unless 'roles' is set; then the other roles go to 'else'. A role that could open an absorbed page can open the page that absorbs it (Owner pack: Owner, Admin, Plant head, decision 3). Period, plant and other query parameters are kept.",
+  "reportRedirects": [
+    { "from": "/analytics", "name": "Intelligence", "to": "/reports/owner", "roles": ["Owner", "Admin", "PlantManager"], "else": "/workspace/reports" },
+    { "from": "/analytics/dashboard", "name": "Operating dashboard", "to": "/reports/owner", "roles": ["Owner", "Admin", "PlantManager"], "else": "/workspace/reports" },
+    { "from": "/reports/plants", "name": "Plant comparison", "to": "/reports/owner#plants", "roles": ["Owner", "Admin", "PlantManager"], "else": "/workspace/reports" },
+    { "from": "/analytics/plants", "name": "Plant comparison", "to": "/reports/owner#plants", "roles": ["Owner", "Admin", "PlantManager"], "else": "/workspace/reports" },
+    { "from": "/analytics/exceptions", "name": "Exceptions", "to": "/reports/exceptions" },
+    { "from": "/analytics/sales", "name": "Sales analytics", "to": "/reports/sales" },
+    { "from": "/reports/operations", "name": "Operations command", "to": "/reports/production?tab=machines" },
+    { "from": "/analytics/production", "name": "Production analytics", "to": "/reports/production?tab=machines" },
+    { "from": "/analytics/operations", "name": "Operations", "to": "/reports/production?tab=machines" },
+    { "from": "/reports/planning", "name": "Planning performance", "to": "/reports/plan-vs-actual" },
+    { "from": "/reports/inventory", "name": "Inventory intelligence", "to": "/inventory#movers" },
+    { "from": "/analytics/inventory", "name": "Inventory intelligence", "to": "/inventory#movers" },
+    { "from": "/analytics/loss", "name": "Supplier & reels", "to": "/reports/loss" }
   ],
   "defaultShortcuts": {
     "Owner": ["/reports/owner", "/purchase/approvals", "/sales-orders", "/production/job-cards"],

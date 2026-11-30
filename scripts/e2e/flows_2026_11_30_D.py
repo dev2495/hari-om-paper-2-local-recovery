@@ -72,7 +72,21 @@ PLAN_COUNTS = {"Owner": (8, 40), "PlantManager": (8, 31), "Planner": (6, 17), "S
 ALL_ROLES = ["Owner", "Admin", "PlantManager", "Planner", "Store", "GRN", "RMIssue", "QC", "InwardQC", "InProcessQC",
              "Sales", "Dispatch", "Transport", "Accounts", "Operator", "Watchman"]
 # Pages agreed in the plan that the old sidebar did not have.
-AGREED_NEW_PATHS = {"/my-visitors", "/system/job-card-layout", "/inventory/balances"}  # balances tab added 30 Nov (it was reachable from the Stock page before)
+AGREED_NEW_PATHS = {"/my-visitors", "/system/job-card-layout", "/inventory/balances",  # balances tab added 30 Nov (it was reachable from the Stock page before)
+                    # 30 Nov reports redo (R0): Material check (/reports/variance) joins All reports for the roles its page already
+                    # admits (Plant head, Planner, QC), and the Owner pack absorbs Intelligence for the plant head (decision 3).
+                    "/reports/variance", "/reports/owner"}
+# 30 Nov reports redo (R0): old report addresses that now redirect to the page answering the same question
+# (lib/nav-model.json reportRedirects). An old route is still reachable when its redirect target is.
+REDIRECTS = {row["from"]: row for row in MODEL.get("reportRedirects") or []}
+
+
+def redirect_target(href: str, roles: set[str]) -> str | None:
+    row = REDIRECTS.get(path_of(href))
+    if not row:
+        return None
+    may = not row.get("roles") or bool(roles & {"Owner", "Admin"}) or bool(roles & set(row["roles"]))
+    return path_of((row["to"] if may else row.get("else") or row["to"]).split("#")[0])
 # Old links that pointed at a page the role is refused on, now left out (the page itself refuses them).
 KNOWN_DEAD_LINKS = {("Dispatch", "/masters/order-close-reasons"): "masters layout lets only Owner, Admin, Sales, Plant Manager and Planner open order close reasons"}
 
@@ -173,7 +187,10 @@ def counts(roles: set[str]) -> tuple[int, int]:
 def compare(flow: str, label: str, roles: set[str]) -> dict[str, str]:
     old = old_routes(roles)
     new = new_routes(roles)
-    lost = sorted(href for href in old - set(new) if not any(role in roles and (role, href) in KNOWN_DEAD_LINKS for role in roles))
+    new_paths = {path_of(href) for href in new}
+    lost = sorted(href for href in old - set(new)
+                  if not any(role in roles and (role, href) in KNOWN_DEAD_LINKS for role in roles)
+                  and redirect_target(href, roles) not in new_paths)
     check(flow, f"{label}: every old sidebar route still reachable ({len(old)} old)", not lost, f"missing: {lost}")
     old_paths = {path_of(href) for href in old}
     extra = sorted(href for href in set(new) - old
@@ -197,7 +214,7 @@ def flow_model(out_dir: str | None):
         check(flow, f"{role}: {got[0]} workspaces / {got[1]} pages (plan {want_ws} / {want_pages})", got == (want_ws, want_pages), f"got {got}")
     watch = new_routes({"Watchman"})
     check(flow, "Watchman: gate only, as today", set(watch) == {"/gate", "/workspace/dispatch"} and old_routes({"Watchman"}) == {"/gate"}, f"{sorted(watch)}")
-    check(flow, "every old entry is named on a new page (legacy names)", not ({e["name"] for e in LEGACY} - {n for w in MODEL["workspaces"] for p in w["pages"] for n in p.get("legacy") or []} - {r["legacy"] for r in MODEL["reports"]} - {"Guide"}), "")
+    check(flow, "every old entry is named on a new page (legacy names)", not ({e["name"] for e in LEGACY} - {n for w in MODEL["workspaces"] for p in w["pages"] for n in p.get("legacy") or []} - {r["legacy"] for r in MODEL["reports"]} - {r["name"] for r in MODEL.get("reportRedirects") or []} - {"Guide"}), "")
     print("Counts (workspaces/pages):", ", ".join(rows))
 
 

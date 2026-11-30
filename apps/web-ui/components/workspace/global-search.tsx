@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } 
 import { Input } from "@/components/ui/input"
 import { PAGE_ICON, WORKSPACE_ICON } from "@/components/workspace/sidebar-nav"
 import { useRecordSearch, type RecordHit } from "@/hooks/use-navigation"
-import { GUIDE_LINK, locate, reportAreaLabel, type NavTarget, type VisibleReport, type VisibleWorkspace } from "@/lib/nav-model"
+import { GUIDE_LINK, absorbedNames, locate, reportAreaLabel, type NavTarget, type VisibleReport, type VisibleWorkspace } from "@/lib/nav-model"
 import { WORKSPACE_JUMP_ITEMS } from "@/lib/workspace-jump"
 
 type Entry = { key: string; name: string; detail: string; href: string; icon?: any; haystack: string }
@@ -31,7 +31,7 @@ function buildIndex(workspaces: VisibleWorkspace[], reports: VisibleReport[], ga
     }
   }
   for (const report of reports) {
-    add({ key: `report:${report.key}`, name: report.name, detail: `Report · ${reportAreaLabel(report.area)}`, href: report.href, icon: PAGE_ICON["all-reports"] }, [report.desc, "report", report.legacy || ""])
+    add({ key: `report:${report.key}`, name: report.name, detail: `Report · ${reportAreaLabel(report.area)}`, href: report.href, icon: PAGE_ICON["all-reports"] }, [report.desc, "report", report.legacy || "", ...absorbedNames(report)])
     for (const tab of report.tabs) add({ key: `report:${report.key}:${tab.href}`, name: `${report.name} › ${tab.name}`, detail: "Report", href: tab.href, icon: PAGE_ICON["all-reports"] })
   }
   if (!gateOnly) add({ key: "guide", name: GUIDE_LINK.name, detail: "Handbook and page guides", href: GUIDE_LINK.href }, ["help", "handbook"])

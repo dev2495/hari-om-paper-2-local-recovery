@@ -120,7 +120,7 @@ async function shot(target, name) {
         check("owner: Production home has a card per page", (await page.locator('[data-testid^="workspace-card:"]').count()) === 7)
         await page.screenshot({ path: path.join(OUT, "workspace-home-production-owner.jpg"), type: "jpeg", quality: 70, fullPage: true })
         await go(page, "/workspace/reports")
-        check("owner: All reports lists 17 reports", (await page.locator('[data-testid^="report-card:"]').count()) === 17)
+        check("owner: All reports lists 15 reports (30 Nov reports redo: 23 pages became 15)", (await page.locator('[data-testid^="report-card:"]').count()) === 15)
         await page.screenshot({ path: path.join(OUT, "all-reports-owner.jpg"), type: "jpeg", quality: 70, fullPage: true })
       }
       if (user.label === "store") {

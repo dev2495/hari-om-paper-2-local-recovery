@@ -25,19 +25,34 @@ export type NavPage = {
   tabs?: NavTab[]
 }
 export type NavWorkspace = { key: string; name: string; desc: string; bottom?: boolean; reportsLabel?: string; pages: NavPage[] }
-export type NavReport = { key: string; name: string; href: string; area: string; desc: string; roles?: string[] | null; legacy?: string; tabs?: NavTab[] }
+export type NavReport = {
+  key: string
+  name: string
+  href: string
+  area: string
+  desc: string
+  roles?: string[] | null
+  legacy?: string
+  tabs?: NavTab[]
+  /** Listed in All reports, but the address belongs to a workspace page (Stock overview → Stores › Stock). */
+  link?: boolean
+}
+/** An old report address and the page that now answers it (30 Nov 2026 reports redo, plan section 11). */
+export type ReportRedirect = { from: string; name: string; to: string; roles?: string[]; else?: string }
 
 type NavModel = {
   version: string
   workspaces: NavWorkspace[]
   guide: { key: string; name: string; href: string; roles?: string[] | null }
   reports: NavReport[]
+  reportRedirects: ReportRedirect[]
   defaultShortcuts: Record<string, string[]>
 }
 
 export const NAV_MODEL = raw as unknown as NavModel
 export const WORKSPACES = NAV_MODEL.workspaces
 export const REPORTS = NAV_MODEL.reports
+export const REPORT_REDIRECTS: ReportRedirect[] = NAV_MODEL.reportRedirects || []
 export const GUIDE_LINK = NAV_MODEL.guide
 
 const pathOf = (href: string) => href.split("?")[0]
@@ -121,7 +136,10 @@ export function locate(workspaces: VisibleWorkspace[], reports: VisibleReport[],
   for (const page of pages) {
     if (page.reports) {
       consider(page, page.href)
-      for (const report of reports) for (const base of [pathOf(report.href), ...report.tabs.map((tab) => pathOf(tab.href))]) consider(page, base, report)
+      for (const report of reports) {
+        if (report.link) continue // its address belongs to a workspace page
+        for (const base of [pathOf(report.href), ...report.tabs.map((tab) => pathOf(tab.href))]) consider(page, base, report)
+      }
       continue
     }
     consider(page, pathOf(page.href))
@@ -138,6 +156,12 @@ export type NavTarget = { key: string; label: string; href: string; detail: stri
 
 /** A saved shortcut (a page, tab or report address) as this person may open it, else null. */
 export function resolveTarget(href: string, workspaces: VisibleWorkspace[], reports: VisibleReport[]): NavTarget | null {
+  // A shortcut saved on an old report address (30 Nov 2026 merges) opens the report that absorbed it.
+  const moved = REPORT_REDIRECTS.find((row) => row.from === href)
+  if (moved) {
+    const surviving = reports.find((report) => pathOf(report.href) === pathOf(moved.to.split("#")[0]))
+    if (surviving) return { key: href, label: surviving.name, href: surviving.href, detail: "Report", kind: "report" }
+  }
   for (const workspace of workspaces) for (const page of workspace.pages) {
     if (page.href === href) return { key: href, label: page.name, href: page.entryHref, detail: workspace.name, kind: page.reports ? "report" : "page" }
     const tab = page.tabs.find((entry) => entry.href === href)
@@ -158,6 +182,30 @@ export function starTargetFor(location: NavLocation): string | null {
   if (!page || page.reports) return null
   if (location.tab && location.tab.href !== page.href && location.tab.href !== page.entryHref) return location.tab.href
   return page.href
+}
+
+/**
+ * Where an old report address goes for these roles (null: not an old report address). Keeps the query
+ * (period, plant, tab) unless the target sets its own; the target's #part stays last.
+ * The redirect pages of the absorbing streams use it: redirect(reportRedirectTarget("/reports/planning", roles, search)).
+ */
+export function reportRedirectTarget(from: string, roles?: Set<string> | null, search = ""): string | null {
+  const entry = REPORT_REDIRECTS.find((row) => row.from === pathOf(from))
+  if (!entry) return null
+  const mayOpen = !entry.roles || !roles || roles.has("Owner") || roles.has("Admin") || entry.roles.some((role) => roles.has(role))
+  const target = mayOpen ? entry.to : entry.else || entry.to
+  const [beforeHash, hash = ""] = target.split("#")
+  const [path, ownQuery = ""] = beforeHash.split("?")
+  const query = new URLSearchParams(search.replace(/^\?/, ""))
+  new URLSearchParams(ownQuery).forEach((value, key) => query.set(key, value))
+  const text = query.toString()
+  return `${path}${text ? `?${text}` : ""}${hash ? `#${hash}` : ""}`
+}
+
+/** The old report names a surviving report answers now (for search: "Throughput" still finds Production). */
+export function absorbedNames(report: Pick<NavReport, "href">): string[] {
+  const base = pathOf(report.href)
+  return Array.from(new Set(REPORT_REDIRECTS.filter((row) => pathOf(row.to.split("#")[0]) === base).map((row) => row.name)))
 }
 
 export const reportAreaLabel = (area: string) => {
