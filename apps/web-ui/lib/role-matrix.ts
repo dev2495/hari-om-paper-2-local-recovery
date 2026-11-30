@@ -106,6 +106,8 @@ export const MATRIX_SCREENS: Array<{ area: string; screen: string; href: string;
   { area: "Design", screen: "Packing setup (box, qty per box, plastic, fadda per spec)", href: "/specifications/packing-setup", access: {} },
   { area: "Foundation", screen: "Masters (incl. inward QC bands per line)", href: "/masters/papers", access: {} },
   { area: "Foundation", screen: "Users, roles & system", href: "/system/users", access: {} },
+  // 30 Nov Stream B: Settings › Job card layout (Owner and Admin only, per plant, versioned).
+  { area: "Foundation", screen: "Job card layout (per plant, versioned)", href: "/system/job-card-layout", access: {} },
 ]
 
 export function accessFor(screen: (typeof MATRIX_SCREENS)[number], role: string): AccessLevel | null {
