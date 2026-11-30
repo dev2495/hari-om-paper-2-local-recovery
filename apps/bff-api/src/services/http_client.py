@@ -143,4 +143,18 @@ async def proxy_to_service(
         content=response.content,
         status_code=response.status_code,
         media_type=response.headers.get("content-type"),
+        headers=passthrough_headers(response.headers),
     )
+
+
+# 30 Nov 2026: a PDF's file name and the GRN print record (Print selected) reach the browser; nothing else does.
+PASSTHROUGH_RESPONSE_HEADERS = ("content-disposition", "x-print-ref", "x-grn-count")
+
+
+def passthrough_headers(headers: Any) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for name in PASSTHROUGH_RESPONSE_HEADERS:
+        value = headers.get(name) if headers is not None else None
+        if value:
+            out[name] = value
+    return out
