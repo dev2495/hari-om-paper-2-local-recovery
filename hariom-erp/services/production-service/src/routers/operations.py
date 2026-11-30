@@ -463,6 +463,8 @@ class ShortCloseResponse(BaseModel):
     resolved_by: Optional[str] = None
     resolution_decision: Optional[str] = None
     resolution_note: Optional[str] = None
+    # 30 Nov Reports R3 (Floor): the card number for the Production report's Stopped work (never a UUID on screen).
+    job_card_no: Optional[str] = None
 
 
 def _serialize_short_close(row: JobCardShortClose) -> ShortCloseResponse:
@@ -890,7 +892,15 @@ def list_short_closes(
         except ValueError:
             pass
     rows = query.order_by(JobCardShortClose.created_at.desc()).limit(200).all()
-    return [_serialize_short_close(r) for r in rows]
+    # 30 Nov Reports R3 (Floor): each row names its job card number.
+    card_ids = {r.job_card_id for r in rows if r.job_card_id}
+    numbers = {job.id: job.job_card_no for job in db.query(JobCard.id, JobCard.job_card_no).filter(JobCard.id.in_(card_ids)).all()} if card_ids else {}
+    out = []
+    for r in rows:
+        item = _serialize_short_close(r)
+        item.job_card_no = numbers.get(r.job_card_id)
+        out.append(item)
+    return out
 
 
 @router.get("/short-close/holds", response_model=List[ShortCloseResponse])

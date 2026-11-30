@@ -1,223 +1,292 @@
 "use client"
 
+// 30 Nov 2026 Reports R3 (Floor): Employee performance on the report frame. "Who made how much, with how many
+// rejects and flagged readings?" Wound and baked bamboos are never added together (the old "Winding / Oven
+// bamboos 2,250" card counted the same bamboos twice); one row per person per stage, in the stage's unit.
+// A row opens the person's drawer: facts, output per day per stage, the shifts worked and the flagged readings.
+import { useMemo, useState } from "react"
 import Link from "next/link"
-import { Fragment, useMemo, useState, type ReactNode } from "react"
-import { useQuery } from "@tanstack/react-query"
-import { ChevronDown, ChevronRight, Download, Users } from "lucide-react"
 
-import { PageHeader } from "@/components/workspace/page-header"
-import { RoleGate } from "@/components/workspace/role-gate"
-import { ErrorState, LoadingState } from "@/components/workspace/query-state"
-import { api } from "@/lib/api"
 import {
-  STAGE_LABEL, byOperator, departmentWord, employeeCsv, pctWord, shiftWord, unitWord,
-  type EmployeeRow, type EmployeeRun,
-} from "@/lib/employee-report"
-import { cn } from "@/lib/utils"
+  CHART,
+  DrawerFacts,
+  EmptyState,
+  KpiRow,
+  KpiTile,
+  PartBody,
+  Refreshing,
+  ReportBarChart,
+  ReportBoundary,
+  ReportPage,
+  ReportPanel,
+  ReportTable,
+  STAGE_COLORS,
+  Segmented,
+  dateShort,
+  dateWords,
+  exportReportExcel,
+  num,
+  partState,
+  pct,
+  qty,
+  stageWords,
+  useReportPeriod,
+  useReportPlant,
+  whenIst,
+  type ReportColumn,
+} from "@/components/reports/frame"
+import { RoleGate } from "@/components/workspace/role-gate"
+import { useAuth } from "@/context/AuthContext"
+import { useEmployeeReport, type EmployeeFilters } from "@/hooks/use-report-floor"
+import { departmentWord, type EmployeeRow, type EmployeeRun } from "@/lib/employee-report"
+import { percentOf, shiftWords, sumKey, unitOf } from "@/lib/floor-report"
 
-/**
- * Employee performance (owner decision 7, 1 Nov 2026): per operator for a date range, shift, stage and
- * department — runs, made, good, rejected, reject %, flagged QC readings and shifts worked — from the operator
- * recorded on every floor log (batch entries and old card forms), with the runs behind each row.
- */
-const STAGES = [["", "All stages"], ["WINDER", "Winding"], ["OVEN", "Oven"], ["PROCESS", "Process"]] as const
-const SHIFTS = [["", "All shifts"], ["SHIFT_A", "Shift A"], ["SHIFT_B", "Shift B"]] as const
-const PERIODS = [{ label: "7 days", days: 7 }, { label: "30 days", days: 30 }, { label: "90 days", days: 90 }]
-const iso = (date: Date) => date.toLocaleDateString("en-CA")
-const daysAgo = (days: number) => { const d = new Date(); d.setDate(d.getDate() - days); return iso(d) }
-const num = (value?: number | null) => Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })
-const day = (value?: string | null) => (value ? new Date(`${String(value).slice(0, 10)}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "—")
-const when = (value?: string | null) => {
-  if (!value) return "—"
-  if (!String(value).includes("T")) return day(value)
-  const moment = new Date(String(value).endsWith("Z") ? String(value) : `${value}Z`)
-  return Number.isNaN(moment.getTime()) ? day(value) : moment.toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
+const STAGES = [
+  { key: "all", label: "All stages" },
+  { key: "WINDER", label: "Winding" },
+  { key: "OVEN", label: "Oven" },
+  { key: "PROCESS", label: "Process" },
+] as const
+const SHIFTS = [
+  { key: "all", label: "All shifts" },
+  { key: "SHIFT_A", label: "Shift A" },
+  { key: "SHIFT_B", label: "Shift B" },
+] as const
+type StageKey = (typeof STAGES)[number]["key"]
+type ShiftKey = (typeof SHIFTS)[number]["key"]
+
+/** Good, made and rejected of one stage over the rows (one unit), with its reject %. */
+function stageTotals(rows: EmployeeRow[] | undefined, stage: string) {
+  const list = (rows || []).filter((row) => row.stage === stage)
+  const made = sumKey(list as any[], "made")
+  const rejected = sumKey(list as any[], "rejected")
+  return { good: sumKey(list as any[], "good"), made, rejected, rejectPct: percentOf(rejected, made), operators: list.length }
 }
 
-type Report = {
-  date_from: string; date_to: string; departments: string[]; employees_loaded: boolean
-  totals: { operators: number; runs: number; flagged_qc: number; by_unit: Record<string, { made: number; good: number; rejected: number; reject_pct: number | null }> }
-  rows: EmployeeRow[]; runs: EmployeeRun[] | null
-}
+function Employees() {
+  const period = useReportPeriod()
+  const { plantName } = useReportPlant()
+  const { activePlant } = useAuth()
+  const [stage, setStage] = useState<StageKey>("all")
+  const [shift, setShift] = useState<ShiftKey>("all")
+  const [department, setDepartment] = useState("")
+  const [excelBusy, setExcelBusy] = useState(false)
+  const filters: EmployeeFilters = { from: period.from, to: period.to, plant: activePlant || null, stage: stage === "all" ? "" : stage, shift: shift === "all" ? "" : shift, department }
+  const q = useEmployeeReport(filters)
+  const before = useEmployeeReport({ ...filters, from: period.compareFrom, to: period.compareTo })
+  const data = q.data
+  const rows: EmployeeRow[] = useMemo(() => (Array.isArray(data?.rows) ? data!.rows : []), [data])
+  const prevRows = before.data?.rows
+  const state = partState(q)
+  const vs = period.compareLabel
 
-function Tile({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: string }) {
+  const now = { WINDER: stageTotals(rows, "WINDER"), OVEN: stageTotals(rows, "OVEN"), PROCESS: stageTotals(rows, "PROCESS") }
+  const prev = { WINDER: stageTotals(prevRows, "WINDER"), OVEN: stageTotals(prevRows, "OVEN"), PROCESS: stageTotals(prevRows, "PROCESS") }
+  const departments = useMemo(() => Array.from(new Set(["WINDER", "OVEN", "PROCESS", "PACKING", ...(data?.departments || [])])), [data?.departments])
+  const nameOf = (row: EmployeeRow) => row.operator_name || "Not recorded"
+
+  const columns: Array<ReportColumn<EmployeeRow>> = [
+    { key: "name", header: "Operator", card: "title", sortValue: (row) => nameOf(row), cell: (row) => (
+      <span><span className="font-semibold">{nameOf(row)}</span><span className="block text-[11.5px] text-muted-foreground">{[row.operator_code, departmentWord(row.department)].filter(Boolean).join(" · ")}</span></span>
+    ) },
+    { key: "stage", header: "Stage", card: "meta", sortValue: (row) => stageWords(row.stage), cell: (row) => <span>{stageWords(row.stage)}<span className="block text-[11.5px] text-muted-foreground">{unitOf(row.unit, row.stage)}</span></span> },
+    { key: "runs", header: "Runs", align: "right", card: "fact", sortValue: (row) => Number(row.runs || 0), cell: (row) => num(row.runs) },
+    { key: "made", header: "Made", align: "right", card: "fact", hideBelow: "lg", sortValue: (row) => Number(row.made || 0), cell: (row) => num(row.made) },
+    { key: "good", header: "Good", align: "right", card: "value", sortValue: (row) => Number(row.good || 0), cell: (row) => <b>{qty(row.good, unitOf(row.unit, row.stage))}</b> },
+    { key: "rejected", header: "Rejected", align: "right", card: "fact", hideBelow: "md", sortValue: (row) => Number(row.rejected || 0), cell: (row) => num(row.rejected) },
+    { key: "reject", header: "Reject %", align: "right", card: "fact", sortValue: (row) => row.reject_pct, cell: (row) => (
+      row.reject_pct === null || row.reject_pct === undefined ? <span className="text-muted-foreground">—</span>
+        : <span className={Number(row.reject_pct) >= 5 ? "font-semibold text-signal-amber-ink" : ""}>{pct(row.reject_pct)}</span>
+    ) },
+    { key: "flagged", header: "Flagged readings", align: "right", card: "fact", sortValue: (row) => Number(row.flagged_qc || 0), cell: (row) => (
+      <span><span className={Number(row.flagged_qc) ? "font-semibold text-signal-amber-ink" : ""}>{num(row.flagged_qc)}</span><span className="block text-[11px] text-muted-foreground">of {num(row.qc_readings)}</span></span>
+    ) },
+    { key: "shifts", header: "Shifts", align: "right", card: "fact", hideBelow: "lg", sortValue: (row) => Number(row.shifts_worked || 0), cell: (row) => (
+      <span>{num(row.shifts_worked)}<span className="block text-[11px] text-muted-foreground">{num(row.days_worked)} day{row.days_worked === 1 ? "" : "s"}</span></span>
+    ) },
+    { key: "last", header: "Last run", hideBelow: "xl", sortValue: (row) => row.last_activity, cell: (row) => whenIst(row.last_activity) },
+  ]
+
+  const excel = async () => {
+    setExcelBusy(true)
+    try {
+      await exportReportExcel({
+        report: "Employee performance",
+        plant: plantName || "Plant",
+        from: period.from,
+        to: period.to,
+        periodLabel: period.label,
+        sheets: [{ name: "By operator", rows, columns: [
+          { head: "Operator", width: 24, value: (row: EmployeeRow) => nameOf(row) },
+          { head: "Code", width: 12, value: (row: EmployeeRow) => row.operator_code || "" },
+          { head: "Department", width: 13, value: (row: EmployeeRow) => departmentWord(row.department) },
+          { head: "Stage", width: 11, value: (row: EmployeeRow) => stageWords(row.stage) },
+          { head: "Unit", width: 9, value: (row: EmployeeRow) => unitOf(row.unit, row.stage) },
+          { head: "Runs", width: 8, value: (row: EmployeeRow) => row.runs, fmt: "#,##0" },
+          { head: "Made", width: 10, value: (row: EmployeeRow) => row.made, fmt: "#,##0" },
+          { head: "Good", width: 10, value: (row: EmployeeRow) => row.good, fmt: "#,##0" },
+          { head: "Rejected", width: 10, value: (row: EmployeeRow) => row.rejected, fmt: "#,##0" },
+          { head: "Reject %", width: 9, value: (row: EmployeeRow) => row.reject_pct ?? "" },
+          { head: "Flagged readings", width: 12, value: (row: EmployeeRow) => row.flagged_qc, fmt: "#,##0" },
+          { head: "QC readings", width: 11, value: (row: EmployeeRow) => row.qc_readings, fmt: "#,##0" },
+          { head: "Shifts worked", width: 11, value: (row: EmployeeRow) => row.shifts_worked, fmt: "#,##0" },
+          { head: "Days worked", width: 11, value: (row: EmployeeRow) => row.days_worked, fmt: "#,##0" },
+          { head: "Last run", width: 18, value: (row: EmployeeRow) => (row.last_activity ? whenIst(row.last_activity) : "") },
+        ] }],
+      })
+    } finally {
+      setExcelBusy(false)
+    }
+  }
+
+  const stageTile = (stage: "WINDER" | "OVEN" | "PROCESS", label: string, unit: "bamboos" | "pcs", testId: string) => (
+    <KpiTile label={label} scope="period" periodTag={period.tag} value={now[stage].good} unit={unit} state={state} testId={testId}
+      notMeasured={!state.loading && !state.error && now[stage].good === null ? { label: "No runs", reason: `No ${stageWords(stage)} run with an operator in this period` } : null}
+      detail={<>good of <b>{num(now[stage].made)}</b> made · <b>{pct(now[stage].rejectPct)}</b> rejected</>}
+      compare={{ label: vs, previous: prev[stage].good }}
+      info={{ how: `Good ${unit} at ${stageWords(stage)} by every operator in the period. ${stage === "PROCESS" ? "" : "Wound and baked bamboos are counted at their own stage and never added together."}`, period: period.label }} />
+  )
+
   return (
-    <div className="rounded-xl border border-border bg-card px-4 py-3">
-      <p className="text-[12px] font-medium text-muted-foreground">{label}</p>
-      <p className={cn("mt-1 text-[22px] font-semibold tabular-nums leading-tight", tone)}>{value}</p>
-      {hint ? <p className="mt-0.5 text-[12px] text-muted-foreground">{hint}</p> : null}
-    </div>
+    <ReportPage
+      title="Employee performance"
+      purpose="Who made how much, with how many rejects and flagged readings. One row per person per stage, in the stage's unit: bamboos at Winding and Oven, pieces at Process."
+      plant={plantName}
+      period={period}
+      calculatedAt={q.dataUpdatedAt ? new Date(q.dataUpdatedAt).toISOString() : null}
+      onRefresh={() => void q.refetch()}
+      refreshing={q.isFetching}
+      onExcel={excel}
+      excelBusy={excelBusy}
+      hasNowFigures={false}
+      testId="reports-employees-page"
+    >
+      <div className="rf-print-hide flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Segmented<StageKey> ariaLabel="Stage" value={stage} onChange={setStage} options={STAGES.map((item) => ({ key: item.key, label: item.label }))} size="sm" />
+        <Segmented<ShiftKey> ariaLabel="Shift" value={shift} onChange={setShift} options={SHIFTS.map((item) => ({ key: item.key, label: item.label }))} size="sm" />
+        <label className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
+          Department
+          <select value={department} onChange={(event) => setDepartment(event.target.value)} aria-label="Department" data-testid="employee-department"
+            className="h-8 rounded-lg border border-input bg-card px-2 text-[12.5px] text-foreground max-sm:h-11">
+            <option value="">All departments</option>
+            {departments.map((value) => <option key={value} value={value}>{departmentWord(value)}</option>)}
+          </select>
+        </label>
+      </div>
+
+      {data && !data.employees_loaded ? (
+        <p className="rounded-lg border border-signal-amber-line bg-signal-amber-soft px-3 py-2 text-[12.5px] text-signal-amber-ink">Masters › Employees could not be read just now, so departments are missing. The figures are complete.</p>
+      ) : null}
+
+      <Refreshing busy={q.isPlaceholderData}>
+        <KpiRow cols={6}>
+          <KpiTile label="Operators" scope="period" periodTag={period.tag} value={data?.totals?.operators} unit="people" state={state} testId="kpi-operators"
+            detail={<><b>{num(data?.totals?.runs)}</b> runs logged</>} compare={{ label: vs, previous: before.data?.totals?.operators, good: "none" }}
+            info={{ how: "People chosen as the operator on at least one floor log in the period.", period: period.label }} />
+          {stageTile("WINDER", "Winding", "bamboos", "kpi-winding")}
+          {stageTile("OVEN", "Oven", "bamboos", "kpi-oven")}
+          {stageTile("PROCESS", "Process", "pcs", "kpi-process")}
+          <KpiTile label="Rejected at Process" scope="period" periodTag={period.tag} format="percent" value={now.PROCESS.rejectPct} state={state} testId="kpi-rejected"
+            notMeasured={!state.loading && !state.error && now.PROCESS.rejectPct === null ? { reason: "Nothing went through Process in this period" } : null}
+            detail={<>Winding <b>{pct(now.WINDER.rejectPct)}</b> · Oven <b>{pct(now.OVEN.rejectPct)}</b></>}
+            compare={{ label: vs, previous: prev.PROCESS.rejectPct, good: "down" }}
+            info={{ how: "Rejected ÷ made at each stage, in the stage's own unit.", period: period.label }} />
+          <KpiTile label="Flagged readings" scope="period" periodTag={period.tag} value={data?.totals?.flagged_qc} unit="readings" state={state} testId="kpi-flagged"
+            tone={Number(data?.totals?.flagged_qc) > 0 ? "warn" : null}
+            detail="outside the band · flagged, never held" compare={{ label: vs, previous: before.data?.totals?.flagged_qc, good: "down" }}
+            info={{ how: "QC readings outside their band, logged by these operators in the period. They are flagged for a look, never held.", period: period.label }} />
+        </KpiRow>
+      </Refreshing>
+
+      <Refreshing busy={q.isPlaceholderData}>
+        <ReportPanel title="By operator" hint="One row per person per stage. Sort by any header; tap a row for the person's days, shifts and flagged readings.">
+          <ReportTable caption="Operators by stage, most good output first" rows={rows} rowKey={(row) => `${row.operator_key}:${row.stage}`} columns={columns} state={state}
+            initialSort={{ key: "runs", dir: "desc" }}
+            rowTone={(row) => (Number(row.reject_pct) >= 5 ? "warn" : null)}
+            empty={{ title: "No floor log with an operator in this period.", hint: department ? `Nobody in the ${departmentWord(department)} department logged a run.` : "The operator is chosen on every floor log.", action: { href: "/masters/employees", label: "Employees in Masters" } }}
+            testId="employee-table"
+            drawer={{
+              title: (row) => nameOf(row),
+              subtitle: (row) => `${[row.operator_code, departmentWord(row.department)].filter(Boolean).join(" · ")} · ${period.label}`,
+              body: (row) => <OperatorDrawer row={row} rows={rows} filters={filters} />,
+              footer: (row) => (
+                <Link href={`/production/job-cards?operator=${encodeURIComponent(nameOf(row))}`} className="erp-btn-secondary inline-flex min-h-9 items-center rounded-lg px-3 text-[12.5px] font-semibold max-sm:min-h-11">Their job cards ›</Link>
+              ),
+            }} />
+        </ReportPanel>
+      </Refreshing>
+    </ReportPage>
   )
 }
 
-function Select({ label, value, onChange, children, testId }: { label: string; value: string; onChange: (value: string) => void; children: ReactNode; testId?: string }) {
+/** The person's drawer: every stage they worked, output per day per stage, the shifts and the flagged readings. */
+function OperatorDrawer({ row, rows, filters }: { row: EmployeeRow; rows: EmployeeRow[]; filters: EmployeeFilters }) {
+  const q = useEmployeeReport({ ...filters, operator: row.operator_key })
+  const runs: EmployeeRun[] = Array.isArray(q.data?.runs) ? q.data!.runs! : []
+  const mine = rows.filter((item) => item.operator_key === row.operator_key)
+  const production = runs.filter((run) => run.kind !== "QC")
+  const stages = Array.from(new Set(production.map((run) => run.stage)))
+  const perDay = (stage: string) => {
+    const days = new Map<string, number>()
+    for (const run of production) if (run.stage === stage && run.date) days.set(run.date, (days.get(run.date) || 0) + Number(run.good || 0))
+    return Array.from(days.entries()).sort(([a], [b]) => a.localeCompare(b)).map(([date, good]) => ({ date, good }))
+  }
+  const shifts = new Map<string, number>()
+  for (const run of production) {
+    const key = `${run.date || ""}|${run.shift || ""}`
+    shifts.set(key, (shifts.get(key) || 0) + 1)
+  }
+  const flagged = runs.filter((run) => Number(run.flagged_qc || 0) > 0)
   return (
-    <label className="grid gap-1 text-[12px] font-medium text-muted-foreground">
-      {label}
-      <select value={value} onChange={(event) => onChange(event.target.value)} className="h-11 rounded-lg border border-input bg-card px-2 text-[13px] text-foreground sm:h-9" data-testid={testId}>{children}</select>
-    </label>
+    <div className="space-y-4" data-testid="employee-drawer">
+      <DrawerFacts items={mine.map((item) => ({ label: stageWords(item.stage), value: <>{qty(item.good, unitOf(item.unit, item.stage))} good · {pct(item.reject_pct)} rejected</> }))} />
+      <PartBody state={partState(q)} skeletonHeight={150}>
+        {stages.length ? stages.map((stage) => (
+          <div key={stage}>
+            <p className="mb-1 text-[12.5px] font-semibold">{stageWords(stage)} per day · {unitOf(null, stage)}</p>
+            <ReportBarChart data={perDay(stage)} x="date" xFormat={(value) => dateShort(value)} unit={unitOf(null, stage)} height={140}
+              series={[{ key: "good", label: `Good ${unitOf(null, stage)}`, color: STAGE_COLORS[stage] || CHART.c1 }]}
+              ariaLabel={`${stageWords(stage)} good ${unitOf(null, stage)} per day`} />
+          </div>
+        )) : <EmptyState title="No production run in this period." />}
+        <div>
+          <p className="mb-1 text-[12.5px] font-semibold">Shifts worked</p>
+          {shifts.size ? (
+            <ul className="grid grid-cols-2 gap-x-4 gap-y-1 text-[12.5px]">
+              {Array.from(shifts.entries()).sort(([a], [b]) => b.localeCompare(a)).map(([key, count]) => {
+                const [date, shift] = key.split("|")
+                return <li key={key} className="flex justify-between gap-2"><span>{dateWords(date)} · {shiftWords(shift)}</span><span className="tabular-nums text-muted-foreground">{num(count)} run{count === 1 ? "" : "s"}</span></li>
+              })}
+            </ul>
+          ) : <p className="text-[12.5px] text-muted-foreground">No shift recorded.</p>}
+        </div>
+        <div>
+          <p className="mb-1 text-[12.5px] font-semibold">Flagged readings</p>
+          {flagged.length ? (
+            <ul className="space-y-1 text-[12.5px]">
+              {flagged.map((run, index) => (
+                <li key={`${run.job_card_id}:${run.run}:${index}`} className="flex justify-between gap-2">
+                  <span>
+                    <Link href={`/production/job-cards/${run.job_card_id}`} className="font-semibold text-primary hover:underline">{run.job_card_no || "Job card"}</Link>
+                    <span className="text-muted-foreground"> · {stageWords(run.stage)} · {dateShort(run.date)} · {shiftWords(run.shift)}</span>
+                  </span>
+                  <span className="font-semibold tabular-nums text-signal-amber-ink">{num(run.flagged_qc)} of {num(run.qc_readings)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="text-[12.5px] text-muted-foreground">No reading outside its band.</p>}
+        </div>
+      </PartBody>
+    </div>
   )
 }
 
 export default function EmployeePerformancePage() {
   return (
     <RoleGate allow={["Owner", "Admin", "PlantManager", "Planner"]}>
-      <EmployeePerformance />
+      <ReportBoundary>
+        <Employees />
+      </ReportBoundary>
     </RoleGate>
-  )
-}
-
-function EmployeePerformance() {
-  const [from, setFrom] = useState(daysAgo(30))
-  const [to, setTo] = useState(iso(new Date()))
-  const [stage, setStage] = useState("")
-  const [shift, setShift] = useState("")
-  const [department, setDepartment] = useState("")
-  const [open, setOpen] = useState<string | null>(null)
-  const filters = { date_from: from, date_to: to, stage: stage || undefined, shift: shift || undefined, department: department || undefined }
-  const query = useQuery({
-    queryKey: ["employee-performance", filters],
-    queryFn: async () => (await api.get<Report>("/api/production/reports/employees", { params: filters })).data,
-  })
-  const drill = useQuery({
-    queryKey: ["employee-performance-runs", filters, open],
-    queryFn: async () => (await api.get<Report>("/api/production/reports/employees", { params: { ...filters, operator: open } })).data,
-    enabled: Boolean(open),
-  })
-  const data = query.data
-  const rows = useMemo(() => (Array.isArray(data?.rows) ? data!.rows : []), [data])
-  const groups = useMemo(() => byOperator(rows), [rows])
-  const departments = useMemo(() => Array.from(new Set(["WINDER", "OVEN", "PROCESS", "PACKING", ...(data?.departments || [])])), [data?.departments])
-  const pcs = data?.totals.by_unit?.pcs
-  const bamboo = data?.totals.by_unit?.bamboo
-
-  const download = () => {
-    const csv = employeeCsv(rows, { from, to, shift, stage, department })
-    const link = document.createElement("a")
-    link.href = URL.createObjectURL(new Blob([`﻿${csv}`], { type: "text/csv;charset=utf-8" }))
-    link.download = `employee-performance-${from}-to-${to}.csv`
-    link.click()
-    URL.revokeObjectURL(link.href)
-  }
-
-  return (
-    <div className="space-y-4" data-testid="employee-performance">
-      <PageHeader
-        badge="Reports"
-        title="Employee performance"
-        description="What each operator made in the period: runs, made, good, rejected and reject %, QC readings flagged out of band, and the shifts worked. Taken from the operator chosen on every floor log; departments come from Masters › Employees. Quantities are in each stage's unit (bamboos at Winding and Oven, pieces at Process)."
-        actions={<button type="button" className="erp-btn-secondary !h-11" onClick={download} disabled={!rows.length} data-testid="employee-csv"><Download className="h-4 w-4" aria-hidden="true" />CSV</button>}
-      />
-
-      <div className="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-card px-4 py-3">
-        <div className="tube-segment" role="group" aria-label="Period">
-          {PERIODS.map((period) => (
-            <button key={period.days} type="button" aria-pressed={from === daysAgo(period.days) && to === iso(new Date())} onClick={() => { setFrom(daysAgo(period.days)); setTo(iso(new Date())); setOpen(null) }}>{period.label}</button>
-          ))}
-        </div>
-        <label className="grid gap-1 text-[12px] font-medium text-muted-foreground">From<input type="date" value={from} max={to} onChange={(event) => { setFrom(event.target.value); setOpen(null) }} className="h-11 rounded-lg border border-input bg-card px-2 text-[13px] text-foreground sm:h-9" data-testid="employee-from" /></label>
-        <label className="grid gap-1 text-[12px] font-medium text-muted-foreground">To<input type="date" value={to} min={from} onChange={(event) => { setTo(event.target.value); setOpen(null) }} className="h-11 rounded-lg border border-input bg-card px-2 text-[13px] text-foreground sm:h-9" data-testid="employee-to" /></label>
-        <Select label="Stage" value={stage} onChange={(value) => { setStage(value); setOpen(null) }} testId="employee-stage">{STAGES.map(([value, label]) => <option key={value || "all"} value={value}>{label}</option>)}</Select>
-        <Select label="Shift" value={shift} onChange={(value) => { setShift(value); setOpen(null) }} testId="employee-shift">{SHIFTS.map(([value, label]) => <option key={value || "all"} value={value}>{label}</option>)}</Select>
-        <Select label="Department" value={department} onChange={(value) => { setDepartment(value); setOpen(null) }} testId="employee-department">
-          <option value="">All departments</option>
-          {departments.map((value) => <option key={value} value={value}>{departmentWord(value)}</option>)}
-        </Select>
-      </div>
-
-      {query.isLoading ? <LoadingState label="Adding up the floor logs…" /> : query.isError || !data ? <ErrorState title="Employee performance could not load" message="Refresh to retry." onRetry={() => { void query.refetch() }} /> : (
-        <>
-          {!data.employees_loaded ? <p className="rounded-lg border border-signal-amber-line bg-signal-amber-soft px-3 py-2 text-sm text-signal-amber-ink">Masters › Employees could not be read just now, so departments are missing. The figures are complete.</p> : null}
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <Tile label="Operators" value={num(data.totals.operators)} hint={`${num(data.totals.runs)} runs logged`} />
-            <Tile label="Process pieces" value={pcs ? num(pcs.good) : "—"} hint={pcs ? `good of ${num(pcs.made)} made · ${pctWord(pcs.reject_pct)} rejected` : "No Process runs"} />
-            <Tile label="Winding / Oven bamboos" value={bamboo ? num(bamboo.good) : "—"} hint={bamboo ? `good of ${num(bamboo.made)} made · ${pctWord(bamboo.reject_pct)} rejected` : "No Winding or Oven runs"} />
-            <Tile label="Flagged QC readings" value={num(data.totals.flagged_qc)} hint="Readings outside the band (flagged, never held)" tone={data.totals.flagged_qc ? "text-signal-amber-ink" : ""} />
-          </div>
-
-          <section className="overflow-hidden rounded-xl border border-border bg-card">
-            <header className="border-b border-border px-4 py-3">
-              <h2 className="font-semibold">By operator</h2>
-              <p className="text-[12.5px] text-muted-foreground">{num(groups.length)} operator{groups.length === 1 ? "" : "s"} · choose a row to see the runs behind it</p>
-            </header>
-            {groups.length ? (
-              <div className="overflow-x-auto">
-                <table className="tube-grid w-full min-w-[980px]" data-testid="employee-table">
-                  <thead><tr><th>Operator</th><th>Stage</th><th className="num">Runs</th><th className="num">Made</th><th className="num">Good</th><th className="num">Rejected</th><th className="num">Reject %</th><th className="num">Flagged QC</th><th className="num">Shifts</th><th>Last activity</th></tr></thead>
-                  <tbody>
-                    {groups.map((group) => group.rows.map((row, index) => {
-                      const rowKey = `${row.operator_key}:${row.stage}`
-                      const expanded = open === row.operator_key
-                      return (
-                        <Fragment key={rowKey}>
-                          <tr className={cn("cursor-pointer hover:bg-muted/60", expanded && "bg-muted/60")} onClick={() => setOpen(expanded ? null : row.operator_key)} data-testid="employee-row">
-                            <td>
-                              {index === 0 ? (
-                                <button type="button" className="flex min-h-11 items-start gap-1.5 text-left sm:min-h-0" aria-expanded={expanded} onClick={(event) => { event.stopPropagation(); setOpen(expanded ? null : row.operator_key) }}>
-                                  {expanded ? <ChevronDown className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" /> : <ChevronRight className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />}
-                                  <span><span className="font-semibold text-foreground">{group.name}</span><span className="block text-[11.5px] text-muted-foreground">{[group.code, departmentWord(group.department)].filter(Boolean).join(" · ")}</span></span>
-                                </button>
-                              ) : null}
-                            </td>
-                            <td>{STAGE_LABEL[row.stage] || row.stage}<span className="block text-[11.5px] text-muted-foreground">{unitWord(row.unit)}{row.hours != null ? ` · ${row.hours} h on cards` : ""}</span></td>
-                            <td className="num">{num(row.runs)}</td>
-                            <td className="num">{num(row.made)}</td>
-                            <td className="num">{num(row.good)}</td>
-                            <td className="num">{num(row.rejected)}</td>
-                            <td className={cn("num", row.reject_pct != null && row.reject_pct >= 5 && "font-semibold text-signal-amber-ink")}>{pctWord(row.reject_pct)}</td>
-                            <td className={cn("num", row.flagged_qc ? "font-semibold text-signal-amber-ink" : "")}>{num(row.flagged_qc)}<span className="block text-[11px] font-normal text-muted-foreground">of {num(row.qc_readings)}</span></td>
-                            <td className="num">{num(row.shifts_worked)}<span className="block text-[11px] text-muted-foreground">{num(row.days_worked)} day{row.days_worked === 1 ? "" : "s"}</span></td>
-                            <td className="whitespace-nowrap">{when(row.last_activity)}</td>
-                          </tr>
-                          {expanded && index === group.rows.length - 1 ? (
-                            <tr>
-                              <td colSpan={10} className="bg-muted/40 !p-0">
-                                <RunList query={drill} />
-                              </td>
-                            </tr>
-                          ) : null}
-                        </Fragment>
-                      )
-                    }))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <div className="flex flex-col items-center gap-2 px-4 py-10 text-center text-sm text-muted-foreground">
-                <Users className="h-6 w-6" aria-hidden="true" />
-                No floor logs with an operator in this period{department ? ` for the ${departmentWord(department)} department` : ""}.
-              </div>
-            )}
-          </section>
-        </>
-      )}
-    </div>
-  )
-}
-
-function RunList({ query }: { query: { isLoading: boolean; isError: boolean; data?: Report } }) {
-  if (query.isLoading) return <p className="px-4 py-3 text-sm text-muted-foreground">Loading the runs…</p>
-  if (query.isError) return <p className="px-4 py-3 text-sm text-signal-rose-ink">The runs could not load. Choose the row again.</p>
-  const runs = query.data?.runs || []
-  if (!runs.length) return <p className="px-4 py-3 text-sm text-muted-foreground">No runs.</p>
-  return (
-    <div className="px-4 py-3" data-testid="employee-runs">
-      <table className="w-full text-[12.5px]">
-        <thead className="text-left text-[11.5px] text-muted-foreground"><tr><th className="py-1 pr-3 font-semibold">Date · shift</th><th className="py-1 pr-3 font-semibold">Job card</th><th className="py-1 pr-3 font-semibold">Stage · run</th><th className="py-1 pr-3 text-right font-semibold">Made</th><th className="py-1 pr-3 text-right font-semibold">Good</th><th className="py-1 pr-3 text-right font-semibold">Rejected</th><th className="py-1 text-right font-semibold">Flagged QC</th></tr></thead>
-        <tbody>
-          {runs.map((run, index) => (
-            <tr key={`${run.job_card_id}:${run.run}:${index}`} className="border-t border-border/70">
-              <td className="whitespace-nowrap py-1.5 pr-3">{day(run.date)} · {shiftWord(run.shift)}</td>
-              <td className="py-1.5 pr-3"><Link href={`/production/job-cards/${run.job_card_id}`} className="font-semibold text-primary" onClick={(event) => event.stopPropagation()}>{run.job_card_no || "Job card"}</Link>{run.customer ? <span className="text-muted-foreground"> · {run.customer}</span> : null}</td>
-              <td className="py-1.5 pr-3">{STAGE_LABEL[run.stage] || run.stage} · {run.run}{run.source === "CARD_FORM" ? <span className="text-muted-foreground"> (old card form)</span> : null}</td>
-              <td className="py-1.5 pr-3 text-right tabular-nums">{run.kind === "QC" ? "—" : num(run.made)}</td>
-              <td className="py-1.5 pr-3 text-right tabular-nums">{run.kind === "QC" ? "—" : num(run.good)}</td>
-              <td className="py-1.5 pr-3 text-right tabular-nums">{run.kind === "QC" ? "—" : num(run.rejected)}</td>
-              <td className={cn("py-1.5 text-right tabular-nums", run.flagged_qc ? "font-semibold text-signal-amber-ink" : "")}>{num(run.flagged_qc)}{run.qc_readings ? <span className="font-normal text-muted-foreground"> of {num(run.qc_readings)}</span> : null}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
   )
 }

@@ -197,6 +197,23 @@ def reject_rows(runs: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(buckets.values(), key=lambda row: -row["qty"])
 
 
+# 30 Nov Reports R3 (Floor): the plan per day and stage, for the plan line on the Production report's output charts.
+def plan_by_day(slots: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Planned quantity per plan date and stage, in the stage's own unit (bamboos at Winding and Oven, pcs
+    elsewhere), from the planner's slots. A slot the floor no longer needed (stage finished earlier) is not
+    plan. Pure (unit-tested)."""
+    days: dict[tuple[str, str], dict[str, Any]] = {}
+    for slot in slots:
+        stage = str(slot.get("stage") or "").upper()
+        day = str(slot.get("plan_date") or "")[:10]
+        if not stage or not day or str(slot.get("result") or "").upper() == "NOT_NEEDED":
+            continue
+        row = days.setdefault((day, stage), {"date": day, "stage": stage, "unit": stage_unit(stage), "planned_qty": 0.0, "slots": 0})
+        row["planned_qty"] = round(row["planned_qty"] + float(slot.get("planned_qty") or 0.0), 3)
+        row["slots"] += 1
+    return [days[key] for key in sorted(days)]
+
+
 def stage_days(runs: Iterable[dict[str, Any]], closed_stages: dict[tuple[str, str], bool], start: date, end: date) -> list[dict[str, Any]]:
     """Average days a stage was worked on, per stage: first run day to last run day (both counted), for
     stages that are closed and whose last run falls in the period."""
@@ -444,7 +461,9 @@ def adherence_section(db: Session, plant_scope: dict, start: date, end: date, us
     counts = po._counts(built["slots"])
     return {"adherence_percent": counts.get("adherence_pct"), "slots": counts.get("slots"), "done": counts.get("done"),
             "partly": counts.get("partly"), "moved": counts.get("moved"), "not_run": counts.get("not_run"),
-            "upcoming": counts.get("upcoming"), "in_progress": counts.get("in_progress")}
+            "upcoming": counts.get("upcoming"), "in_progress": counts.get("in_progress"),
+            # 30 Nov Reports R3 (Floor): the plan line of the output charts.
+            "plan_by_day": plan_by_day(built["slots"])}
 
 
 @router.get("/production")
