@@ -273,6 +273,9 @@ app.include_router(_gate.router, prefix="/api/gate", tags=["Gate"])
 app.include_router(_gate.public_router, prefix="/api/public/visit", tags=["Gate public"])
 from src.routes import transport as _transport  # noqa: E402  Transport & vehicle maintenance (R3, 2026-11-29)
 app.include_router(_transport.router, prefix="/api/transport", tags=["Transport"])
+# 30 Nov Stream B: job card layout setting (Owner/Admin, per plant, versioned) and the printed card's facts.
+from src.routes import job_card_layout as _job_card_layout  # noqa: E402
+app.include_router(_job_card_layout.router, prefix="/api/production", tags=["Job card layout"])
 
 
 @app.get("/")

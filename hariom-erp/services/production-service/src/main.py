@@ -217,6 +217,12 @@ app.include_router(packing_refresh.router)  # Packing setup (spec packing amendm
 app.include_router(entries.router)
 app.include_router(boxes_api.router)
 app.include_router(box_label_prints.router)  # Box labels before packing (2026-11-21)
+# 30 Nov Stream B: job card layout setting (versioned per plant) and the printed card's facts. The table is made
+# here (create_all ran above, before this import); alembic 013_job_card_layout mirrors it.
+from . import models_job_card_layout as _job_card_layout_models  # noqa: E402
+from .routers import job_card_layout as _job_card_layout  # noqa: E402
+_job_card_layout_models.JobCardLayoutVersion.__table__.create(bind=engine, checkfirst=True)
+app.include_router(_job_card_layout.router)
 app.include_router(jobs.router)
 app.include_router(lifecycle.router)
 app.include_router(planning.router)

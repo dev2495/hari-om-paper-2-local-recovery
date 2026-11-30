@@ -1329,7 +1329,9 @@ export function SpecSheetDocument({ mode, specId, embedded = false }: SpecSheetD
         code: row.code || "",
         variety: row.variety || "",
         category: row.category || "",
-        gsm: Number(paperMap.get(row.paper_id)?.gsm || 0),
+        // The GSM saved on the recipe row when the paper is not in today's list (switched off, replaced, another
+        // plant's copy): with 0 every ply printed 0.00 g on the spec print and the job card back (problem 1, 30 Nov 2026).
+        gsm: Number(paperMap.get(row.paper_id)?.gsm || row.gsm || 0),
         bf_per_ply: Number(row.bfPerPly || 0),
         thickness_per_ply: Number(row.thicknessPerPly || 0),
         ply_bond: Number(row.plyBond || 0),
@@ -3642,7 +3644,7 @@ export function SpecSheetDocument({ mode, specId, embedded = false }: SpecSheetD
                     <tbody>
                       {form.recipeRows.map((row, rowIndex) => {
                         const previewRow = Array.isArray(previewSummary.ply_details)
-                          ? previewSummary.ply_details.find((item: any) => item.paper_id === row.paper_id && Number(item.gsm || 0) === Number(paperMap.get(row.paper_id)?.gsm || 0))
+                          ? previewSummary.ply_details.find((item: any) => item.paper_id === row.paper_id && Number(item.gsm || 0) === Number(paperMap.get(row.paper_id)?.gsm || row.gsm || 0))
                           : null
                         return (
                           <tr key={row.id} className="border-b border-[#edf2f7] last:border-b-0">

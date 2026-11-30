@@ -255,6 +255,7 @@ class SpecResponse(BaseModel):
     approved_by: Optional[str]
     plant_id: str
     created_at: datetime
+    updated_at: Optional[datetime] = None  # 30 Nov 2026 Stream B: job card back footer
     recipe_sheet_json: Optional[str] = None
     adhesive_components_json: Optional[str] = None
     profile: Optional[Dict[str, Any]] = None
@@ -657,6 +658,8 @@ def _serialize_spec(spec: SpecificationSheet) -> dict:
         "approved_by": spec.approved_by,
         "plant_id": spec.plant_id,
         "created_at": spec.created_at,
+        # 30 Nov 2026 Stream B: the job card back's footer prints the spec's "Last updated".
+        "updated_at": spec.updated_at,
         "recipe_sheet_json": recipe_sheet_json,
         "adhesive_components_json": adhesive_components_json,
         "profile": _profile_from_dynamic_map(dynamic_map),
