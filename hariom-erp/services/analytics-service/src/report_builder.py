@@ -20,6 +20,7 @@ from typing import Any, Iterable, Optional
 from concurrent.futures import ThreadPoolExecutor
 
 from src.feeds import PART_TIMEOUT_SECONDS, Part, fetch_parts, fetch_plants
+from src import floor_report  # 30 Nov Reports R3 (Floor)
 from src.utils import scope_plant_ids
 
 SHIFT_HOURS_PER_DAY = 24.0  # two 12-hour shifts (A 08:00–20:00, B 20:00–08:00)
@@ -307,6 +308,10 @@ def production_report(ctx: Ctx) -> dict[str, Any]:
         "rejects": [row for block in floor.values() for row in block.get("rejects") or []],
         "stage_days": _merge_stage_days(floor.values()),
     }
+    # 30 Nov Reports R3 (Floor): each stage in its own unit, the plan per stage and machine use's honest state.
+    plan_rows = [row for block in adherence.values() for row in block.get("plan_by_day") or []]
+    floor_report.extend_production(report, daily, plan_rows, floor_ok, adherence_ok, bucketise, ctx.start, ctx.end, ctx.granularity)
+    # end 30 Nov Reports R3
     report["meta"] = ctx.meta(
         {"active_job_cards": ("prod", "cards"), "blocked_jobs": ("prod", "cards"), "schedule_adherence_percent": ("prod", "adherence"),
          "avg_machine_utilization_percent": ("machines", None) if not ctx.ok("machines") else ("prod", "floor"),
@@ -703,6 +708,8 @@ PERIOD_KEYS: dict[str, tuple[str, ...]] = {
     "variance": ("theoretical_kg", "ledger_kg", "actual_kg", "variance_kg", "variance_percent", "variance_value", "issued_vs_theory_kg",
                  "count_vs_issued_kg"),
 }
+# 30 Nov Reports R3 (Floor): the stage outputs, reject % and plan of the Production report are period figures too.
+PERIOD_KEYS["production"] = PERIOD_KEYS["production"] + floor_report.FLOOR_PERIOD_KEYS
 OWNER_HEADLINE_PERIOD_KEYS = ("dispatch_qty", "dispatch_value", "otif_percent", "adherence_percent", "machine_use_percent")
 PLANT_ROW_PERIOD_KEYS = ("otif_percent", "dispatch_qty")
 # Reports whose figures are all "now" (stock, exceptions) say so without building a period before.
