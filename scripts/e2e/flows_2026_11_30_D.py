@@ -72,7 +72,7 @@ PLAN_COUNTS = {"Owner": (8, 40), "PlantManager": (8, 31), "Planner": (6, 17), "S
 ALL_ROLES = ["Owner", "Admin", "PlantManager", "Planner", "Store", "GRN", "RMIssue", "QC", "InwardQC", "InProcessQC",
              "Sales", "Dispatch", "Transport", "Accounts", "Operator", "Watchman"]
 # Pages agreed in the plan that the old sidebar did not have.
-AGREED_NEW_PATHS = {"/my-visitors", "/system/job-card-layout"}
+AGREED_NEW_PATHS = {"/my-visitors", "/system/job-card-layout", "/inventory/balances"}  # balances tab added 30 Nov (it was reachable from the Stock page before)
 # Old links that pointed at a page the role is refused on, now left out (the page itself refuses them).
 KNOWN_DEAD_LINKS = {("Dispatch", "/masters/order-close-reasons"): "masters layout lets only Owner, Admin, Sales, Plant Manager and Planner open order close reasons"}
 
