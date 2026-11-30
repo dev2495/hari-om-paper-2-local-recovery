@@ -51,8 +51,9 @@ export function ReportPanel<K extends string = string>({
 }) {
   const uid = useId().replace(/:/g, "")
   const head = (
-    <div className="mb-3 flex items-start gap-3">
-      <div className="min-w-0">
+    // The title and its hint keep at least 240 px; a wide control (unit switch + link) moves under them on a phone.
+    <div className="mb-3 flex flex-wrap items-start gap-x-3 gap-y-2">
+      <div className="min-w-0 flex-[1_1_240px]">
         <h2 className="text-[15px] font-semibold tracking-tight text-foreground">{title}</h2>
         {hint ? <p className="mt-0.5 text-[12.5px] leading-5 text-muted-foreground">{hint}</p> : null}
       </div>
