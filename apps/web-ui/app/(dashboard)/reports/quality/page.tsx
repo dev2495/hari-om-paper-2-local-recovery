@@ -1,356 +1,410 @@
 "use client"
 
+// 30 Nov 2026 Reports R4: Quality on the report frame. "Are we right first time, and what fails most?"
+// First pass per check point (incoming, winding, oven, process, final) as bars with the 95% target (decision 6),
+// compared with the period before; what fails most in words; holds waiting for a decision; complaints. Suppliers
+// moved to Suppliers & paper (the link stays). Codes become words (stage, check, reason, material).
+import { useMemo, useState } from "react"
 import Link from "next/link"
-import { useMemo, useState, type ReactNode } from "react"
-import { useQuery } from "@tanstack/react-query"
-import { ArrowRight, Info, LockKeyhole } from "lucide-react"
-import { Bar, BarChart, CartesianGrid, LabelList, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
+import { LockKeyhole } from "lucide-react"
 
 import { QualityDeskNav } from "@/components/qc/QualityDeskNav"
-import { PageHeader } from "@/components/workspace/page-header"
 import { RoleGate } from "@/components/workspace/role-gate"
-import { ErrorState, LoadingState } from "@/components/workspace/query-state"
+import { Pill } from "@/components/reports/material/bits"
+import {
+  BarList,
+  CHART,
+  CompareLine,
+  EmptyState,
+  KpiRow,
+  KpiTile,
+  MissingData,
+  ReportBarChart,
+  ReportBoundary,
+  ReportGrid,
+  ReportPage,
+  ReportPanel,
+  ReportTable,
+  Refreshing,
+  STAGE_COLORS,
+  inrWords,
+  num,
+  partState,
+  pct,
+  periodQuery,
+  qty,
+  stageWords,
+  useReportPeriod,
+  useReportPlant,
+  type ReportColumn,
+} from "@/components/reports/frame"
 import { useAuth } from "@/context/AuthContext"
 import { useReasonCodes } from "@/hooks/use-master-data"
-import { inventoryApi, productionApi } from "@/lib/api"
+import { useFloorQuality, useIncomingQuality } from "@/hooks/use-report-material"
+import { useQuery } from "@tanstack/react-query"
 import { seasonApi } from "@/lib/season-api"
-import { cn } from "@/lib/utils"
 
-const STAGE_LABELS: Record<string, string> = { WINDER: "Winding", OVEN: "Oven", PROCESS: "Process", QC: "Final QC" }
+const TARGET = 95
 const STAGE_ORDER = ["WINDER", "OVEN", "PROCESS", "QC"]
-// Categorical slots in fixed order (validated for colour-blind separation); colour follows the stage, never its rank.
-const STAGE_COLOR: Record<string, string> = { WINDER: "#2a78d6", OVEN: "#eb6834", PROCESS: "#1baf7a", QC: "#eda100" }
-const ONE_SERIES = "#2a78d6"
-const GRID = "hsl(var(--chart-grid))"
-const AXIS = "hsl(var(--chart-axis))"
-const PERIODS = [{ label: "4 weeks", days: 28 }, { label: "13 weeks", days: 91 }, { label: "6 months", days: 182 }]
-
-function isoDaysAgo(days: number) {
-  const value = new Date()
-  value.setDate(value.getDate() - days)
-  return value.toISOString().slice(0, 10)
-}
-const pct = (value: number | null | undefined) => (value == null ? "—" : `${Number(value).toFixed(1)}%`)
-const num = (value: number | null | undefined, digits = 0) => (value == null ? "—" : Number(value).toLocaleString("en-IN", { maximumFractionDigits: digits }))
-const weekLabel = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" })
+const asArray = (value: any): any[] => (Array.isArray(value) ? value : [])
 const ratio = (part: number, whole: number) => (whole ? Math.round((part / whole) * 1000) / 10 : null)
-const asArray = (value: any) => (Array.isArray(value) ? value : [])
 
-function rateTone(value: number | null | undefined, good: "high" | "low") {
-  if (value == null) return "text-foreground"
-  const bad = good === "high" ? value < 90 : value > 5
-  return bad ? "text-signal-rose-ink" : "text-signal-emerald-ink"
+/** "NVA-P350 · Kraft 350 350 GSM" → {name: "Kraft 350", code: "NVA-P350"}. */
+function materialWords(text: string): { name: string; code: string } {
+  const [code, ...rest] = String(text || "").split(" · ")
+  const raw = rest.join(" · ") || code
+  const match = raw.match(/^(.*?\b(\d+(?:\.\d+)?))\s+\2\s*GSM$/i)
+  return { name: match ? match[1].trim() : raw, code: rest.length ? code : "" }
 }
 
-function Section({ title, subtitle, action, children, className }: { title: string; subtitle?: string; action?: ReactNode; children: ReactNode; className?: string }) {
-  return (
-    <section className={cn("overflow-hidden rounded-xl border border-border bg-card", className)}>
-      <header className="flex flex-wrap items-start justify-between gap-2 border-b border-border px-4 py-3">
-        <div className="min-w-0"><h2 className="font-semibold">{title}</h2>{subtitle ? <p className="text-[12.5px] text-muted-foreground">{subtitle}</p> : null}</div>
-        {action}
-      </header>
-      <div className="p-4">{children}</div>
-    </section>
-  )
+type StageRow = { stage: string; units: number; job_cards: number; first_pass: number; first_pass_yield: number | null; checks: number; failed_checks: number; observation_checks?: number }
+
+function floorTotals(data: any) {
+  const stages: StageRow[] = asArray(data?.by_stage)
+  const inProcess = stages.filter((row) => row.stage !== "QC")
+  const units = inProcess.reduce((sum, row) => sum + Number(row.units ?? row.job_cards ?? 0), 0)
+  const first = inProcess.reduce((sum, row) => sum + Number(row.first_pass || 0), 0)
+  const final = stages.find((row) => row.stage === "QC")
+  return { stages, units, first, rate: ratio(first, units), final }
 }
 
-function Table({ head, rows, empty, align }: { head: string[]; rows: ReactNode[][]; empty: string; align?: ("left" | "right")[] }) {
-  if (!rows.length) return <p className="py-2 text-sm text-muted-foreground">{empty}</p>
-  return (
-    <div className="-mx-4 -mb-4 overflow-x-auto">
-      <table className="tube-grid w-full min-w-[480px]">
-        <thead><tr>{head.map((cell, index) => <th key={cell} className={align?.[index] === "right" ? "text-right" : undefined}>{cell}</th>)}</tr></thead>
-        <tbody>{rows.map((row, index) => <tr key={index}>{row.map((cell, cellIndex) => <td key={cellIndex} className={align?.[cellIndex] === "right" ? "text-right tabular-nums" : undefined}>{cell}</td>)}</tr>)}</tbody>
-      </table>
-    </div>
-  )
-}
-
-function Tile({ label, value, detail, tone, href }: { label: string; value: ReactNode; detail: ReactNode; tone?: string; href?: string }) {
-  const body = (
-    <>
-      <p className="text-[12.5px] font-semibold text-foreground/75">{label}</p>
-      <p className={cn("mt-2 text-[30px] font-semibold leading-none tabular-nums tracking-tight", tone)}>{value}</p>
-      <p className="mt-1.5 text-[12px] text-muted-foreground">{detail}</p>
-    </>
-  )
-  return href
-    ? <Link href={href} className="rounded-xl border border-border bg-card p-4 transition-shadow hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{body}</Link>
-    : <div className="rounded-xl border border-border bg-card p-4">{body}</div>
-}
-
-function ChartTooltip({ active, payload, label, render }: any) {
-  if (!active || !payload?.length) return null
-  return <div className="rounded-lg border border-border bg-card px-3 py-2 text-[12.5px] shadow-md"><p className="mb-1 font-semibold">Week of {weekLabel(label)}</p>{render(payload)}</div>
-}
-
-/** Direct label at each line's last point, so a stage is never identified by colour alone.
- *  Lines ending at the same height share one label ("Oven, Process") instead of overprinting. */
-function endLabels(trend: any[], stages: string[]) {
-  const ends = stages
-    .map((stage) => {
-      let index = -1
-      trend.forEach((row, i) => { if (row[stage] != null) index = i })
-      return { stage, index, value: index >= 0 ? Number(trend[index][stage]) : null }
-    })
-    .filter((row) => row.value != null)
-  const out: Record<string, { index: number; text: string } | null> = {}
-  for (const row of ends) {
-    if (row.stage in out) continue
-    const group = ends.filter((other) => !(other.stage in out) && other.index === row.index && Math.abs(Number(other.value) - Number(row.value)) < 7)
-    group.forEach((other, i) => { out[other.stage] = i === 0 ? { index: row.index, text: group.map((g) => STAGE_LABELS[g.stage]).join(", ") } : null })
-  }
-  return out
-}
-function EndLabel({ at, last }: { at: { index: number; text: string } | null | undefined; last: number }) {
-  return function Label(props: any) {
-    const { x, y, index, value } = props
-    if (!at || index !== at.index || value == null) return null
-    // At the right edge the label sits beside the point; a line that ends earlier gets its label above the point.
-    const edge = index === last
-    return <text x={edge ? x + 6 : x + 4} y={y} dy={edge ? 4 : -9} fontSize={11.5} fill="hsl(var(--foreground))" stroke="hsl(var(--card))" strokeWidth={3} paintOrder="stroke">{at.text}</text>
-  }
-}
-
-export default function QualityReportsPage() {
-  const { activePlant, user } = useAuth()
+function Quality() {
+  const period = useReportPeriod()
+  const { plantName } = useReportPlant()
+  const { user } = useAuth()
   const roles = new Set([user?.role, ...(user?.roles || [])].filter(Boolean) as string[])
   // In-process QC works the floor only; incoming and complaint figures belong to the wider QC team.
   const seesGate = ["Owner", "Admin", "QC", "InwardQC", "PlantManager", "Planner"].some((role) => roles.has(role))
-  const [from, setFrom] = useState(isoDaysAgo(91))
-  const [to, setTo] = useState(isoDaysAgo(0))
-  const params = useMemo(() => ({ date_from: from, date_to: to }), [from, to])
-  const production = useQuery({ queryKey: ["quality-analytics", "production", activePlant, params], queryFn: async () => (await productionApi.getProductionQualityAnalytics(params)).data })
-  const incoming = useQuery({ queryKey: ["quality-analytics", "incoming", activePlant, params], queryFn: async () => (await inventoryApi.getIncomingQualityAnalytics(params)).data, enabled: seesGate })
+  const now = { from: period.from, to: period.to }
+  const before = { from: period.compareFrom, to: period.compareTo }
+  const floor = useFloorQuality(now)
+  const floorBefore = useFloorQuality(before)
+  const incoming = useIncomingQuality(now, { enabled: seesGate })
+  const incomingBefore = useIncomingQuality(before, { enabled: seesGate })
   const reasons = useReasonCodes("CUSTOMER_COMPLAINT", { includeInactive: true })
-  // Batch checks store the parameter code (e.g. "id"); the stage rules give its name (e.g. "I.D.").
+  // Batch checks store the parameter code (e.g. "od"); the stage rules give its name (e.g. "O.D.").
   const rules = useQuery({ queryKey: ["season-rules", "ROY"], queryFn: async () => (await seasonApi.rules("ROY")).data })
   const checkName = useMemo(() => {
     const names = new Map<string, string>()
     for (const rule of asArray((rules.data?.published || rules.data?.draft)?.rules)) names.set(`${rule.stage}:${rule.parameter}`, rule.label)
-    return (stage: string, parameter: string) => names.get(`${stage}:${parameter}`) || parameter
+    return (stage: string, parameter: string) => names.get(`${stage}:${parameter}`) || String(parameter || "").toUpperCase()
   }, [rules.data])
   const reasonLabel = useMemo(() => new Map(asArray(reasons.data).map((row: any) => [row.code, row.label || row.name || row.code])), [reasons.data])
+  const [complaintTab, setComplaintTab] = useState<"reason" | "customer">("reason")
+  const [chartTab, setChartTab] = useState<"points" | "weeks">("points")
 
-  const prod: any = production.data || {}
+  const prod: any = floor.data || {}
+  const cur = floorTotals(floor.data)
+  const prev = floorTotals(floorBefore.data)
   const inc: any = incoming.data?.incoming || {}
+  const incPrev: any = incomingBefore.data?.incoming || {}
   const returns: any = incoming.data?.customer_returns || {}
-  const stages: any[] = asArray(prod.by_stage)
-  const inProcess = stages.filter((row) => row.stage !== "QC")
-  const inProcessUnits = inProcess.reduce((sum, row) => sum + Number(row.units ?? row.job_cards ?? 0), 0)
-  const inProcessFirst = inProcess.reduce((sum, row) => sum + Number(row.first_pass || 0), 0)
-  const finalStage = stages.find((row) => row.stage === "QC")
+  const returnsPrev: any = incomingBefore.data?.customer_returns || {}
+  const floorState = partState(floor)
+  const gateState = partState(incoming)
+  const vs = { label: period.compareLabel }
+  const tag = period.tag
 
-  const stagesInTrend = useMemo(() => STAGE_ORDER.filter((stage) => asArray(prod.weekly).some((row: any) => row.stage === stage)), [prod.weekly])
-  const trend = useMemo(() => {
-    const weeks = new Map<string, any>()
-    for (const row of asArray(prod.weekly)) {
-      const week = weeks.get(row.week) || { week: row.week }
-      week[row.stage] = row.first_pass_yield
-      week[`${row.stage}_units`] = row.units
-      week[`${row.stage}_first`] = row.first_pass
-      weeks.set(row.week, week)
+  // First pass per check point: incoming, the three floor stages, final QC (only those checked in the period).
+  const points = useMemo(() => {
+    const rows: Array<{ key: string; label: string; rate: number | null; checked: number; first: number }> = []
+    if (seesGate && Number(inc.lots_inspected) > 0) rows.push({ key: "INCOMING", label: "Incoming", rate: inc.first_pass_rate ?? null, checked: Number(inc.lots_inspected), first: Math.round((Number(inc.first_pass_rate) || 0) * Number(inc.lots_inspected) / 100) })
+    for (const stage of STAGE_ORDER) {
+      const row = cur.stages.find((entry) => entry.stage === stage)
+      if (row && Number(row.units ?? row.job_cards) > 0) rows.push({ key: stage, label: stageWords(stage), rate: row.first_pass_yield, checked: Number(row.units ?? row.job_cards), first: Number(row.first_pass) })
     }
-    return [...weeks.values()].sort((a, b) => a.week.localeCompare(b.week))
-  }, [prod.weekly])
-  const labels = useMemo(() => endLabels(trend, stagesInTrend), [trend, stagesInTrend])
-  const incomingTrend: any[] = asArray(inc.weekly)
-  const holdTrend: any[] = asArray(prod.holds_weekly)
-  const reasonRows = asArray(returns.by_reason).map((row: any) => ({ ...row, label: reasonLabel.get(row.reason_code) || (row.reason_label && row.reason_label !== row.reason_code ? row.reason_label : row.reason_code) }))
-  const maxFailing = Math.max(1, ...asArray(prod.failing_parameters).map((row: any) => Number(row.job_cards || 0)))
-  const openHolds: any[] = asArray(prod.open_holds)
+    return rows
+  }, [cur.stages, inc.first_pass_rate, inc.lots_inspected, seesGate])
+  const pointColor = (key: string) => (key === "INCOMING" ? CHART.c6 : STAGE_COLORS[key === "QC" ? "QC" : key] || CHART.c1)
+
+  // Week by week, one small chart per check point (no 2-point lines).
+  const weekly = useMemo(() => {
+    const byStage = new Map<string, Array<{ week: string; rate: number | null; units: number }>>()
+    for (const row of asArray(prod.weekly)) {
+      const list = byStage.get(row.stage) || []
+      list.push({ week: row.week, rate: row.first_pass_yield, units: row.units })
+      byStage.set(row.stage, list)
+    }
+    const out = STAGE_ORDER.filter((stage) => byStage.has(stage)).map((stage) => ({ key: stage, label: stageWords(stage), rows: byStage.get(stage)!.sort((a, b) => a.week.localeCompare(b.week)) }))
+    if (seesGate && asArray(inc.weekly).length) out.unshift({ key: "INCOMING", label: "Incoming", rows: asArray(inc.weekly).map((row: any) => ({ week: row.week, rate: row.first_pass_rate, units: row.lots })) })
+    return out
+  }, [prod.weekly, inc.weekly, seesGate])
+  const longPeriod = weekly.some((entry) => entry.rows.length > 2)
+
+  const failing = asArray(prod.failing_parameters).slice(0, 10)
+  const openHolds = asArray(prod.open_holds)
+  const holdTrend = asArray(prod.holds_weekly)
+  const complaintReasons = asArray(returns.by_reason).map((row: any) => ({
+    ...row,
+    label: reasonLabel.get(row.reason_code) || (row.reason_label && row.reason_label !== row.reason_code ? row.reason_label : row.reason_code === "UNSPECIFIED" ? "No reason given" : String(row.reason_code || "").replace(/_/g, " ").toLowerCase()),
+  }))
+  const complaintCustomers = asArray(returns.by_customer)
+  const stagePrev = new Map(prev.stages.map((row) => [row.stage, row.first_pass_yield]))
+
+  const stageColumns: Array<ReportColumn<StageRow>> = [
+    { key: "stage", header: "Check point", card: "title", sortValue: (row) => STAGE_ORDER.indexOf(row.stage), cell: (row) => <span className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full" style={{ background: STAGE_COLORS[row.stage] || CHART.neutral }} aria-hidden="true" />{stageWords(row.stage)}</span> },
+    { key: "checked", header: "Checked", align: "right", card: "fact", sortValue: (row) => row.units ?? row.job_cards, cell: (row) => num(row.units ?? row.job_cards) },
+    { key: "first", header: "Right first time", align: "right", card: "fact", sortValue: (row) => row.first_pass, cell: (row) => num(row.first_pass) },
+    {
+      key: "rate", header: "Rate", align: "right", card: "value", sortValue: (row) => row.first_pass_yield,
+      cell: (row) => (
+        <span>
+          <b className={row.first_pass_yield !== null && row.first_pass_yield < TARGET ? "text-signal-rose-ink" : "text-signal-emerald-ink"}>{pct(row.first_pass_yield)}</b>
+          <span className="sr-only">{row.first_pass_yield !== null && row.first_pass_yield < TARGET ? " below the 95% target" : " at or above the 95% target"}</span>
+          <CompareLine current={row.first_pass_yield} compare={{ ...vs, previous: stagePrev.get(row.stage) ?? null }} format="percent" className="font-semibold" />
+        </span>
+      ),
+    },
+    { key: "checks", header: "All checks", align: "right", hideBelow: "md", sortValue: (row) => row.checks, cell: (row) => num(row.checks) },
+    { key: "failed", header: "Failed checks", align: "right", hideBelow: "md", sortValue: (row) => row.failed_checks, cell: (row) => num(row.failed_checks) },
+  ]
+
+  const notes = [
+    floorBefore.isError ? { key: "before", text: `The period before (${period.compareRangeLabel}) could not be loaded, so there is no compare line` } : null,
+    cur.stages.some((row) => Number(row.observation_checks) > 0) ? { key: "obs", text: "Readings that are only recorded (no band set) never count as a failure" } : null,
+  ]
 
   return (
-    <RoleGate allow={["QC", "InwardQC", "InProcessQC", "PlantManager", "Planner"]}>
-      <div className="space-y-5" data-testid="quality-report-page">
-        <PageHeader
-          title="Quality analytics"
-          description="How often work is right the first time — on the floor, at the gate and at the customer — and where it goes wrong."
-          actions={<Link href="/reports/variance" className="erp-btn-secondary">Material variance<ArrowRight className="h-4 w-4" /></Link>}
-        />
-        <QualityDeskNav />
+    <ReportPage
+      title="Quality"
+      purpose="Are we right first time, and what fails most? On the floor, at the gate and at the customer."
+      plant={plantName}
+      period={period}
+      calculatedAt={undefined}
+      onRefresh={() => { void floor.refetch(); void incoming.refetch() }}
+      refreshing={floor.isFetching || incoming.isFetching}
+      actions={<Link href={`/reports/variance?${periodQuery(period)}`} className="erp-btn-secondary inline-flex min-h-9 items-center rounded-lg px-2.5 text-[12.5px] font-semibold max-sm:min-h-11">Material check ›</Link>}
+      testId="quality-report-page"
+    >
+      <QualityDeskNav />
+      <Refreshing busy={floor.isPlaceholderData || incoming.isPlaceholderData}>
+        <KpiRow cols={seesGate ? 5 : 3}>
+          <KpiTile
+            label="Right first time · floor"
+            scope="period"
+            periodTag={tag}
+            value={cur.rate}
+            format="percent"
+            state={floorState}
+            tone={cur.rate !== null && cur.rate < TARGET ? "alert" : null}
+            notMeasured={!floorState.loading && !floorState.error && cur.units === 0 ? { reason: "No winding, oven or process batch was checked in this period", fix: { href: "/quality/stage", label: "In-process QC" } } : null}
+            detail={<><b>{num(cur.first)} of {num(cur.units)}</b> batches · target {TARGET}%</>}
+            compare={{ ...vs, previous: prev.units ? prev.rate : null }}
+            info={{ how: "Batches whose first QC check at winding, oven or process passed, out of the batches checked. A re-check after a fix never raises it. Target 95% (Settings).", period: period.label }}
+          />
+          <KpiTile
+            label="Final QC first pass"
+            scope="period"
+            periodTag={tag}
+            value={cur.final?.first_pass_yield ?? null}
+            format="percent"
+            state={floorState}
+            tone={cur.final && cur.final.first_pass_yield !== null && cur.final.first_pass_yield < TARGET ? "alert" : null}
+            notMeasured={!floorState.loading && !floorState.error && !cur.final ? { reason: "No final QC check in this period" } : null}
+            detail={cur.final ? <><b>{num(cur.final.first_pass)} of {num(cur.final.units ?? cur.final.job_cards)}</b> checked · target {TARGET}%</> : null}
+            compare={{ ...vs, previous: prev.final?.first_pass_yield ?? null }}
+          />
+          {seesGate ? (
+            <KpiTile
+              label="Incoming lots first pass"
+              scope="period"
+              periodTag={tag}
+              value={inc.first_pass_rate ?? null}
+              format="percent"
+              state={gateState}
+              tone={inc.first_pass_rate != null && inc.first_pass_rate < TARGET ? "alert" : null}
+              notMeasured={!gateState.loading && !gateState.error && !Number(inc.lots_inspected) ? { reason: "No incoming lot was inspected in this period", fix: { href: "/quality/incoming", label: "Incoming QC" } } : null}
+              detail={<><b>{num(inc.lots_inspected)} lots</b> · {num(inc.reinspected_lots)} re-inspected</>}
+              compare={{ ...vs, previous: Number(incPrev.lots_inspected) ? incPrev.first_pass_rate : null }}
+              href={`/reports/loss?${periodQuery(period)}`}
+            />
+          ) : null}
+          <KpiTile
+            label="Holds waiting"
+            scope="now"
+            value={prod.holds?.still_open ?? null}
+            unit={prod.holds?.still_open === 1 ? "batch" : "batches"}
+            state={floorState}
+            tone={prod.holds?.still_open ? "warn" : null}
+            detail={<>{num(prod.holds?.opened)} opened in {tag} · {prod.holds?.avg_hours_to_release == null ? "none decided yet" : `${num(prod.holds.avg_hours_to_release, 1)} h to decide`}</>}
+            href="/quality/results?tab=jobs"
+          />
+          {seesGate ? (
+            <KpiTile
+              label="Customer complaints"
+              scope="period"
+              periodTag={tag}
+              value={returns.cases ?? null}
+              unit={returns.cases === 1 ? "case" : "cases"}
+              state={gateState}
+              tone={returns.open_cases ? "alert" : null}
+              detail={<>{num(returns.open_cases)} open · {qty(returns.qty, "pcs")} · {inrWords(returns.cost_impact)}</>}
+              compare={{ ...vs, previous: returnsPrev.cases ?? null, good: "down" }}
+              href="/quality/returns"
+            />
+          ) : null}
+        </KpiRow>
+      </Refreshing>
+      <MissingData notes={notes} />
 
-        <div className="flex flex-wrap items-end gap-2" role="group" aria-label="Period">
-          {PERIODS.map((period) => {
-            const active = from === isoDaysAgo(period.days) && to === isoDaysAgo(0)
-            return <button key={period.days} type="button" aria-pressed={active} onClick={() => { setFrom(isoDaysAgo(period.days)); setTo(isoDaysAgo(0)) }} className={cn("h-10 rounded-lg border px-3 text-sm font-medium", active ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card hover:bg-muted")}>Last {period.label}</button>
-          })}
-          <label className="ml-1 space-y-1 text-sm"><span className="block text-xs text-muted-foreground">From</span><input type="date" value={from} max={to} onChange={(event) => setFrom(event.target.value)} className="h-10 rounded-lg border border-border bg-card px-3" /></label>
-          <label className="space-y-1 text-sm"><span className="block text-xs text-muted-foreground">To</span><input type="date" value={to} min={from} onChange={(event) => setTo(event.target.value)} className="h-10 rounded-lg border border-border bg-card px-3" /></label>
-        </div>
-
-        <section aria-label="Headline numbers" className={cn("grid gap-3 sm:grid-cols-2", seesGate ? "xl:grid-cols-5" : "xl:grid-cols-3")}>
-          <Tile label="Floor batches right first time" value={production.isError ? "—" : pct(ratio(inProcessFirst, inProcessUnits))} tone={rateTone(ratio(inProcessFirst, inProcessUnits), "high")} detail={production.isError ? "Unavailable" : `${num(inProcessFirst)} of ${num(inProcessUnits)} checked batches · winding, oven, process`} />
-          <Tile label="Final QC first pass" value={production.isError ? "—" : pct(finalStage?.first_pass_yield)} tone={rateTone(finalStage?.first_pass_yield, "high")} detail={finalStage ? `${num(finalStage.units ?? finalStage.job_cards)} checked` : "No final QC in this period"} />
-          {seesGate ? <Tile label="Incoming lots first pass" value={incoming.isError ? "—" : pct(inc.first_pass_rate)} tone={rateTone(inc.first_pass_rate, "high")} detail={`${num(inc.lots_inspected)} lots · ${num(inc.reinspected_lots)} re-inspected`} /> : null}
-          <Tile label="Holds waiting for a decision" href="/quality/results?tab=jobs" value={production.isError ? "—" : num(prod.holds?.still_open)} tone={prod.holds?.still_open ? "text-signal-amber-ink" : undefined} detail={`${num(prod.holds?.opened)} opened · avg ${prod.holds?.avg_hours_to_release == null ? "—" : `${prod.holds.avg_hours_to_release} h`} to decide`} />
-          {seesGate ? <Tile label="Customer complaints" href="/quality/returns" value={incoming.isError ? "—" : num(returns.cases)} tone={returns.open_cases ? "text-signal-rose-ink" : undefined} detail={`${num(returns.open_cases)} open · ${num(returns.qty)} pcs · ₹${num(returns.cost_impact)}`} /> : null}
-        </section>
-
-        <div className="grid items-start gap-4 xl:grid-cols-3">
-          <Section className="xl:col-span-2" title="Right first time, week by week" subtitle="Share of batches whose first QC check passed at each stage. Re-checks after a fix do not raise it.">
-            {production.isLoading ? <LoadingState label="Loading the weekly trend…" /> : production.isError ? <ErrorState message="Stage results could not be loaded." onRetry={() => production.refetch()} /> : !trend.length ? <p className="py-8 text-center text-sm text-muted-foreground">No stage QC checks in this period yet. The chart fills in as QC records batch readings.</p> : (
-              <>
-                <ul className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-[12.5px]" aria-label="Legend">
-                  {stagesInTrend.map((stage) => <li key={stage} className="flex items-center gap-1.5"><span className="h-0.5 w-4 rounded" style={{ background: STAGE_COLOR[stage] }} aria-hidden="true" />{STAGE_LABELS[stage]}</li>)}
-                </ul>
-                <div className="h-64" role="img" aria-label="Weekly right-first-time percentage by stage. The stage table below lists the same figures.">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={trend} margin={{ top: 20, right: 132, bottom: 0, left: -12 }}>
-                      <CartesianGrid vertical={false} stroke={GRID} />
-                      <XAxis dataKey="week" tickFormatter={weekLabel} tick={{ fontSize: 11.5, fill: AXIS }} axisLine={{ stroke: GRID }} tickLine={false} />
-                      <YAxis domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} tickFormatter={(value) => `${value}%`} tick={{ fontSize: 11.5, fill: AXIS }} axisLine={false} tickLine={false} />
-                      <Tooltip cursor={{ stroke: AXIS, strokeDasharray: "3 3" }} content={<ChartTooltip render={(payload: any[]) => payload.map((entry) => <p key={entry.dataKey} className="flex items-center gap-2"><span className="h-0.5 w-3 rounded" style={{ background: entry.color }} />{STAGE_LABELS[entry.dataKey]}: <b className="tabular-nums">{pct(entry.value)}</b><span className="text-muted-foreground">({num(entry.payload[`${entry.dataKey}_first`])} of {num(entry.payload[`${entry.dataKey}_units`])})</span></p>)} />} />
-                      {stagesInTrend.map((stage) => (
-                        <Line key={stage} type="monotone" dataKey={stage} stroke={STAGE_COLOR[stage]} strokeWidth={2} dot={{ r: 3.5, strokeWidth: 2, stroke: "hsl(var(--card))", fill: STAGE_COLOR[stage] }} activeDot={{ r: 5, strokeWidth: 2, stroke: "hsl(var(--card))" }} connectNulls isAnimationActive={false}>
-                          <LabelList dataKey={stage} content={EndLabel({ at: labels[stage], last: trend.length - 1 })} />
-                        </Line>
-                      ))}
-                    </LineChart>
-                  </ResponsiveContainer>
+      <ReportGrid wide>
+        <ReportPanel
+          title="Right first time by check point"
+          hint={chartTab === "points" ? `Share passing their first check, ${period.label}. The dashed line is the ${TARGET}% target.` : "Week by week, one chart per check point."}
+          state={floorState}
+          tabs={longPeriod ? [{ key: "points", label: "Check points" }, { key: "weeks", label: "Week by week" }] : undefined}
+          tab={chartTab}
+          onTabChange={setChartTab}
+        >
+          {chartTab === "weeks" && longPeriod ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              {weekly.map((entry) => (
+                <div key={entry.key} className="min-w-0">
+                  <p className="mb-1 text-[12.5px] font-semibold">{entry.label}</p>
+                  <ReportBarChart data={entry.rows} x="week" granularity="week" unit="%" height={130} target={{ value: TARGET, label: `${TARGET}%` }}
+                    series={[{ key: "rate", label: "First pass", color: pointColor(entry.key) }]} ariaLabel={`${entry.label}: first pass per week`} />
                 </div>
-              </>
-            )}
-          </Section>
+              ))}
+            </div>
+          ) : (
+            <ReportBarChart
+              data={points}
+              x="label"
+              unit="%"
+              height={230}
+              target={{ value: TARGET, label: `Target ${TARGET}%` }}
+              series={[{ key: "rate", label: "First pass", color: CHART.c1 }]}
+              emptyText="No QC check in this period yet. The chart fills in as QC records readings."
+              ariaLabel={`First pass per check point, ${period.label}: ${points.map((row) => `${row.label} ${pct(row.rate)}`).join(", ")}`}
+            />
+          )}
+          {points.length ? (
+            <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-muted-foreground tabular-nums">
+              {points.map((row) => <li key={row.key}><b className="text-foreground">{row.label}</b> {num(row.first)} of {num(row.checked)}</li>)}
+            </ul>
+          ) : null}
+        </ReportPanel>
 
-          <Section title="Waiting for a decision" subtitle="Batches held after a failed check. Plant head, Owner or Admin decides." action={<Link href="/quality/results?tab=jobs" className="text-[13px] font-semibold text-primary hover:underline">All holds</Link>}>
-            {production.isLoading ? <LoadingState label="Loading holds…" /> : !openHolds.length ? <p className="py-6 text-center text-sm text-muted-foreground">Nothing on hold in this period.</p> : (
-              <ul className="-mx-4 -my-4 divide-y divide-border">
-                {openHolds.slice(0, 8).map((row) => (
-                  <li key={row.id} className="flex items-center gap-3 px-4 py-2.5">
+        <ReportPanel title="Waiting for a decision" hint="Batches held after a failed check. Plant head, Owner or Admin decides." state={floorState} action={{ href: "/quality/results?tab=jobs", label: "All holds" }}>
+          {!openHolds.length ? (
+            <EmptyState title="Nothing on hold." hint="Every held batch in this period has been decided." />
+          ) : (
+            <ul className="-mx-1 divide-y divide-border">
+              {openHolds.slice(0, 8).map((row: any) => (
+                <li key={row.id}>
+                  <Link href={`/quality/results?tab=jobs&card=${row.job_card_id}`} className="rf-row rf-focus flex items-center gap-3 rounded-md px-1 py-2.5 max-sm:min-h-11">
                     <LockKeyhole className="h-4 w-4 shrink-0 text-signal-amber-ink" aria-hidden="true" />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium">{row.job_card_no || "Job card"} · {STAGE_LABELS[row.stage] || row.stage}</p>
-                      <p className="truncate text-[12px] text-muted-foreground">{[row.customer, row.reason, row.hours_open != null && `${num(row.hours_open, 1)} h on hold`].filter(Boolean).join(" · ")}</p>
-                    </div>
-                    <Link href={`/quality/results?tab=jobs&card=${row.job_card_id}`} className="erp-btn-secondary !h-9 shrink-0">Decide</Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Section>
-        </div>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[13px] font-semibold">{row.job_card_no || "Job card"} · {stageWords(row.stage)}</span>
+                      <span className="block truncate text-[12px] text-muted-foreground">{[row.customer, row.reason, row.hours_open != null && `${num(row.hours_open, 1)} h on hold`].filter(Boolean).join(" · ")}</span>
+                    </span>
+                    <Pill tone="warn">Decide</Pill>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </ReportPanel>
+      </ReportGrid>
 
-        <div className="grid items-start gap-4 xl:grid-cols-2">
-          <Section title="By stage" subtitle="The same figures as the chart, for the whole period.">
-            {production.isLoading ? <LoadingState label="Loading…" /> : production.isError ? <ErrorState message="Stage results could not be loaded." onRetry={() => production.refetch()} /> : (
-              <Table
-                head={["Stage", "Checked", "Right first time", "Rate", "All checks", "Failed checks"]}
-                align={["left", "right", "right", "right", "right", "right"]}
-                empty="No stage checks in this period."
-                rows={stages.map((row) => [
-                  <span key="s" className="flex items-center gap-2"><span className="h-2.5 w-2.5 rounded-full" style={{ background: STAGE_COLOR[row.stage] || AXIS }} aria-hidden="true" />{STAGE_LABELS[row.stage] || row.stage}</span>,
-                  num(row.units ?? row.job_cards),
-                  num(row.first_pass),
-                  <b key="r" className={rateTone(row.first_pass_yield, "high")}>{pct(row.first_pass_yield)}</b>,
-                  num(row.checks),
-                  num(row.failed_checks),
-                ])}
-              />
-            )}
-          </Section>
-          <Section title="Checks that fail first time" subtitle="Which reading fails most, counted once per job card.">
-            {production.isLoading ? <LoadingState label="Loading…" /> : !asArray(prod.failing_parameters).length ? <p className="py-2 text-sm text-muted-foreground">No first-check failures in this period.</p> : (
-              <ul className="space-y-2.5">
-                {asArray(prod.failing_parameters).slice(0, 8).map((row: any) => (
-                  <li key={`${row.stage}:${row.parameter}`} className="grid grid-cols-[minmax(0,10rem)_1fr_2.5rem] items-center gap-3 text-sm">
-                    <span className="truncate">{checkName(row.stage, row.parameter)} <span className="text-muted-foreground">· {STAGE_LABELS[row.stage] || row.stage}</span></span>
-                    <span className="h-2 overflow-hidden rounded-full bg-muted" aria-hidden="true"><span className="block h-full rounded-full bg-signal-rose-ink/70" style={{ width: `${(Number(row.job_cards) / maxFailing) * 100}%` }} /></span>
-                    <span className="text-right tabular-nums">{num(row.job_cards)}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Section>
-        </div>
+      <ReportGrid>
+        <ReportPanel title="Checks by stage" hint={`Every check in ${period.label}; the rate against the ${TARGET}% target, compared with ${period.compareLabel}.`} state={floorState}>
+          <ReportTable
+            caption="QC checks by stage"
+            columns={stageColumns}
+            rows={[...cur.stages].sort((a, b) => STAGE_ORDER.indexOf(a.stage) - STAGE_ORDER.indexOf(b.stage))}
+            rowKey={(row) => row.stage}
+            rowTone={(row) => (row.first_pass_yield !== null && row.first_pass_yield < TARGET ? "alert" : null)}
+            empty={{ title: "No stage checks in this period.", action: { href: "/quality/stage", label: "In-process QC" } }}
+          />
+        </ReportPanel>
+        <ReportPanel title="What fails most" hint="The reading that failed the first check, counted once per job card." state={floorState}>
+          <BarList
+            unit="cards"
+            rows={failing.map((row: any) => ({ key: `${row.stage}:${row.parameter}`, label: `${checkName(row.stage, row.parameter)} · ${stageWords(row.stage)}`, value: Number(row.job_cards || 0), color: CHART.bad }))}
+            emptyText="No first-check failures in this period."
+          />
+        </ReportPanel>
+      </ReportGrid>
 
-        {seesGate ? <>
-        <div className="grid items-start gap-4 xl:grid-cols-3">
-          <Section title="Incoming lots passing first time" subtitle="Weekly share of GRN lots inside their bands at the first inspection.">
-            {incoming.isLoading ? <LoadingState label="Loading…" /> : incoming.isError ? <ErrorState message="Incoming results could not be loaded." onRetry={() => incoming.refetch()} /> : !incomingTrend.length ? <p className="py-8 text-center text-sm text-muted-foreground">No incoming inspections in this period.</p> : (
-              <div className="h-48" role="img" aria-label="Weekly incoming first-pass percentage. The supplier table lists the figures.">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={incomingTrend} margin={{ top: 8, right: 12, bottom: 0, left: -12 }}>
-                    <CartesianGrid vertical={false} stroke={GRID} />
-                    <XAxis dataKey="week" tickFormatter={weekLabel} tick={{ fontSize: 11.5, fill: AXIS }} axisLine={{ stroke: GRID }} tickLine={false} />
-                    <YAxis domain={[0, 100]} ticks={[0, 50, 100]} tickFormatter={(value) => `${value}%`} tick={{ fontSize: 11.5, fill: AXIS }} axisLine={false} tickLine={false} />
-                    <Tooltip cursor={{ stroke: AXIS, strokeDasharray: "3 3" }} content={<ChartTooltip render={(payload: any[]) => <p><b className="tabular-nums">{pct(payload[0].value)}</b> <span className="text-muted-foreground">({num(payload[0].payload.first_pass)} of {num(payload[0].payload.lots)} lots)</span></p>} />} />
-                    <Line type="monotone" dataKey="first_pass_rate" stroke={ONE_SERIES} strokeWidth={2} dot={{ r: 3.5, strokeWidth: 2, stroke: "hsl(var(--card))", fill: ONE_SERIES }} isAnimationActive={false} />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
-            )}
-          </Section>
-          <Section className="xl:col-span-2" title="Suppliers" subtitle="Worst reject rate first. Rejected means the lot was blocked, scrapped or returned.">
-            {incoming.isLoading ? <LoadingState label="Loading…" /> : incoming.isError ? <ErrorState message="Supplier quality could not be loaded." onRetry={() => incoming.refetch()} /> : (
-              <Table
-                head={["Supplier", "Lots", "First pass", "Rejected", "Returned", "Reject rate", "Rejected qty"]}
-                align={["left", "right", "right", "right", "right", "right", "right"]}
-                empty="No incoming inspections in this period."
-                rows={asArray(inc.by_supplier).map((row: any) => [row.supplier, num(row.lots), pct(row.first_pass_rate), num(row.rejected), num(row.returned), <b key="r" className={rateTone(row.reject_rate, "low")}>{pct(row.reject_rate)}</b>, num(row.rejected_qty, 2)])}
-              />
-            )}
-          </Section>
-        </div>
+      {seesGate ? (
+        <ReportGrid cols={3}>
+          <ReportPanel title="Incoming checks that fail" hint="Counted once per lot, at its first inspection." state={gateState}>
+            <BarList unit="lots" rows={asArray(inc.failing_parameters).slice(0, 8).map((row: any) => ({ key: row.parameter, label: row.parameter, value: Number(row.lots || 0), color: CHART.warn }))} emptyText="No incoming check failed first time." />
+          </ReportPanel>
+          <ReportPanel title="Materials at the gate" hint="Which material fails most often at the incoming check." state={gateState}>
+            <BarList
+              unit="%"
+              max={100}
+              rows={asArray(inc.by_material).slice(0, 8).map((row: any) => {
+                const words = materialWords(row.material)
+                return { key: row.material, label: words.name, value: row.first_pass_rate, color: Number(row.first_pass_rate) < TARGET ? CHART.bad : CHART.good, detail: `${words.code ? `${words.code} · ` : ""}${num(row.lots)} lots · ${pct(row.reject_rate)} rejected` }
+              })}
+              emptyText="No incoming inspections in this period."
+            />
+          </ReportPanel>
+          <ReportPanel title="Suppliers" hint="Per supplier QC, weight short, on time and rate are on Suppliers & paper." state={gateState} action={{ href: `/reports/loss?${periodQuery(period)}`, label: "Suppliers & paper" }}>
+            <BarList
+              unit="%"
+              max={100}
+              rows={asArray(inc.by_supplier).slice(0, 5).map((row: any) => ({ key: row.supplier, label: row.supplier, value: row.first_pass_rate, color: Number(row.first_pass_rate) < TARGET ? CHART.bad : CHART.good, detail: `${num(row.lots)} lots · ${num(row.rejected)} rejected` }))}
+              emptyText="No incoming inspections in this period."
+            />
+          </ReportPanel>
+        </ReportGrid>
+      ) : null}
 
-        <div className="grid items-start gap-4 xl:grid-cols-2">
-          <Section title="Materials" subtitle="Which materials fail most often at the gate.">
-            {incoming.isLoading ? <LoadingState label="Loading…" /> : (
-              <Table head={["Material", "Lots", "First pass", "Reject rate"]} align={["left", "right", "right", "right"]} empty="No incoming inspections in this period."
-                rows={asArray(inc.by_material).slice(0, 12).map((row: any) => [row.material, num(row.lots), pct(row.first_pass_rate), <b key="r" className={rateTone(row.reject_rate, "low")}>{pct(row.reject_rate)}</b>])} />
-            )}
-          </Section>
-          <Section title="Incoming checks that fail" subtitle="Counted once per lot, at its first inspection.">
-            {incoming.isLoading ? <LoadingState label="Loading…" /> : (
-              <Table head={["Check", "Lots"]} align={["left", "right"]} empty="No incoming check failed first time."
-                rows={asArray(inc.failing_parameters).map((row: any) => [row.parameter, num(row.lots)])} />
-            )}
-          </Section>
-        </div>
+      {seesGate ? (
+        <ReportPanel
+          title="Customer complaints"
+          hint="Reasons come from the Customer complaints master."
+          state={gateState}
+          action={{ href: "/quality/returns", label: "Open register" }}
+          tabs={complaintReasons.length || complaintCustomers.length ? [{ key: "reason", label: "By reason", count: complaintReasons.length }, { key: "customer", label: "By customer", count: complaintCustomers.length }] : undefined}
+          tab={complaintTab}
+          onTabChange={setComplaintTab}
+        >
+          {!complaintReasons.length && !complaintCustomers.length ? (
+            <EmptyState title="No customer complaints in this period." hint={`Compared with ${num(returnsPrev.cases)} in ${period.compareLabel}.`} />
+          ) : complaintTab === "reason" ? (
+            <BarList unit="cases" rows={complaintReasons.map((row: any) => ({ key: row.reason_code, label: row.label, value: row.cases, color: CHART.c4, detail: `${qty(row.qty, "pcs")} · ${num(row.open)} open` }))} />
+          ) : (
+            <BarList unit="cases" rows={complaintCustomers.map((row: any) => ({ key: row.customer, label: row.customer, value: row.cases, color: CHART.c4, detail: `${qty(row.qty, "pcs")} · ${num(row.open)} open · ${inrWords(row.cost_impact)}` }))} />
+          )}
+        </ReportPanel>
+      ) : null}
 
-        <div className="grid items-start gap-4 xl:grid-cols-2">
-          <Section title="Customer complaints by reason" subtitle="Reasons come from the Customer complaints master." action={<Link href="/quality/returns" className="text-[13px] font-semibold text-primary hover:underline">Open register</Link>}>
-            {incoming.isLoading ? <LoadingState label="Loading…" /> : !reasonRows.length ? <p className="py-2 text-sm text-muted-foreground">No customer complaints in this period.</p> : (
-              <div style={{ height: Math.max(120, reasonRows.length * 36 + 16) }} role="img" aria-label="Complaint cases by reason. The table beside lists customers.">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={reasonRows} layout="vertical" margin={{ top: 0, right: 40, bottom: 0, left: 0 }} barCategoryGap={8}>
-                    <XAxis type="number" hide allowDecimals={false} />
-                    <YAxis type="category" dataKey="label" width={150} tick={{ fontSize: 12, fill: "hsl(var(--foreground))" }} axisLine={false} tickLine={false} />
-                    <Tooltip cursor={{ fill: GRID }} content={({ active, payload }: any) => active && payload?.length ? <div className="rounded-lg border border-border bg-card px-3 py-2 text-[12.5px] shadow-md"><p className="font-semibold">{payload[0].payload.label}</p><p>{num(payload[0].payload.cases)} cases · {num(payload[0].payload.qty)} pcs · {num(payload[0].payload.open)} open</p></div> : null} />
-                    <Bar dataKey="cases" fill={ONE_SERIES} radius={[0, 4, 4, 0]} maxBarSize={20} isAnimationActive={false}>
-                      <LabelList dataKey="cases" position="right" fontSize={12} fill="hsl(var(--foreground))" />
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            )}
-          </Section>
-          <Section title="Customer complaints by customer">
-            {incoming.isLoading ? <LoadingState label="Loading…" /> : (
-              <Table head={["Customer", "Cases", "Qty", "Open", "Cost impact"]} align={["left", "right", "right", "right", "right"]} empty="No customer complaints in this period."
-                rows={asArray(returns.by_customer).map((row: any) => [row.customer, num(row.cases), num(row.qty, 2), num(row.open), `₹${num(row.cost_impact)}`])} />
-            )}
-          </Section>
-        </div>
+      {holdTrend.length ? (
+        <ReportPanel title="Holds by week" hint="Holds opened each week and how many of them are decided." state={floorState}>
+          <ReportBarChart
+            data={holdTrend.map((row: any) => ({ week: row.week, decided: row.released, open: Math.max(0, row.opened - row.released) }))}
+            x="week"
+            granularity="week"
+            unit="batches"
+            height={180}
+            series={[{ key: "decided", label: "Decided", color: CHART.good, stack: "h" }, { key: "open", label: "Still open", color: CHART.warn, stack: "h" }]}
+            ariaLabel="Holds opened per week, decided and still open"
+          />
+        </ReportPanel>
+      ) : null}
 
-        </> : null}
+      <ReportPanel title="How these numbers are counted" reveal={false}>
+        <p className="text-[12.5px] leading-5 text-muted-foreground">
+          Every QC check is saved as an inspection: an incoming lot at the gate, a batch at a stage, a final QC check or a complaint decision.
+          Only the <b className="text-foreground">first</b> check of each batch or lot counts toward right first time; a re-check after a fix shows in All checks but never raises the rate.
+          Readings that are only recorded (no band set) never count as a failure. The {TARGET}% target is the plant&apos;s first-pass target.
+        </p>
+      </ReportPanel>
+    </ReportPage>
+  )
+}
 
-        {holdTrend.length ? (
-          <Section title="Holds by week" subtitle="Holds opened each week and how many of them have been decided.">
-            <Table head={["Week of", "Opened", "Decided", "Still open"]} align={["left", "right", "right", "right"]} empty=""
-              rows={holdTrend.slice().reverse().map((row) => [weekLabel(row.week), num(row.opened), num(row.released), num(row.opened - row.released)])} />
-          </Section>
-        ) : null}
-
-        <aside className="flex gap-3 rounded-xl border border-border bg-muted/40 p-4 text-[12.5px] leading-5 text-muted-foreground">
-          <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <p>
-            <b className="text-foreground">How these numbers are counted.</b> Every QC check is saved as an inspection: an incoming lot at the gate, a batch at a stage, a final QC check or a complaint decision.
-            Only the <b className="text-foreground">first</b> check of each batch or lot counts toward “right first time”; a re-check after a fix shows in “All checks” but never raises the rate.
-            Readings that are only recorded (no band set) never count as a failure. Every check is listed under Holds &amp; inspections → All inspections.
-          </p>
-        </aside>
-      </div>
+export default function QualityReportsPage() {
+  return (
+    <RoleGate allow={["QC", "InwardQC", "InProcessQC", "PlantManager", "Planner"]}>
+      <ReportBoundary>
+        <Quality />
+      </ReportBoundary>
     </RoleGate>
   )
 }
