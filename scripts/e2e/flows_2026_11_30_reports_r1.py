@@ -252,7 +252,8 @@ def _web_redirect(path: str) -> tuple[int, str | None]:
     if r.status_code in (301, 302, 303, 307, 308):
         return r.status_code, r.headers.get("location")
     found = re.search(r"NEXT_REDIRECT;(?:replace|push);([^;\"]+);30[78]", html_lib.unescape(r.text))
-    return r.status_code, found.group(1) if found else None
+    # The dev server writes the target inside a JSON string: "&" arrives as \u0026.
+    return r.status_code, found.group(1).replace("\\u0026", "&") if found else None
 
 
 def flow_redirects(api: Api):

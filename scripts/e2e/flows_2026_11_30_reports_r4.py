@@ -247,7 +247,13 @@ def flow_redirects(owner: Api):
     for path, want in (("/reports/inventory?period=last-month", "/inventory"), ("/analytics/inventory", "/inventory"), ("/analytics/loss?period=last-month", "/reports/loss")):
         r = requests.get(WEB + path, allow_redirects=False, timeout=60)
         location = r.headers.get("location") or ""
-        ok = r.status_code in (301, 302, 303, 307, 308) and urlparse(location).path == want
+        if r.status_code == 200:
+            # next dev answers a server redirect() with 200 and the NEXT_REDIRECT marker (307 + Location in production).
+            import html as html_lib
+            import re
+            found = re.search(r"NEXT_REDIRECT;(?:replace|push);([^;\"]+);30[78]", html_lib.unescape(r.text))
+            location = found.group(1).replace("\\u0026", "&") if found else ""
+        ok = r.status_code in (200, 301, 302, 303, 307, 308) and bool(location) and urlparse(location).path == want
         if "period=" in path:
             ok = ok and "period=last-month" in location
         if want == "/inventory":
