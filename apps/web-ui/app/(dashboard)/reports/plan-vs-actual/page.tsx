@@ -1,237 +1,472 @@
 "use client"
 
-import Link from "next/link"
-import { useMemo, useState, type ReactNode } from "react"
-import { useQuery } from "@tanstack/react-query"
-import { CalendarCheck2, Download } from "lucide-react"
-import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
+// 30 Nov 2026 Reports R3 (Floor): Plan vs actual, one page for Planning performance and Plan vs actual
+// (decision 4). "Did the plan hold, and where did it not?" Schedule kept against the 92% target (decision 6),
+// compared with the period before (decision 8); per day, stage, shift and machine; only the exceptions listed
+// first, the runs that went as planned folded into a count. /reports/planning opens this page.
+import { useMemo, useState } from "react"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
 
-import { PageHeader } from "@/components/workspace/page-header"
+import {
+  CHART,
+  DrawerFacts,
+  KpiRow,
+  KpiTile,
+  MiniBar,
+  Refreshing,
+  ReportBarChart,
+  ReportBoundary,
+  ReportGrid,
+  ReportPage,
+  ReportPanel,
+  ReportTable,
+  Segmented,
+  Sparkline,
+  StackedBar,
+  dateShort,
+  dateWords,
+  exportReportExcel,
+  num,
+  partState,
+  pct,
+  qty,
+  stageWords,
+  useReportPeriod,
+  useReportPlant,
+  whenIst,
+  type ReportColumn,
+} from "@/components/reports/frame"
 import { RoleGate } from "@/components/workspace/role-gate"
-import { ErrorState, LoadingState } from "@/components/workspace/query-state"
-import { useMachines } from "@/hooks/use-production"
-import { productionApi } from "@/lib/api"
-import { cn } from "@/lib/utils"
+import { useAuth } from "@/context/AuthContext"
+import { usePlanningPerformance, usePlanVsActualRuns } from "@/hooks/use-report-floor"
+import { cardNumberKey, percentOf, shiftWords, unitOf } from "@/lib/floor-report"
 
-/**
- * Plan vs actual (client 2026-10-25: "planned job card and actual — compare the entry from shift data
- * to planning data, to check if it actually ran at that planned time or not").
- */
-const STAGES = [["", "All stages"], ["WINDER", "Winding"], ["OVEN", "Oven"], ["PROCESS", "Process"], ["SLITTING", "Slitting"]] as const
-const STAGE_LABEL: Record<string, string> = { WINDER: "Winding", OVEN: "Oven", PROCESS: "Process", SLITTING: "Slitting" }
-const STATUS: Record<string, { label: string; chip: string; color: string }> = {
-  ON_PLAN: { label: "As planned", chip: "border-signal-emerald-line bg-signal-emerald-soft text-signal-emerald-ink", color: "hsl(var(--signal-emerald-ink))" },
-  OFF_PLAN: { label: "Different from plan", chip: "border-signal-amber-line bg-signal-amber-soft text-signal-amber-ink", color: "hsl(var(--signal-amber-ink))" },
-  UNPLANNED: { label: "Run before planning", chip: "border-signal-orange-line bg-signal-orange-soft text-signal-orange-ink", color: "hsl(var(--signal-orange-ink))" },
-  MISSED: { label: "Planned, not run", chip: "border-signal-rose-line bg-signal-rose-soft text-signal-rose-ink", color: "hsl(var(--signal-rose-ink))" },
-}
+const TARGET = 92 // decision 6: schedule kept, target 92%
+const STAGES = [
+  { key: "all", label: "All stages" },
+  { key: "WINDER", label: "Winding" },
+  { key: "OVEN", label: "Oven" },
+  { key: "PROCESS", label: "Process" },
+  { key: "SLITTING", label: "Slitting" },
+] as const
+type StageKey = (typeof STAGES)[number]["key"]
+const LIST_TABS = ["look", "runs", "cards"] as const
+type ListTab = (typeof LIST_TABS)[number]
+
 const DEVIATION: Record<string, string> = { LATE: "ran later", EARLY: "ran earlier", SHIFT: "other shift", MACHINE: "other machine", TIME: "card time outside the planned shift" }
-const PERIODS = [{ label: "7 days", days: 7 }, { label: "30 days", days: 30 }, { label: "90 days", days: 90 }]
-const PAGE = 50
+const STATUS_WORDS: Record<string, string> = { ON_PLAN: "As planned", OFF_PLAN: "Different from plan", UNPLANNED: "Run before planning", MISSED: "Planned, not run" }
 
-const iso = (date: Date) => date.toLocaleDateString("en-CA")
-const daysAgo = (days: number) => { const d = new Date(); d.setDate(d.getDate() - days); return iso(d) }
-const shift = (value?: string | null) => (value ? String(value).replace("SHIFT_", "Shift ") : "—")
-const day = (value?: string | null) => (value ? new Date(`${String(value).slice(0, 10)}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "—")
-const clock = (value?: string | null) => (value && String(value).includes("T") ? String(value).slice(11, 16) : "")
-const pct = (value?: number | null) => (value == null ? "—" : `${Number(value).toFixed(1)}%`)
-const num = (value?: number | null) => Number(value || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 })
-
-function Tile({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: string }) {
-  return (
-    <div className="rounded-xl border border-border bg-card px-4 py-3">
-      <p className="text-[12px] font-medium text-muted-foreground">{label}</p>
-      <p className={cn("mt-1 text-[22px] font-semibold tabular-nums leading-tight", tone)}>{value}</p>
-      {hint ? <p className="mt-0.5 text-[12px] text-muted-foreground">{hint}</p> : null}
-    </div>
-  )
+/** One line of the exceptions list: a slot not run, a stage finished late, a run off plan or before planning. */
+type Exception = {
+  key: string
+  kind: "NOT_RUN" | "LATE" | "OPEN_LATE" | "OFF_PLAN" | "UNPLANNED"
+  rank: number
+  cardId: string
+  cardNo: string
+  customer: string
+  stage: string
+  planned: string
+  actual: string
+  why: string
+  when: string
+}
+const KIND_WORDS: Record<Exception["kind"], string> = {
+  NOT_RUN: "Not run",
+  LATE: "Finished late",
+  OPEN_LATE: "Open past its planned finish",
+  OFF_PLAN: "Different from plan",
+  UNPLANNED: "Run before planning",
 }
 
-function Section({ title, subtitle, children, action }: { title: string; subtitle?: string; children: ReactNode; action?: ReactNode }) {
-  return (
-    <section className="overflow-hidden rounded-xl border border-border bg-card">
-      <header className="flex flex-wrap items-start justify-between gap-2 border-b border-border px-4 py-3">
-        <div><h2 className="font-semibold">{title}</h2>{subtitle ? <p className="text-[12.5px] text-muted-foreground">{subtitle}</p> : null}</div>
-        {action}
-      </header>
-      <div className="p-4">{children}</div>
-    </section>
-  )
+function deviationWords(row: any): string {
+  if (row.status === "UNPLANNED") return row.reason || "Entered before the planner placed the stage"
+  const codes: string[] = Array.isArray(row.deviations) ? row.deviations : []
+  return codes
+    .map((code) => (code === "LATE" || code === "EARLY" ? `${DEVIATION[code]} by ${Math.abs(Number(row.days_off || 0))} day${Math.abs(Number(row.days_off || 0)) === 1 ? "" : "s"}` : DEVIATION[code] || code.toLowerCase()))
+    .join(" · ")
 }
 
-function Chip({ status }: { status: string }) {
-  const meta = STATUS[status] || STATUS.OFF_PLAN
-  return <span className={cn("inline-flex whitespace-nowrap rounded-full border px-2 py-0.5 text-[11.5px] font-semibold", meta.chip)}>{meta.label}</span>
+function useParam<K extends string>(name: string, fallback: K, allowed: readonly string[]): [K, (next: K) => void] {
+  const search = useSearchParams()
+  const router = useRouter()
+  const pathname = usePathname()
+  const raw = search?.get(name) || ""
+  const value = (allowed.includes(raw) ? raw : fallback) as K
+  const set = (next: K) => {
+    const query = new URLSearchParams(search?.toString() || "")
+    if (!next || next === fallback) query.delete(name)
+    else query.set(name, next)
+    const text = query.toString()
+    router.replace(text ? `${pathname}?${text}` : pathname, { scroll: false })
+  }
+  return [value, set]
+}
+
+function PlanVsActual() {
+  const period = useReportPeriod()
+  const { plantName } = useReportPlant()
+  const { activePlant } = useAuth()
+  const [stage, setStage] = useParam<StageKey>("stage", "all", STAGES.map((item) => item.key))
+  const [list, setList] = useParam<ListTab>("list", "look", LIST_TABS)
+  const [showPlanned, setShowPlanned] = useState(false)
+  const [excelBusy, setExcelBusy] = useState(false)
+  const stageParam = stage === "all" ? "" : stage
+  const current = { from: period.from, to: period.to, plant: activePlant || null, stage: stageParam }
+  const previous = { from: period.compareFrom, to: period.compareTo, plant: activePlant || null, stage: stageParam }
+
+  const planQ = usePlanningPerformance(current)
+  const runsQ = usePlanVsActualRuns(current)
+  const planBeforeQ = usePlanningPerformance(previous)
+  const runsBeforeQ = usePlanVsActualRuns(previous)
+
+  const plan: any = planQ.data || {}
+  const runs: any = runsQ.data || {}
+  const ps: any = plan.summary || {}
+  const rs: any = runs.summary || {}
+  const psBefore: any = planBeforeQ.data?.summary || {}
+  const rsBefore: any = runsBeforeQ.data?.summary || {}
+  const planState = partState(planQ)
+  const runsState = partState(runsQ)
+  const vs = period.compareLabel
+
+  const machineNames = useMemo(() => new Map(((plan.machines || []) as any[]).map((row) => [String(row.id), String(row.name || row.code || "")])), [plan.machines])
+  const machineName = (id?: string | null) => (id && id !== "—" ? machineNames.get(String(id)) || "Machine not in Masters" : "No machine")
+
+  const finishedSlots = (summary: any) => ["done", "partly", "moved", "not_run"].reduce((total, key) => total + Number(summary?.[key] || 0), 0)
+  const lateStages = (summary: any) => (Number.isFinite(Number(summary?.stages_finished)) ? Math.max(0, Number(summary.stages_finished || 0) - Number(summary.finished_on_time || 0)) : null)
+  const openLate = ((plan.cards || []) as any[]).filter((row) => row.status === "OPEN_LATE").length
+
+  // Per day: one stacked bar (as planned / different / not run / before planning), slots.
+  const days = useMemo(
+    () => ((plan.trend || []) as any[]).map((row) => ({ date: row.date, done: Number(row.done || 0), different: Number(row.partly || 0) + Number(row.moved || 0), not_run: Number(row.not_run || 0), before: Number(row.floor_placed || 0), adherence: row.adherence_pct })),
+    [plan.trend],
+  )
+
+  // The exceptions, most serious first: slots not run, stages finished late, runs off plan, runs before planning.
+  const exceptions: Exception[] = useMemo(() => {
+    const out: Exception[] = []
+    for (const slot of (plan.slots || []) as any[]) {
+      if (slot.result !== "NOT_RUN") continue
+      out.push({
+        key: `slot:${slot.id}`, kind: "NOT_RUN", rank: 1, cardId: slot.job_card_id, cardNo: slot.job_card_no || "Job card", customer: slot.customer_name || "",
+        stage: slot.stage, planned: `${dateShort(slot.plan_date)} · ${shiftWords(slot.shift_code)} · ${machineName(slot.machine_id)}`, actual: "No entry",
+        why: slot.requeue_at ? `Slot passed with no entry; back in the queue ${whenIst(slot.requeue_at)}` : "Slot passed with no entry", when: String(slot.plan_date || ""),
+      })
+    }
+    for (const card of (plan.cards || []) as any[]) {
+      if (card.status !== "LATE" && card.status !== "OPEN_LATE") continue
+      const lateDays = Number(card.late_days || 0)
+      out.push({
+        key: `card:${card.job_card_id}:${card.stage}`, kind: card.status, rank: 2, cardId: card.job_card_id, cardNo: card.job_card_no || "Job card", customer: card.customer_name || "",
+        stage: card.stage, planned: `finish by ${whenIst(card.planned_finish)}`, actual: card.finished_at ? `finished ${whenIst(card.finished_at)}` : "Not finished yet",
+        why: lateDays ? `${lateDays} day${lateDays === 1 ? "" : "s"} late` : card.status === "OPEN_LATE" ? "Past its planned finish" : "Finished after its slot", when: String(card.planned_finish || ""),
+      })
+    }
+    for (const row of (runs.rows || []) as any[]) {
+      if (row.status !== "OFF_PLAN" && row.status !== "UNPLANNED") continue
+      out.push({
+        key: `run:${row.job_card_id}:${row.stage}:${row.run}:${row.actual_date}`, kind: row.status, rank: row.status === "OFF_PLAN" ? 3 : 4, cardId: row.job_card_id, cardNo: row.job_card_no || "Job card",
+        customer: row.customer || "", stage: row.stage,
+        planned: row.planned_date ? `${dateShort(row.planned_date)} · ${shiftWords(row.planned_shift)} · ${machineName(row.planned_machine_id)}` : "Not planned",
+        actual: `${dateShort(row.actual_date)} · ${shiftWords(row.actual_shift)} · ${machineName(row.machine_id)}`, why: deviationWords(row), when: String(row.actual_date || ""),
+      })
+    }
+    return out.sort((a, b) => a.rank - b.rank || b.when.localeCompare(a.when) || cardNumberKey(a.cardNo).localeCompare(cardNumberKey(b.cardNo)))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plan.slots, plan.cards, runs.rows, machineNames])
+
+  const allRuns: any[] = useMemo(() => (Array.isArray(runs.rows) ? runs.rows : []), [runs.rows])
+  const asPlanned = allRuns.filter((row) => row.status === "ON_PLAN").length
+  const runRows = useMemo(() => {
+    const rank: Record<string, number> = { OFF_PLAN: 0, UNPLANNED: 1, ON_PLAN: 2 }
+    const ordered = allRuns.slice().sort((a, b) => (rank[a.status] ?? 3) - (rank[b.status] ?? 3) || String(b.actual_date || "").localeCompare(String(a.actual_date || "")))
+    return showPlanned ? ordered : ordered.filter((row) => row.status !== "ON_PLAN")
+  }, [allRuns, showPlanned])
+  const offCards: any[] = useMemo(
+    () => ((runs.cards || []) as any[]).filter((row) => Number(row.off_plan || 0) + Number(row.unplanned || 0) > 0).sort((a, b) => Number(b.off_plan || 0) + Number(b.unplanned || 0) - (Number(a.off_plan || 0) + Number(a.unplanned || 0))),
+    [runs.cards],
+  )
+
+  const exceptionColumns: Array<ReportColumn<Exception>> = [
+    { key: "card", header: "Job card", card: "title", sortValue: (row) => cardNumberKey(row.cardNo), cell: (row) => (
+      <span><span className="font-semibold text-primary">{row.cardNo}</span><span className="block text-[11.5px] text-muted-foreground">{row.customer}</span></span>
+    ) },
+    { key: "kind", header: "What happened", card: "meta", sortValue: (row) => row.rank, cell: (row) => (
+      <span className={row.rank <= 2 ? "font-semibold text-signal-rose-ink" : "font-semibold text-signal-amber-ink"}>{KIND_WORDS[row.kind]}</span>
+    ) },
+    { key: "stage", header: "Stage", card: "fact", sortValue: (row) => stageWords(row.stage), cell: (row) => stageWords(row.stage) },
+    { key: "planned", header: "Planned", card: "fact", hideBelow: "md", sortValue: (row) => row.when, cell: (row) => <span className="whitespace-nowrap">{row.planned}</span> },
+    { key: "actual", header: "Actual", card: "fact", hideBelow: "lg", cell: (row) => <span className="whitespace-nowrap">{row.actual}</span> },
+    { key: "why", header: "Why", card: "fact", hideBelow: "xl", cell: (row) => <span className="text-muted-foreground">{row.why}</span> },
+  ]
+  const runColumns: Array<ReportColumn<any>> = [
+    { key: "card", header: "Job card", card: "title", sortValue: (row) => cardNumberKey(row.job_card_no), cell: (row) => (
+      <span><span className="font-semibold text-primary">{row.job_card_no || "Job card"}</span><span className="block text-[11.5px] text-muted-foreground">{row.customer || ""}</span></span>
+    ) },
+    { key: "stage", header: "Stage · run", card: "meta", sortValue: (row) => stageWords(row.stage), cell: (row) => <span>{stageWords(row.stage)}<span className="block text-[11.5px] text-muted-foreground">{row.run}{row.operator ? ` · ${row.operator}` : ""}</span></span> },
+    { key: "ran", header: "Ran", card: "fact", sortValue: (row) => row.actual_date, cell: (row) => <span className="whitespace-nowrap">{dateShort(row.actual_date)} · {shiftWords(row.actual_shift)}<span className="block text-[11.5px] text-muted-foreground">{machineName(row.machine_id)}</span></span> },
+    { key: "planned", header: "Planned", card: "fact", hideBelow: "md", sortValue: (row) => row.planned_date, cell: (row) => (row.planned_date ? <span className="whitespace-nowrap">{dateShort(row.planned_date)} · {shiftWords(row.planned_shift)}<span className="block text-[11.5px] text-muted-foreground">{machineName(row.planned_machine_id)}</span></span> : <span className="text-muted-foreground">Not planned</span>) },
+    { key: "result", header: "Result", card: "value", sortValue: (row) => row.status, cell: (row) => (
+      <span><span className={row.status === "ON_PLAN" ? "font-semibold text-signal-emerald-ink" : "font-semibold text-signal-amber-ink"}>{STATUS_WORDS[row.status] || row.status}</span>
+        {row.status !== "ON_PLAN" ? <span className="block max-w-[260px] text-[11.5px] text-muted-foreground">{deviationWords(row)}</span> : null}</span>
+    ) },
+    { key: "good", header: "Good", align: "right", card: "fact", hideBelow: "lg", sortValue: (row) => Number(row.accepted || 0), cell: (row) => qty(row.accepted, unitOf(row.unit, row.stage)) },
+  ]
+  const cardColumns: Array<ReportColumn<any>> = [
+    { key: "card", header: "Job card", card: "title", sortValue: (row) => cardNumberKey(row.job_card_no), cell: (row) => <span><span className="font-semibold text-primary">{row.job_card_no}</span><span className="block text-[11.5px] text-muted-foreground">{row.customer || ""}</span></span> },
+    { key: "runs", header: "Runs", align: "right", card: "fact", sortValue: (row) => Number(row.runs || 0), cell: (row) => num(row.runs) },
+    { key: "on", header: "As planned", align: "right", card: "fact", sortValue: (row) => Number(row.on_plan || 0), cell: (row) => num(row.on_plan) },
+    { key: "off", header: "Different", align: "right", card: "value", sortValue: (row) => Number(row.off_plan || 0), cell: (row) => <span className={Number(row.off_plan) ? "font-semibold text-signal-amber-ink" : ""}>{num(row.off_plan)}</span> },
+    { key: "before", header: "Before planning", align: "right", card: "fact", sortValue: (row) => Number(row.unplanned || 0), cell: (row) => num(row.unplanned) },
+  ]
+
+  const doneBar = (row: any) => (
+    <span className="flex min-w-[110px] items-center justify-end gap-2">
+      <MiniBar className="w-16" parts={[{ label: "Done in slot", value: Number(row.done || 0), color: CHART.good }, { label: "Different", value: Number(row.partly || 0) + Number(row.moved || 0), color: CHART.warn }, { label: "Not run", value: Number(row.not_run || 0), color: CHART.bad }]} />
+      <b className={Number(row.adherence_pct) < TARGET ? "tabular-nums text-signal-amber-ink" : "tabular-nums"}>{pct(row.adherence_pct)}</b>
+    </span>
+  )
+  const breakdownColumns = (first: ReportColumn<any>, withLoad = false): Array<ReportColumn<any>> => [
+    first,
+    { key: "slots", header: "Slots", align: "right", card: "fact", sortValue: (row) => Number(row.slots || 0), cell: (row) => num(row.slots) },
+    { key: "kept", header: "Done in slot", align: "right", card: "value", sortValue: (row) => row.adherence_pct, cell: doneBar },
+    { key: "notrun", header: "Not run", align: "right", card: "fact", hideBelow: "md", sortValue: (row) => Number(row.not_run || 0), cell: (row) => <span className={Number(row.not_run) ? "font-semibold text-signal-rose-ink" : ""}>{num(row.not_run)}</span> },
+    ...(withLoad
+      ? [{ key: "load", header: "Load", align: "right" as const, card: "fact" as const, hideBelow: "lg" as const, sortValue: (row: any) => row.avg_load_pct, cell: (row: any) => (
+          row.avg_load_pct === null || row.avg_load_pct === undefined ? <span className="text-muted-foreground">—</span> : (
+            <span className="flex min-w-[96px] items-center justify-end gap-2">
+              <MiniBar className="w-12" total={Math.max(100, Number(row.avg_load_pct))} parts={[{ label: "Planned load", value: Number(row.avg_load_pct), color: Number(row.avg_load_pct) > 100 ? CHART.bad : CHART.c2 }]} />
+              <span className={Number(row.avg_load_pct) > 100 ? "font-semibold tabular-nums text-signal-rose-ink" : "tabular-nums"}>{pct(row.avg_load_pct, 0)}</span>
+            </span>
+          )
+        ) }]
+      : []),
+  ]
+
+  const excel = async () => {
+    setExcelBusy(true)
+    try {
+      await exportReportExcel({
+        report: "Plan vs actual",
+        plant: plantName || "Plant",
+        from: period.from,
+        to: period.to,
+        periodLabel: period.label,
+        sheets: [
+          { name: "Needs a look", rows: exceptions, columns: [
+            { head: "Job card", width: 12, value: (row: Exception) => row.cardNo },
+            { head: "Customer", width: 28, value: (row: Exception) => row.customer },
+            { head: "What happened", width: 24, value: (row: Exception) => KIND_WORDS[row.kind] },
+            { head: "Stage", width: 11, value: (row: Exception) => stageWords(row.stage) },
+            { head: "Planned", width: 34, value: (row: Exception) => row.planned },
+            { head: "Actual", width: 34, value: (row: Exception) => row.actual },
+            { head: "Why", width: 40, value: (row: Exception) => row.why },
+          ] },
+          { name: "All runs", rows: allRuns, columns: [
+            { head: "Job card", width: 12, value: (row: any) => row.job_card_no },
+            { head: "Customer", width: 28, value: (row: any) => row.customer || "" },
+            { head: "Stage", width: 11, value: (row: any) => stageWords(row.stage) },
+            { head: "Run", width: 10, value: (row: any) => row.run },
+            { head: "Ran on", width: 13, value: (row: any) => dateWords(row.actual_date) },
+            { head: "Ran shift", width: 10, value: (row: any) => shiftWords(row.actual_shift) },
+            { head: "Ran machine", width: 22, value: (row: any) => machineName(row.machine_id) },
+            { head: "Planned date", width: 13, value: (row: any) => (row.planned_date ? dateWords(row.planned_date) : "Not planned") },
+            { head: "Planned shift", width: 12, value: (row: any) => shiftWords(row.planned_shift) },
+            { head: "Planned machine", width: 22, value: (row: any) => (row.planned_machine_id ? machineName(row.planned_machine_id) : "") },
+            { head: "Result", width: 20, value: (row: any) => STATUS_WORDS[row.status] || row.status },
+            { head: "Why", width: 34, value: (row: any) => (row.status === "ON_PLAN" ? "" : deviationWords(row)) },
+            { head: "Good", width: 10, value: (row: any) => row.accepted, fmt: "#,##0" },
+            { head: "Unit", width: 9, value: (row: any) => unitOf(row.unit, row.stage) },
+          ] },
+          { name: "Per day", rows: days, columns: [
+            { head: "Day", width: 13, value: (row: any) => dateWords(row.date) },
+            { head: "Done in slot", width: 12, value: (row: any) => row.done, fmt: "#,##0" },
+            { head: "Different", width: 11, value: (row: any) => row.different, fmt: "#,##0" },
+            { head: "Not run", width: 10, value: (row: any) => row.not_run, fmt: "#,##0" },
+            { head: "Before planning", width: 15, value: (row: any) => row.before, fmt: "#,##0" },
+            { head: "Done in slot %", width: 14, value: (row: any) => row.adherence ?? "" },
+          ] },
+          { name: "By machine", rows: plan.by_machine || [], columns: [
+            { head: "Machine", width: 26, value: (row: any) => machineName(row.machine_id) },
+            { head: "Stage", width: 11, value: (row: any) => stageWords(row.stage) },
+            { head: "Slots", width: 8, value: (row: any) => row.slots, fmt: "#,##0" },
+            { head: "Done in slot", width: 12, value: (row: any) => row.done, fmt: "#,##0" },
+            { head: "Not run", width: 10, value: (row: any) => row.not_run, fmt: "#,##0" },
+            { head: "Done in slot %", width: 14, value: (row: any) => row.adherence_pct ?? "" },
+            { head: "Average load %", width: 14, value: (row: any) => row.avg_load_pct ?? "" },
+          ] },
+        ],
+      })
+    } finally {
+      setExcelBusy(false)
+    }
+  }
+
+  const kept = Number.isFinite(Number(ps.adherence_pct)) ? Number(ps.adherence_pct) : null
+  const busy = planQ.isPlaceholderData || runsQ.isPlaceholderData
+
+  return (
+    <ReportPage
+      title="Plan vs actual"
+      purpose="Did the plan hold, and where did it not? Planned slots against the floor log, by day, stage, shift and machine; the exceptions first."
+      plant={plantName}
+      period={period}
+      calculatedAt={planQ.dataUpdatedAt ? new Date(planQ.dataUpdatedAt).toISOString() : null}
+      onRefresh={() => { void planQ.refetch(); void runsQ.refetch() }}
+      refreshing={planQ.isFetching || runsQ.isFetching}
+      onExcel={excel}
+      excelBusy={excelBusy}
+      hasNowFigures={false}
+      testId="reports-plan-vs-actual-page"
+    >
+      <div className="rf-print-hide flex flex-wrap items-center gap-2">
+        <span className="text-[12.5px] font-semibold text-muted-foreground">Stage</span>
+        <Segmented<StageKey> ariaLabel="Stage" value={stage} onChange={setStage} options={STAGES.map((item) => ({ key: item.key, label: item.label }))} size="sm" />
+      </div>
+
+      <Refreshing busy={busy}>
+        <KpiRow cols={6}>
+          <KpiTile label="Done in their slot" scope="period" periodTag={period.tag} format="percent" value={kept} state={planState} testId="kpi-kept"
+            tone={kept !== null && kept < TARGET ? "warn" : null}
+            notMeasured={!planState.loading && !planState.error && kept === null ? { label: "No planned slot", reason: "No planned slot finished in this period", fix: { href: "/planning/board", label: "Planning board" } } : null}
+            detail={<><b>{num(ps.done)} of {num(finishedSlots(ps))}</b> slots · target {TARGET}%</>}
+            compare={{ label: vs, previous: psBefore.adherence_pct }}
+            visual={<Sparkline values={days.map((row) => row.adherence)} color={CHART.good} label="Done in slot % per day" />}
+            info={{ how: "Planned slots done in their own slot (same day, shift and machine), out of the slots that have finished. Target 92%.", period: period.label }} />
+          <KpiTile label="Different from plan" scope="period" periodTag={period.tag} value={rs.off_plan} unit="runs" state={runsState} testId="kpi-off-plan"
+            tone={Number(rs.off_plan) > 0 ? "warn" : null}
+            detail={<>{num(rs.late)} later · {num(rs.early)} earlier · {num(rs.other_shift)} other shift · {num(rs.other_machine)} other machine</>}
+            compare={{ label: vs, previous: rsBefore.off_plan, good: "down" }}
+            onOpen={() => setList("look")}
+            info={{ how: "Floor runs that ran on another day, shift or machine than their slot (or, where card times are written, outside the planned shift).", period: period.label }} />
+          <KpiTile label="Not run" scope="period" periodTag={period.tag} value={ps.not_run} unit="slots" state={planState} testId="kpi-not-run"
+            tone={Number(ps.not_run) > 0 ? "alert" : null}
+            detail={<>{num(ps.missed_slots)} went back to the queue</>}
+            compare={{ label: vs, previous: psBefore.not_run, good: "down" }}
+            onOpen={() => setList("look")}
+            info={{ how: "Planned slots whose time passed with no floor entry. After 36 hours the card goes back to the queue.", period: period.label }} />
+          <KpiTile label="Run before planning" scope="period" periodTag={period.tag} value={rs.unplanned} unit="runs" state={runsState} testId="kpi-before-planning"
+            detail={<>of <b>{num(rs.runs)}</b> runs · {pct(percentOf(rs.unplanned, rs.runs))}</>}
+            compare={{ label: vs, previous: rsBefore.unplanned, good: "down" }}
+            onOpen={() => setList("look")}
+            info={{ how: "Floor runs logged while the stage had no slot; the planner placed the slot from the log afterwards.", period: period.label }} />
+          <KpiTile label="Stage finished late" scope="period" periodTag={period.tag} value={lateStages(ps)} unit="card stages" state={planState} testId="kpi-late"
+            tone={Number(lateStages(ps)) > 0 ? "warn" : null}
+            detail={<>on time <b>{pct(ps.on_time_pct)}</b> of {num(ps.stages_finished)}{openLate ? <> · {num(openLate)} open past finish</> : null}</>}
+            compare={{ label: vs, previous: lateStages(psBefore), good: "down" }}
+            onOpen={() => setList("look")}
+            info={{ how: "Card stages that finished after their last planned slot ended.", period: period.label }} />
+          <KpiTile label="Average planned load" scope="period" periodTag={period.tag} format="percent" value={ps.avg_load_pct} state={planState} testId="kpi-load"
+            tone={Number(ps.avg_load_pct) > 100 ? "alert" : null}
+            detail="planned against machine capacity"
+            compare={{ label: vs, previous: psBefore.avg_load_pct, good: "none" }}
+            info={{ how: "Planned load against each machine's capacity per shift, averaged over every planned machine-shift.", period: period.label }} />
+        </KpiRow>
+      </Refreshing>
+
+      <Refreshing busy={busy}>
+        <ReportGrid wide>
+          <ReportPanel title="By day" hint="Planned slots of each day by what happened to them." state={planState} skeletonHeight={240}>
+            <ReportBarChart data={days} x="date" xFormat={(value) => dateShort(value)} unit="slots" height={240}
+              series={[
+                { key: "done", label: "As planned", color: CHART.good, stack: "s" },
+                { key: "different", label: "Different", color: CHART.warn, stack: "s" },
+                { key: "not_run", label: "Not run", color: CHART.bad, stack: "s" },
+                { key: "before", label: "Before planning", color: CHART.c4, stack: "s" },
+              ]}
+              emptyText="No planned slots in this period."
+              ariaLabel={`Planned slots per day by result, ${period.label}`} />
+          </ReportPanel>
+          <ReportPanel title="Where the slots went" hint={`All ${num(ps.slots)} planned slots of the period.`} state={planState}>
+            <StackedBar format={(value) => num(value)} parts={[
+              { label: "Done in slot", value: ps.done, color: CHART.good },
+              { label: "Partly", value: ps.partly, color: CHART.c6 },
+              { label: "Other day or shift", value: ps.moved, color: CHART.warn },
+              { label: "Not run", value: ps.not_run, color: CHART.bad },
+              { label: "Upcoming or running", value: Number(ps.upcoming || 0) + Number(ps.in_progress || 0), color: CHART.neutral },
+            ]} />
+            <DrawerFacts className="mt-4" items={[
+              { label: "Floor runs", value: num(rs.runs) },
+              { label: "Runs as planned", value: `${num(rs.on_plan)} (${pct(rs.adherence_pct)})` },
+              { label: "Cards planned", value: num(ps.cards) },
+              { label: "Runs with card times", value: num(rs.time_written) },
+            ]} />
+          </ReportPanel>
+        </ReportGrid>
+
+        <ReportGrid cols={3} className="mt-3">
+          <ReportPanel title="By stage" hint="Slots done in their slot." state={planState} reveal={false}>
+            <ReportTable caption="Planned slots by stage" rows={plan.by_stage || []} rowKey={(row: any) => row.stage} pageSize={10}
+              empty={{ title: "No stage was planned in this period." }}
+              columns={breakdownColumns({ key: "stage", header: "Stage", card: "title", sortValue: (row) => stageWords(row.stage), cell: (row) => <span className="font-semibold">{stageWords(row.stage)}<span className="block text-[11.5px] font-normal text-muted-foreground">{num(row.cards)} cards</span></span> })} />
+          </ReportPanel>
+          <ReportPanel title="By shift" hint="Shift A 08:00–20:00 · Shift B 20:00–08:00." state={planState} reveal={false}>
+            <ReportTable caption="Planned slots by shift" rows={plan.by_shift || []} rowKey={(row: any) => row.shift_code} pageSize={10}
+              empty={{ title: "No shift was planned in this period." }}
+              columns={breakdownColumns({ key: "shift", header: "Shift", card: "title", sortValue: (row) => row.shift_code, cell: (row) => <span className="font-semibold">{shiftWords(row.shift_code)}<span className="block text-[11.5px] font-normal text-muted-foreground">{num(row.cards)} cards</span></span> })} />
+          </ReportPanel>
+          <ReportPanel title="By machine" hint="Slots done in their slot, and the average planned load." state={planState} reveal={false}>
+            <ReportTable caption="Planned slots by machine" rows={plan.by_machine || []} rowKey={(row: any) => row.machine_id} pageSize={10}
+              empty={{ title: "No machine had a planned slot in this period." }}
+              columns={breakdownColumns({ key: "machine", header: "Machine", card: "title", sortValue: (row) => machineName(row.machine_id), cell: (row) => <span className="font-semibold">{machineName(row.machine_id)}<span className="block text-[11.5px] font-normal text-muted-foreground">{stageWords(row.stage)}</span></span> }, true)} />
+          </ReportPanel>
+        </ReportGrid>
+
+        <ReportPanel
+          className="mt-3"
+          id="exceptions"
+          title="Where the plan did not hold"
+          hint="Slots not run first, then stages finished late, runs on another day, shift or machine, and runs before planning. Tap a row for the card."
+          state={list === "cards" || list === "runs" ? runsState : planState.loading || planState.error ? planState : runsState}
+          tabs={[
+            { key: "look", label: "Needs a look", count: exceptions.length },
+            { key: "runs", label: "All runs", count: allRuns.length },
+            { key: "cards", label: "Cards off plan", count: offCards.length },
+          ]}
+          tab={list}
+          onTabChange={setList}
+        >
+          {list === "look" ? (
+            <>
+              <ReportTable caption="Where the plan did not hold, most serious first" rows={exceptions} rowKey={(row) => row.key} columns={exceptionColumns}
+                rowHref={(row) => (row.cardId ? `/production/job-cards/${row.cardId}` : null)}
+                rowTone={(row) => (row.rank <= 2 ? "alert" : "warn")}
+                empty={{ title: "The plan held.", hint: `Every slot in this period ran as planned or is still to come.` }} testId="pva-exceptions" />
+              {asPlanned ? (
+                <button type="button" onClick={() => { setShowPlanned(true); setList("runs") }} className="rf-print-hide rf-focus mt-3 inline-flex min-h-9 items-center rounded-lg px-1 text-[12.5px] font-semibold text-primary hover:underline max-sm:min-h-11" data-testid="pva-as-planned">
+                  {num(asPlanned)} run{asPlanned === 1 ? "" : "s"} went as planned · show them ›
+                </button>
+              ) : null}
+            </>
+          ) : list === "runs" ? (
+            <>
+              <ReportTable caption="Floor runs, the ones off plan first" rows={runRows} rowKey={(row) => `${row.job_card_id}:${row.stage}:${row.run}:${row.actual_date}:${row.source}`} columns={runColumns}
+                rowHref={(row) => (row.job_card_id ? `/production/job-cards/${row.job_card_id}` : null)}
+                rowTone={(row) => (row.status === "ON_PLAN" ? null : "warn")}
+                empty={{ title: showPlanned ? "No floor run in this period." : "No run was off plan.", hint: !showPlanned && asPlanned ? `${num(asPlanned)} runs went as planned.` : undefined }} testId="pva-runs" />
+              {asPlanned ? (
+                <button type="button" onClick={() => setShowPlanned((value) => !value)} aria-expanded={showPlanned} className="rf-print-hide rf-focus mt-3 inline-flex min-h-9 items-center rounded-lg px-1 text-[12.5px] font-semibold text-primary hover:underline max-sm:min-h-11">
+                  {showPlanned ? `Hide the ${num(asPlanned)} runs as planned` : `Show the ${num(asPlanned)} runs as planned`}
+                </button>
+              ) : null}
+            </>
+          ) : (
+            <ReportTable caption="Cards with at least one run off plan or before planning" rows={offCards} rowKey={(row) => row.job_card_id} columns={cardColumns}
+              rowHref={(row) => (row.job_card_id ? `/production/job-cards/${row.job_card_id}` : null)}
+              empty={{ title: "No card had a run off plan.", hint: "Cards show here when at least one run differs from its slot." }} testId="pva-cards" />
+          )}
+        </ReportPanel>
+      </Refreshing>
+    </ReportPage>
+  )
 }
 
 export default function PlanVsActualPage() {
   return (
     <RoleGate allow={["Owner", "Admin", "PlantManager", "Planner", "Production"]}>
-      <PlanVsActual />
+      <ReportBoundary>
+        <PlanVsActual />
+      </ReportBoundary>
     </RoleGate>
-  )
-}
-
-function PlanVsActual() {
-  const [from, setFrom] = useState(daysAgo(30))
-  const [to, setTo] = useState(iso(new Date()))
-  const [stage, setStage] = useState("")
-  const [status, setStatus] = useState("")
-  const [page, setPage] = useState(0)
-  const machinesQuery = useMachines()
-  const machineName = useMemo(() => {
-    const rows: any[] = Array.isArray(machinesQuery.data) ? machinesQuery.data : []
-    const map = new Map(rows.map((row) => [String(row.id), String(row.name || row.code || "")]))
-    return (id?: string | null) => (id ? map.get(String(id)) || String(id).slice(0, 8) : "—")
-  }, [machinesQuery.data])
-  const query = useQuery({
-    queryKey: ["plan-vs-actual", from, to, stage],
-    queryFn: async () => (await productionApi.getPlanVsActual({ date_from: from, date_to: to, stage: stage || undefined })).data,
-  })
-  const data: any = query.data || {}
-  const summary = data.summary || {}
-  const rows: any[] = useMemo(() => (Array.isArray(data.rows) ? data.rows : []).filter((row: any) => !status || row.status === status), [data.rows, status])
-  const missed: any[] = Array.isArray(data.missed) ? data.missed : []
-  const chart = (Array.isArray(data.by_stage) ? data.by_stage : []).map((row: any) => ({ stage: STAGE_LABEL[row.stage] || row.stage, ON_PLAN: row.on_plan, OFF_PLAN: row.off_plan, UNPLANNED: row.unplanned, MISSED: row.missed }))
-  const shown = rows.slice(page * PAGE, page * PAGE + PAGE)
-
-  const exportExcel = async () => {
-    const ExcelJS = await import("exceljs")
-    const workbook = new ExcelJS.Workbook()
-    const sheet = workbook.addWorksheet("Plan vs actual")
-    sheet.addRow(["Job card", "Customer", "Stage", "Run", "Ran on", "Ran shift", "Ran machine", "Card start", "Card end", "Planned date", "Planned shift", "Planned machine", "Result", "Why", "Produced", "Accepted", "Unit", "Operator"])
-    for (const row of rows) {
-      sheet.addRow([row.job_card_no, row.customer || "", STAGE_LABEL[row.stage] || row.stage, row.run, row.actual_date, shift(row.actual_shift), machineName(row.machine_id), row.card_start || "", row.card_end || "", row.planned_date || "", shift(row.planned_shift), row.planned_machine_id ? machineName(row.planned_machine_id) : "", STATUS[row.status]?.label || row.status, row.status === "UNPLANNED" ? row.reason || "" : (row.deviations || []).map((code: string) => DEVIATION[code] || code).join(", "), row.produced, row.accepted, row.unit, row.operator || ""])
-    }
-    const missedSheet = workbook.addWorksheet("Missed slots")
-    missedSheet.addRow(["Job card", "Customer", "Stage", "Planned date", "Planned shift", "Planned machine", "Requeued at"])
-    for (const row of missed) missedSheet.addRow([row.job_card_no, row.customer || "", STAGE_LABEL[row.stage] || row.stage, row.planned_date, shift(row.planned_shift), machineName(row.planned_machine_id), row.requeued_at || ""])
-    const buffer = await workbook.xlsx.writeBuffer()
-    const link = document.createElement("a")
-    link.href = URL.createObjectURL(new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }))
-    link.download = `plan-vs-actual-${from}-to-${to}.xlsx`
-    link.click()
-    URL.revokeObjectURL(link.href)
-  }
-
-  return (
-    <div className="space-y-4" data-testid="plan-vs-actual">
-      <PageHeader
-        badge="Reports"
-        title="Plan vs actual"
-        description="Every floor run against the slot the planner gave it: same day, same shift, same machine, and — where the card times are written — inside the planned shift. Runs before planning and planned slots that were missed are listed too."
-        actions={<button type="button" className="erp-btn-secondary" onClick={() => void exportExcel()} disabled={!rows.length}><Download className="h-4 w-4" />Excel</button>}
-      />
-
-      <div className="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-card px-4 py-3">
-        <div className="tube-segment" role="group" aria-label="Period">
-          {PERIODS.map((period) => (
-            <button key={period.days} type="button" aria-pressed={from === daysAgo(period.days) && to === iso(new Date())} onClick={() => { setFrom(daysAgo(period.days)); setTo(iso(new Date())); setPage(0) }}>{period.label}</button>
-          ))}
-        </div>
-        <label className="grid gap-1 text-[12px] font-medium text-muted-foreground">From<input type="date" value={from} max={to} onChange={(event) => { setFrom(event.target.value); setPage(0) }} className="h-9 rounded-lg border border-input bg-card px-2 text-[13px] text-foreground" /></label>
-        <label className="grid gap-1 text-[12px] font-medium text-muted-foreground">To<input type="date" value={to} min={from} onChange={(event) => { setTo(event.target.value); setPage(0) }} className="h-9 rounded-lg border border-input bg-card px-2 text-[13px] text-foreground" /></label>
-        <div className="tube-segment" role="group" aria-label="Stage">
-          {STAGES.map(([value, label]) => <button key={value || "all"} type="button" aria-pressed={stage === value} onClick={() => { setStage(value); setPage(0) }}>{label}</button>)}
-        </div>
-      </div>
-
-      {query.isLoading ? <LoadingState label="Comparing runs with the plan…" /> : query.isError ? <ErrorState title="Plan vs actual could not load" message="Refresh to retry." onRetry={() => { void query.refetch() }} /> : (
-        <>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-            <Tile label="Runs on the floor" value={num(summary.runs)} hint={`${num(summary.time_written)} with card times`} />
-            <Tile label="As planned" value={pct(summary.adherence_pct)} hint={`${num(summary.on_plan)} runs on the planned day, shift and machine`} tone={summary.adherence_pct == null ? "" : summary.adherence_pct >= 90 ? "text-signal-emerald-ink" : "text-signal-amber-ink"} />
-            <Tile label="Different from plan" value={num(summary.off_plan)} hint={`${num(summary.late)} later · ${num(summary.early)} earlier · ${num(summary.other_shift)} other shift · ${num(summary.other_machine)} other machine · ${num(summary.outside_slot_time)} outside shift time`} tone={summary.off_plan ? "text-signal-amber-ink" : ""} />
-            <Tile label="Run before planning" value={num(summary.unplanned)} hint="Entered before the planner placed the stage" tone={summary.unplanned ? "text-signal-orange-ink" : ""} />
-            <Tile label="Planned, not run" value={num(summary.missed_slots)} hint="Slot passed with no entry; card went back to the queue" tone={summary.missed_slots ? "text-signal-rose-ink" : ""} />
-          </div>
-
-          <Section title="By stage" subtitle="How many runs of each stage kept to the plan">
-            {chart.length ? (
-              <div className="h-56" aria-label="Runs by stage and result">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={chart} layout="vertical" margin={{ left: 8, right: 16 }} barCategoryGap={10}>
-                    <CartesianGrid horizontal={false} stroke="hsl(var(--chart-grid))" />
-                    <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
-                    <YAxis type="category" dataKey="stage" width={72} tick={{ fontSize: 12 }} />
-                    <Tooltip cursor={{ fill: "hsl(var(--foreground) / .04)" }} />
-                    <Legend wrapperStyle={{ fontSize: 12 }} />
-                    {(["ON_PLAN", "OFF_PLAN", "UNPLANNED", "MISSED"] as const).map((key, index, all) => (
-                      <Bar key={key} dataKey={key} name={STATUS[key].label} stackId="runs" fill={STATUS[key].color} stroke="hsl(var(--card))" strokeWidth={2} radius={index === all.length - 1 ? [0, 4, 4, 0] : 0} maxBarSize={22} />
-                    ))}
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            ) : <p className="text-sm text-muted-foreground">No floor runs in this period.</p>}
-          </Section>
-
-          <Section
-            title="Runs"
-            subtitle={`${num(rows.length)} run${rows.length === 1 ? "" : "s"} · each one against its planned slot`}
-            action={
-              <div className="tube-segment" role="group" aria-label="Result">
-                {[["", "All"], ["ON_PLAN", "As planned"], ["OFF_PLAN", "Different"], ["UNPLANNED", "Before planning"]].map(([value, label]) => (
-                  <button key={value || "all"} type="button" aria-pressed={status === value} onClick={() => { setStatus(value); setPage(0) }}>{label}</button>
-                ))}
-              </div>
-            }
-          >
-            {shown.length ? (
-              <div className="-mx-4 -mb-4 overflow-x-auto">
-                <table className="tube-grid w-full min-w-[900px]">
-                  <thead><tr><th>Job card</th><th>Stage · run</th><th>Ran</th><th>Planned</th><th>Result</th><th className="num">Good</th></tr></thead>
-                  <tbody>
-                    {shown.map((row: any, index: number) => (
-                      <tr key={`${row.job_card_id}:${row.stage}:${row.run}:${index}`}>
-                        <td><Link href={`/production/job-cards/${row.job_card_id}`} className="font-semibold text-primary">{row.job_card_no || "—"}</Link><span className="block text-[11.5px] text-muted-foreground">{row.customer || ""}</span></td>
-                        <td>{STAGE_LABEL[row.stage] || row.stage}<span className="block text-[11.5px] text-muted-foreground">{row.run}{row.operator ? ` · ${row.operator}` : ""}</span></td>
-                        <td className="whitespace-nowrap">{day(row.actual_date)} · {shift(row.actual_shift)}<span className="block text-[11.5px] text-muted-foreground">{machineName(row.machine_id)}{clock(row.card_start) ? ` · ${clock(row.card_start)}–${clock(row.card_end) || "?"}` : ""}</span></td>
-                        <td className="whitespace-nowrap">{row.planned_date ? <>{day(row.planned_date)} · {shift(row.planned_shift)}<span className="block text-[11.5px] text-muted-foreground">{machineName(row.planned_machine_id)}</span></> : <span className="text-muted-foreground">Not planned</span>}</td>
-                        <td><Chip status={row.status} /><span className="mt-0.5 block max-w-[260px] text-[11.5px] text-muted-foreground">{row.status === "UNPLANNED" ? row.reason : (row.deviations || []).map((code: string) => code === "LATE" || code === "EARLY" ? `${DEVIATION[code]} by ${Math.abs(row.days_off)} day${Math.abs(row.days_off) === 1 ? "" : "s"}` : DEVIATION[code] || code).join(" · ")}</span></td>
-                        <td className="num">{num(row.accepted)} <span className="text-[11px] text-muted-foreground">{row.unit}</span></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {rows.length > PAGE ? (
-                  <div className="flex items-center justify-end gap-2 border-t border-border px-4 py-2 text-[12.5px]">
-                    <span className="text-muted-foreground">{page * PAGE + 1}–{Math.min(rows.length, page * PAGE + PAGE)} of {rows.length}</span>
-                    <button type="button" className="erp-btn-secondary !h-8" disabled={page === 0} onClick={() => setPage((value) => value - 1)}>Previous</button>
-                    <button type="button" className="erp-btn-secondary !h-8" disabled={(page + 1) * PAGE >= rows.length} onClick={() => setPage((value) => value + 1)}>Next</button>
-                  </div>
-                ) : null}
-              </div>
-            ) : <p className="text-sm text-muted-foreground">No runs match.</p>}
-          </Section>
-
-          <div className="grid gap-4 xl:grid-cols-2">
-            <Section title="Planned, not run" subtitle="Slots that passed with no floor entry (the card went back to the queue after 36 hours)">
-              {missed.length ? (
-                <div className="-mx-4 -mb-4 overflow-x-auto">
-                  <table className="tube-grid w-full"><thead><tr><th>Job card</th><th>Stage</th><th>Planned</th><th>Machine</th></tr></thead>
-                    <tbody>{missed.map((row: any, index: number) => <tr key={`${row.job_card_id}:${index}`}><td><Link href={`/production/job-cards/${row.job_card_id}`} className="font-semibold text-primary">{row.job_card_no}</Link></td><td>{STAGE_LABEL[row.stage] || row.stage}</td><td>{day(row.planned_date)} · {shift(row.planned_shift)}</td><td>{machineName(row.planned_machine_id)}</td></tr>)}</tbody>
-                  </table>
-                </div>
-              ) : <p className="flex items-center gap-2 text-sm text-muted-foreground"><CalendarCheck2 className="h-4 w-4" />Every planned slot in this period had a floor entry.</p>}
-            </Section>
-            <Section title="By machine" subtitle="Runs and how many kept to the plan">
-              <div className="-mx-4 -mb-4 overflow-x-auto">
-                <table className="tube-grid w-full"><thead><tr><th>Machine</th><th className="num">Runs</th><th className="num">As planned</th><th className="num">Different</th><th className="num">Before planning</th><th className="num">On plan</th></tr></thead>
-                  <tbody>{(data.by_machine || []).map((row: any) => <tr key={row.machine_id}><td>{machineName(row.machine_id === "—" ? null : row.machine_id)}</td><td className="num">{num(row.runs)}</td><td className="num">{num(row.on_plan)}</td><td className="num">{num(row.off_plan)}</td><td className="num">{num(row.unplanned)}</td><td className="num">{pct(row.adherence_pct)}</td></tr>)}</tbody>
-                </table>
-              </div>
-            </Section>
-          </div>
-
-          <Section title="Job cards furthest from plan" subtitle="Cards with the most runs off plan or before planning">
-            <div className="-mx-4 -mb-4 overflow-x-auto">
-              <table className="tube-grid w-full"><thead><tr><th>Job card</th><th>Customer</th><th className="num">Runs</th><th className="num">As planned</th><th className="num">Different</th><th className="num">Before planning</th></tr></thead>
-                <tbody>{(data.cards || []).slice(0, 20).map((row: any) => <tr key={row.job_card_id}><td><Link href={`/production/job-cards/${row.job_card_id}`} className="font-semibold text-primary">{row.job_card_no}</Link></td><td>{row.customer || "—"}</td><td className="num">{num(row.runs)}</td><td className="num">{num(row.on_plan)}</td><td className="num">{num(row.off_plan)}</td><td className="num">{num(row.unplanned)}</td></tr>)}</tbody>
-              </table>
-            </div>
-          </Section>
-        </>
-      )}
-    </div>
   )
 }
