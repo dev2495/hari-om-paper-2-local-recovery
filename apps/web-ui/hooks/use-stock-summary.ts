@@ -93,6 +93,8 @@ export type StockSummary = {
   racks: StockRack[]
   movements: StockMovement[]
   plants?: Array<{ plant_id: string; tiles: StockTiles; low_stock_count: number; no_reorder_level_count: number }>
+  /** 30 Nov Reports R4: fast and slow movers (decision 5); missing until the inventory service is updated. */
+  movers?: import("@/components/inventory/stock-overview/movers").StockMovers
 }
 
 export function useStockSummary() {

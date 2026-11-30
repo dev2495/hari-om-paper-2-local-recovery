@@ -723,7 +723,27 @@ def variance_report(ctx: Ctx) -> dict[str, Any]:
     report["meta"] = ctx.meta({key: ("close", None) for key in summary} | {"rejects": ("prod", "floor")},
                               [{"key": "actual_missing", "count": 1, "text": f"Month-end actual use is not entered for {datetime(ctx.end.year, ctx.end.month, 1):%b %Y} yet",
                                 "href": "/production/reconciliation"} if ok and not actual_entered else None])
+    report = _r4_material_status(ctx, report, ok)  # 30 Nov Reports R4: counted / status / reasons per material
     return ctx.stamp(report)
+
+
+# ── 30 Nov Reports R4: Material check (server addition 1, plan section 12) ─────────────────────
+# The variance answer also reads the month-end close page (who is counted, general codes, usage limits) and the
+# slitting cards of the month, to say per material: Counted / Count needed / provisional gap, and why recipe and
+# issue differ. The rules are in src/material_reports.py.
+REPORT_PARTS["variance"] = REPORT_PARTS["variance"] + ["month_end", "slitting"]
+REPORT_PARTS["owner_pack"] = REPORT_PARTS["owner_pack"] + ["month_end", "slitting"]
+
+
+def _r4_material_status(ctx: Ctx, report: dict[str, Any], close_ok: bool) -> dict[str, Any]:
+    from src.material_reports import enrich_variance
+
+    month_end_part = ctx.parts.get("month_end")
+    month_end_error = month_end_part.error_text(ctx.plant_names) if month_end_part is not None and not month_end_part.ok else None
+    if month_end_part is None:
+        month_end_error = None
+    return enrich_variance(report, ctx.data("close"), ctx.data("month_end"), bool(month_end_part and month_end_part.ok), month_end_error,
+                           ctx.data("slitting"), ctx.plant_names, date(ctx.end.year, ctx.end.month, 1), close_ok)
 
 
 # ── previous-period compare (30 Nov 2026 Reports R0, server addition 4) ─────────────────────────

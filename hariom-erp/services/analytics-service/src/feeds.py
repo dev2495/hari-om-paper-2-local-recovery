@@ -211,7 +211,18 @@ def part_urls(start: date, end: date) -> dict[str, tuple[str, dict]]:
         "machines": (f"{MASTER_DATA_SERVICE_URL}/master/machines/", {}),
         "customers": (f"{MASTER_DATA_SERVICE_URL}/master/customers/", {}),
         "close": (f"{PRODUCTION_SERVICE_URL}/reconciliation/monthly-summary", {"month": month}),
+        # 30 Nov Reports R4: Material check reads the month-end close page and the month's slitting cards.
+        "month_end": (f"{PRODUCTION_SERVICE_URL}/reconciliation/month-end/overview", {"month": month}),
+        "slitting": (f"{INVENTORY_SERVICE_URL}/reel-issues/slitting-report", _month_range(end)),
     }
+
+
+def _month_range(day: date) -> dict:
+    """30 Nov Reports R4: the whole calendar month of ``day`` (the month the variance answer is for)."""
+    import calendar
+
+    last = calendar.monthrange(day.year, day.month)[1]
+    return {"date_from": date(day.year, day.month, 1).isoformat(), "date_to": date(day.year, day.month, last).isoformat()}
 
 
 def fetch_parts(names: list[str], token: str, plant_ids: list[str], start: date, end: date, cache_scope: str,

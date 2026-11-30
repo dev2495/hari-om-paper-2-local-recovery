@@ -36,6 +36,7 @@ IST = ZoneInfo("Asia/Kolkata")
 SECTIONS = (
     "tiles", "value", "low_stock", "grades", "attention", "flow", "health", "age",
     "other_materials", "racks", "movements", "plants",
+    "movers",  # 30 Nov Reports R4: fast and slow movers (services/stock_movers.py)
 )
 
 TYPE_KEYS = {
@@ -1152,6 +1153,10 @@ def build_stock_summary(
         out["racks"] = _racks_block(db, facts)
     if "movements" in wanted:
         out["movements"] = _movements_block(db, facts)
+    if "movers" in wanted:  # 30 Nov Reports R4 (decision 5): Inventory intelligence's movers, on Stock overview
+        from .stock_movers import movers_block
+
+        out["movers"] = movers_block(db, facts.items, stock, plants, today)
     if scope_all and "plants" in wanted:
         per_plant = []
         for plant_id in plants:
