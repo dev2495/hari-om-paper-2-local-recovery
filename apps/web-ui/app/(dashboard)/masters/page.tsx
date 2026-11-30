@@ -58,7 +58,7 @@ const workspaceGroups = [
     description: "The places where supervisors record what really happened: short-closes with reasons, downtime events, data-entry lag.",
     links: [
       { href: "/operations/control", title: "Operations Control", description: "Short-close a job card with a reason + carry-forward decision. Log downtime events on machines." },
-      { href: "/reports/operations", title: "Operations Command Report", description: "Read side of the cockpit — data-entry lag, short-close + downtime rollup, machine utilization heatmap." },
+      { href: "/reports/production?tab=entry-delay", title: "Production report", description: "The read side: output by stage, machine use, operators, stopped work and how late output is entered." },
     ],
   },
 ]

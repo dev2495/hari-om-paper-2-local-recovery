@@ -327,7 +327,7 @@
     { "from": "/analytics/exceptions", "name": "Exceptions", "to": "/reports/exceptions" },
     { "from": "/analytics/sales", "name": "Sales analytics", "to": "/reports/sales" },
     { "from": "/reports/operations", "name": "Operations command", "to": "/reports/production?tab=machines" },
-    { "from": "/analytics/production", "name": "Production analytics", "to": "/reports/production?tab=machines" },
+    { "from": "/analytics/production", "name": "Production analytics", "to": "/reports/production?tab=output" },
     { "from": "/analytics/operations", "name": "Operations", "to": "/reports/production?tab=machines" },
     { "from": "/reports/planning", "name": "Planning performance", "to": "/reports/plan-vs-actual" },
     { "from": "/reports/inventory", "name": "Inventory intelligence", "to": "/inventory#movers" },

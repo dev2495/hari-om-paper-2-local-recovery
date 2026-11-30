@@ -245,7 +245,7 @@ export function OwnerIntelligenceSuite({ mode = "dashboard", className }: OwnerI
                 {[
                   ["Delayed orders", sales.summary?.delayed_orders, "/reports/sales"],
                   ["Blocked jobs", production.summary?.blocked_jobs, "/reports/production"],
-                  ["Low-stock items", inventory.summary?.low_stock_count, "/reports/inventory"],
+                  ["Low-stock items", inventory.summary?.low_stock_count, "/inventory/stock-alerts"],
                   ["QC holds", quality.summary?.active_holds, "/reports/quality"],
                 ].map(([label, value, href]) => (
                   <Link key={String(label)} href={String(href)} className="flex items-center justify-between rounded-2xl border border-border px-4 py-3 font-semibold text-muted-foreground hover:bg-muted">

@@ -10,8 +10,8 @@ export const KPI_INFO: Record<string, InfoText> = {
   // production
   active_job_cards: { how: "Job cards not yet completed or cancelled, counted by the production database (no cut-off).", rowsHref: "/production/job-cards", rowsLabel: "Open job cards", pointInTime: true },
   blocked_jobs: { how: "Open cards on a QC hold, or whose current stage is planned but not started (Dispatch hand-offs are not counted).", rowsHref: "/production/job-cards", rowsLabel: "Held cards", pointInTime: true },
-  schedule_adherence_percent: { how: "Planned machine slots in the period that were done in their own slot, out of those that are finished (done, part done, moved or not run). The same figure as Planning performance.", rowsHref: "/reports/planning", rowsLabel: "Planning performance" },
-  avg_machine_utilization_percent: { how: "Run hours logged on the floor (start to end time of each run) ÷ available shift hours (24 h a day, two 12-hour shifts) of every active machine in the period. Runs with no times are left out.", rowsHref: "/reports/operations", rowsLabel: "Machine use per machine" },
+  schedule_adherence_percent: { how: "Planned machine slots in the period that were done in their own slot, out of those that are finished (done, part done, moved or not run). The same figure as Planning performance.", rowsHref: "/reports/plan-vs-actual", rowsLabel: "Plan vs actual" },
+  avg_machine_utilization_percent: { how: "Run hours logged on the floor (start to end time of each run) ÷ available shift hours (24 h a day, two 12-hour shifts) of every active machine in the period. Runs with no times are left out.", rowsHref: "/reports/production?tab=machines", rowsLabel: "Machine use per machine" },
   packed_qty: { how: "Pieces packed in the period: boxes packed, plus the packing form on older cards.", rowsHref: "/production/box-labels", rowsLabel: "Boxes" },
   runs: { how: "Floor runs submitted in the period (batch entries and old one-form stages).", rowsHref: "/reports/employees", rowsLabel: "Runs by operator" },
   operators: { how: "People who logged runs in the period, from the operator written on each floor entry.", rowsHref: "/reports/employees", rowsLabel: "Employee performance" },
@@ -47,9 +47,9 @@ export const KPI_INFO: Record<string, InfoText> = {
   rejected_qty: { how: "Rejected pieces (bamboos at Winding and Oven) on floor runs in the period, by the reason written on the run.", rowsHref: "/reports/employees", rowsLabel: "Runs" },
   // 30 Nov Stream E (pages): more keys used by the dashboard and report pages.
   // production (more)
-  planned_slots: { how: "Machine slots planned in the period, from the planning board.", rowsHref: "/reports/planning", rowsLabel: "Planning performance" },
-  run_hours: { how: "Hours from start to end time of every timed floor run in the period, on every active machine.", rowsHref: "/reports/operations", rowsLabel: "Machine use per machine" },
-  available_hours: { how: "24 hours a day (two 12-hour shifts) for every active machine, for the days of the period up to today.", rowsHref: "/reports/operations", rowsLabel: "Machine use per machine" },
+  planned_slots: { how: "Machine slots planned in the period, from the planning board.", rowsHref: "/reports/plan-vs-actual", rowsLabel: "Plan vs actual" },
+  run_hours: { how: "Hours from start to end time of every timed floor run in the period, on every active machine.", rowsHref: "/reports/production?tab=machines", rowsLabel: "Machine use per machine" },
+  available_hours: { how: "24 hours a day (two 12-hour shifts) for every active machine, for the days of the period up to today.", rowsHref: "/reports/production?tab=machines", rowsLabel: "Machine use per machine" },
   untimed_runs: { how: "Floor runs in the period with no start or end time. They are left out of machine use.", rowsHref: "/production/job-cards", rowsLabel: "Job cards" },
   machines_tracked: { how: "Active machines in the machine list (each counted even with no runs), plus any machine a run was logged on that is not in the list.", rowsHref: "/system/machines", rowsLabel: "Machines" },
   operator_count: { how: "People who logged runs in the period, from the operator written on each floor entry.", rowsHref: "/reports/employees", rowsLabel: "Employee performance" },

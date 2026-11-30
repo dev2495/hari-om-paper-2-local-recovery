@@ -19,60 +19,16 @@ export const INTELLIGENCE_REPORTS: Array<{
   description: string
   audience: Exclude<AudienceFilter, "all">
 }> = [
-  {
-    href: "/reports/owner",
-    title: "Owner Daily Pack",
-    description: "Single-page board pack: dispatch ₹, OTIF, backlog, variance, blocked jobs, scrap exposure.",
-    audience: "owner",
-  },
-  {
-    href: "/production/reconciliation",
-    title: "Period Close Workbook",
-    description: "Reconciliation summary, theoretical/ledger/actual deltas, blockers, cert posture — audit-grade close package.",
-    audience: "owner",
-  },
-  {
-    href: "/reports/operations",
-    title: "Operations Command",
-    description: "Stage throughput · 7×24 machine utilization heatmap · adherence ladder · operator productivity · blockers.",
-    audience: "operations",
-  },
-  {
-    href: "/reports/production",
-    title: "Stage & Machine Throughput",
-    description: "Winder / oven / process / packing per-machine kg-throughput. Calendar-heatmap of utilization.",
-    audience: "operations",
-  },
-  {
-    href: "/reports/tooling",
-    title: "Tooling Ledger",
-    description: "Tool definitions, inwarded QR assets, location, grinding cycles, and production job-card usage trail.",
-    audience: "operations",
-  },
-  {
-    href: "/reports/plants",
-    title: "Cross-plant Comparator",
-    description: "Side-by-side benchmark of plants on throughput, yield, OTIF, ledger variance.",
-    audience: "operations",
-  },
-  {
-    href: "/reports/sales",
-    title: "Sales & Commercial Pulse",
-    description: "Funnel · OTIF area trend · customer 360 ladder · top-SKU mix · lead-time anatomy.",
-    audience: "commercial",
-  },
-  {
-    href: "/reports/customer-360",
-    title: "Customer 360",
-    description: "Per-customer P&L view: orders, dispatched, OTIF, risk, open value, last-dispatch recency.",
-    audience: "commercial",
-  },
-  {
-    href: "/reports/inventory",
-    title: "Inventory Intelligence",
-    description: "Valuation · days-on-hand · aging · velocity matrix · top movers · reorder-policy planner.",
-    audience: "inventory",
-  },
+  // 30 Nov 2026 reports redo: the surviving pages and their names (absorbed addresses redirect; nav-model reportRedirects).
+  { href: "/reports/owner", title: "Owner daily pack", description: "How we did this period and today, and what needs a decision: dispatch ₹, order book, on time, floor, quality, stock and the material check.", audience: "owner" },
+  { href: "/production/reconciliation", title: "Month-end close", description: "Recipe use, issued and the month-end count per material; the gaps to explain before the month is closed.", audience: "owner" },
+  { href: "/reports/production", title: "Production", description: "Output by stage against plan, machines, operators, stopped work and how late output is entered.", audience: "operations" },
+  { href: "/reports/plan-vs-actual", title: "Plan vs actual", description: "Did the plan hold, by day, stage, shift and machine; the runs that were not as planned first.", audience: "operations" },
+  { href: "/reports/tooling", title: "Tooling", description: "Tools by type, output per tool, output between sharpenings and tool history.", audience: "operations" },
+  { href: "/reports/owner#plants", title: "Plants side by side", description: "Every plant's dispatch, order book, on time, stock and late orders (pick All plants).", audience: "operations" },
+  { href: "/reports/sales", title: "Sales", description: "Booked and dispatched in ₹ and pcs, order book, on time, late orders and lead time.", audience: "commercial" },
+  { href: "/reports/customer-360", title: "Customer 360", description: "Customers ranked by dispatch with on time and trend; tap one for their orders, sizes and quality.", audience: "commercial" },
+  { href: "/inventory#movers", title: "Stock overview", description: "Stock value, age and health, with the materials moving fast and not moving.", audience: "inventory" },
   {
     href: "/purchase/scheduler?view=list",
     title: "RM inward calendar: demand and cover",
@@ -85,24 +41,9 @@ export const INTELLIGENCE_REPORTS: Array<{
     description: "Per vendor and month: dated POs due, received on time and in full (OTIF), late, short or still open; gate-made POs counted apart.",
     audience: "inventory",
   },
-  {
-    href: "/reports/loss",
-    title: "Supplier & Reel Performance",
-    description: "Vendor lead time, reel weight variance, GSM/BF compliance, supplier-side defect Pareto.",
-    audience: "inventory",
-  },
-  {
-    href: "/reports/quality",
-    title: "Quality & Variance Bridge",
-    description: "Variance waterfall (theoretical → ledger → actual). Hold Pareto. Scrap-cost ladder. QC pass-rate trend.",
-    audience: "quality",
-  },
-  {
-    href: "/reports/dispatch",
-    title: "Dispatch & Customer SLA",
-    description: "Challan throughput · on-time delivery · vehicle fill rate · customer SLA hit-rate ladder.",
-    audience: "dispatch",
-  },
+  { href: "/reports/loss", title: "Suppliers & paper", description: "Per paper mill: QC first pass, rejects, weight short, on time and ₹/kg.", audience: "inventory" },
+  { href: "/reports/quality", title: "Quality", description: "Pass rate per check point against target, what fails most, holds and complaints.", audience: "quality" },
+  { href: "/reports/dispatch", title: "Dispatch", description: "What we sent, on time against the due date, and what waits at the gate.", audience: "dispatch" },
   // Transport (R3, 29 Nov 2026): Transport › Reports, Excel on each.
   { href: "/transport/reports?report=customer-cost", title: "Transport cost ₹/kg per customer", description: "Each trip's cost shared over its challans by kg: ₹, kg delivered and ₹/kg per customer; running or full cost.", audience: "dispatch" },
   { href: "/transport/reports?report=vehicle-monthly", title: "Monthly cost per vehicle", description: "Fuel, maintenance, spares, trip expenses and incentives against km, ₹/km, kg carried and ₹/kg.", audience: "dispatch" },

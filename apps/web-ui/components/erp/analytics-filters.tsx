@@ -16,10 +16,10 @@ const REPORT_TABS = [
   { href: "/reports/owner", label: "Owner Pack", icon: BarChart3 },
   { href: "/reports/production", label: "Production", icon: Factory },
   { href: "/reports/sales", label: "Sales", icon: ReceiptText },
-  { href: "/reports/inventory", label: "Inventory", icon: Warehouse },
+  { href: "/inventory", label: "Stock overview", icon: Warehouse },
   { href: "/reports/quality", label: "Quality", icon: FlaskConical },
   { href: "/reports/dispatch", label: "Dispatch", icon: Truck },
-  { href: "/reports/plants", label: "Plant Compare", icon: PackageCheck },
+  { href: "/reports/owner#plants", label: "Plants side by side", icon: PackageCheck },
   { href: "/reports/exceptions", label: "Exceptions", icon: ShieldAlert },
 ]
 
