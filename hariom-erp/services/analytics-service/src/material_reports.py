@@ -174,7 +174,8 @@ def material_rows(plant_id: str, close: dict[str, Any], month_end: Optional[dict
         else:
             counted, source, actual = False, None, None
         rows.append({
-            "plant_id": plant_id, "code": code, "name": short_name(raw.get("item_name") or me.get("item_name"), code),
+            "plant_id": plant_id, "code": code, "item_id": raw.get("item_id") or me.get("item_id"),
+            "name": short_name(raw.get("item_name") or me.get("item_name"), code),
             "material_type": material_type, "material_label": TYPE_LABELS.get(material_type or "", "Other" if material_type else "Not linked"),
             "unit": unit_word(unit_key), "unit_key": unit_key, "general_code": bool(general),
             "recipe": recipe, "own_recipe": recipe, "issued": issued, "actual": actual, "counted": counted, "count_source": source,
