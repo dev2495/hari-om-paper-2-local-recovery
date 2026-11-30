@@ -337,6 +337,18 @@ def _merge_stage_days(blocks: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
 # ── sales and dispatch ──────────────────────────────────────────────────────────────────────
 
 
+R2_SALES_KEYS = ("booked_orders", "booked_value", "booked_qty", "late_value", "closed_without_due")
+
+
+def nearest_rank(values: list[float], p: float) -> Optional[float]:
+    """p50: half the orders took this many days or fewer; p90: the slowest tenth took more (30 Nov Reports R2)."""
+    if not values:
+        return None
+    ordered = sorted(float(value) for value in values)
+    rank = max(1, -(-len(ordered) * p // 100))
+    return ordered[int(rank) - 1]
+
+
 def _sales_totals(ctx: Ctx) -> dict[str, Any]:
     feeds = ctx.data("sales")
     summary_keys = ("orders", "open_orders", "backlog_orders", "approval_queue", "orders_created", "closed_orders", "otif_measured", "otif_orders",
@@ -349,6 +361,15 @@ def _sales_totals(ctx: Ctx) -> dict[str, Any]:
         total = sum(count for _, count in pairs)
         return round(sum(value * count for value, count in pairs) / total, 2) if total else None
 
+    # 30 Nov Reports R2: booked ₹/pcs, late ₹, closed with no due date, and the lead-time spread (p50 / p90 over
+    # every plant's closed orders). None (not 0) when the sales service does not send them yet.
+    for key in R2_SALES_KEYS:
+        sent = [(feed.get("summary") or {}).get(key) for feed in feeds.values() if key in (feed.get("summary") or {})]
+        totals[key] = _sum(sent) if sent else None
+    leads = [row.get("lead_days") for feed in feeds.values() for row in feed.get("closed_rows") or [] if isinstance(row.get("lead_days"), (int, float))]
+    has_leads = any("lead_days" in row for feed in feeds.values() for row in feed.get("closed_rows") or [])
+    totals["order_to_dispatch_p50_days"] = nearest_rank(leads, 50) if has_leads else None
+    totals["order_to_dispatch_p90_days"] = nearest_rank(leads, 90) if has_leads else None
     totals["otif_percent"] = pct(totals["otif_orders"], totals["otif_measured"], 2)
     totals["order_to_dispatch_days"] = weighted("order_to_dispatch_days", "closed_orders")
     totals["release_to_dispatch_days"] = weighted("release_to_dispatch_days", "closed_orders")
@@ -367,16 +388,21 @@ def sales_report(ctx: Ctx) -> dict[str, Any]:
         for row in feed.get("delayed_rows") or []:
             delayed.append({**row, "customer_name": names.get(str(row.get("customer_id")), "—")})
     delayed.sort(key=lambda row: row.get("due_date") or "")
-    keys = ("orders_created", "orders_closed", "dispatch_qty", "dispatch_value")
+    keys = ("orders_created", "orders_closed", "dispatch_qty", "dispatch_value", "booked_value", "booked_qty")
     summary = {key: (totals.get(key) if ok else None) for key in
                ("backlog_orders", "closed_orders", "otif_percent", "otif_measured", "order_to_dispatch_days", "release_to_dispatch_days",
                 "order_to_release_days", "delayed_orders", "dispatch_qty", "orders_created", "open_orders", "approval_queue", "open_value",
-                "dispatch_value")}
+                "dispatch_value")
+               # 30 Nov Reports R2 (added)
+               + ("otif_orders", "on_time_orders", "booked_orders", "booked_value", "booked_qty", "late_value", "closed_without_due",
+                  "order_to_dispatch_p50_days", "order_to_dispatch_p90_days")}
     report = {"summary": summary, "series": bucketise(daily, ctx.start, ctx.end, ctx.granularity, keys) if ok else [], "delayed_rows": delayed}
     report["meta"] = ctx.meta(
         {key: ("sales", None) for key in summary} | {"series": ("sales", None)},
         [_note(totals.get("open_without_rate"), "1 open order has no rate", "{n} open orders have no rate", "/sales-orders", "no_rate") if ok else None,
          _note(totals.get("open_without_due"), "1 open order has no due date", "{n} open orders have no due date", "/sales-orders", "no_due") if ok else None,
+         _note(totals.get("closed_without_due"), "1 closed order had no due date (left out of on time)", "{n} closed orders had no due date (left out of on time)",
+               "/sales-orders", "closed_no_due") if ok else None,
          {"key": "customers", "text": "Customer names could not be loaded", "count": 1} if ok and not ctx.ok("customers") else None],
     )
     return ctx.stamp(report)
@@ -416,6 +442,11 @@ def _ready_rows(ctx: Ctx) -> list[dict[str, Any]]:
     return rows
 
 
+def _days_past_due(row: dict[str, Any], today: date) -> int:
+    due = parse_day(str(row.get("due_date") or "")[:10], today) if row.get("due_date") else None
+    return max(0, (today - due).days) if due else 0
+
+
 def dispatch_report(ctx: Ctx) -> dict[str, Any]:
     sales_ok, ready_ok = ctx.ok("sales"), ctx.ok("ready")
     totals = _sales_totals(ctx) if sales_ok else {}
@@ -429,12 +460,23 @@ def dispatch_report(ctx: Ctx) -> dict[str, Any]:
             "closed_orders": totals.get("closed_orders") if sales_ok else None,
             "ready_job_count": len(at_gate) if ready_ok else None,
             "sealed_dispatches": sealed_challans_in_window(ready, ctx.start, ctx.end) if ready_ok else None,
+            # 30 Nov Reports R2 (added): on time against the due date (orders closed in the period), and what waits at the gate.
+            "otif_percent": totals.get("otif_percent") if sales_ok else None,
+            "otif_measured": totals.get("otif_measured") if sales_ok else None,
+            "otif_orders": totals.get("otif_orders") if sales_ok else None,
+            "on_time_orders": totals.get("on_time_orders") if sales_ok else None,
+            "waiting_qty": _sum(float(row.get("remaining_qty") or 0) for row in at_gate) if ready_ok else None,
+            "late_at_gate": sum(1 for row in at_gate if _days_past_due(row, ctx.today) > 0) if ready_ok else None,
+            "oldest_late_days": max((_days_past_due(row, ctx.today) for row in at_gate), default=0) if ready_ok else None,
         },
-        "series": bucketise(daily, ctx.start, ctx.end, ctx.granularity, ("orders_closed", "dispatch_qty")) if sales_ok else [],
+        "series": bucketise(daily, ctx.start, ctx.end, ctx.granularity, ("orders_closed", "dispatch_qty", "dispatch_value")) if sales_ok else [],
         "ready_jobs": [{key: row.get(key) for key in READY_FIELDS} for row in at_gate],
     }
     report["meta"] = ctx.meta({"dispatch_qty": ("sales", None), "dispatch_value": ("sales", None), "closed_orders": ("sales", None), "ready_job_count": ("ready", None),
-                               "sealed_dispatches": ("ready", None), "series": ("sales", None)}, [])
+                               "sealed_dispatches": ("ready", None), "series": ("sales", None),
+                               "otif_percent": ("sales", None), "waiting_qty": ("ready", None), "late_at_gate": ("ready", None)},
+                              [_note(totals.get("closed_without_due"), "1 closed order had no due date (left out of on time)",
+                                     "{n} closed orders had no due date (left out of on time)", "/sales-orders", "closed_no_due") if sales_ok else None])
     return ctx.stamp(report)
 
 
@@ -697,9 +739,12 @@ PERIOD_KEYS: dict[str, tuple[str, ...]] = {
     "production": ("schedule_adherence_percent", "planned_slots", "avg_machine_utilization_percent", "run_hours", "available_hours", "runs",
                    "untimed_runs", "packed_qty"),
     "sales": ("closed_orders", "otif_percent", "otif_measured", "order_to_dispatch_days", "release_to_dispatch_days", "order_to_release_days",
-              "dispatch_qty", "dispatch_value", "orders_created"),
+              "dispatch_qty", "dispatch_value", "orders_created",
+              # 30 Nov Reports R2
+              "otif_orders", "on_time_orders", "booked_orders", "booked_value", "booked_qty", "closed_without_due", "order_to_dispatch_p50_days",
+              "order_to_dispatch_p90_days"),
     "quality": ("checked", "passed", "failed", "pending_or_record_only", "measured", "compliance_percent", "pass_rate"),
-    "dispatch": ("dispatch_qty", "dispatch_value", "closed_orders", "sealed_dispatches"),
+    "dispatch": ("dispatch_qty", "dispatch_value", "closed_orders", "sealed_dispatches", "otif_percent", "otif_measured", "otif_orders", "on_time_orders"),
     "variance": ("theoretical_kg", "ledger_kg", "actual_kg", "variance_kg", "variance_percent", "variance_value", "issued_vs_theory_kg",
                  "count_vs_issued_kg"),
 }
