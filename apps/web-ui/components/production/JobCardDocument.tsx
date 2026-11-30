@@ -1,7 +1,8 @@
 "use client"
 
 import { NotchDiagramPanel } from "@/components/specs/NotchDiagramPanel"
-import { SpecSheetDocument } from "@/components/specs/SpecSheetDocument"
+import { JobCardBack } from "@/components/production/print/JobCardBack"
+import { CLIENT_LAYOUT, HEADER_FIELD_LABELS, jobCardLayoutApi, readLayoutDraft, withDefaults, type JobCardLayoutConfig } from "@/lib/job-card-layout"
 import Link from "next/link"
 import { ArrowLeftRight, CheckCircle2, ExternalLink, Printer, Save, Smartphone } from "lucide-react"
 import { QRCodeSVG } from "qrcode.react"
@@ -135,6 +136,12 @@ type Props = {
   jobCardId?: string
   mode: DocumentMode
   materialPreparationOnly?: boolean
+  /** Print with this layout instead of the plant's live one (Settings › Job card layout preview). */
+  layoutOverride?: JobCardLayoutConfig
+  /** The footer's "Layout v…" for the override, e.g. "3 (draft)". */
+  layoutVersionLabel?: string
+  /** Only the sheets: no toolbar, no plant notice (the settings page's live preview). */
+  previewOnly?: boolean
 }
 
 /**
@@ -699,7 +706,7 @@ function MatrixBlock({
   )
 }
 
-export default function JobCardDocument({ jobCardId, mode, materialPreparationOnly = false }: Props) {
+export default function JobCardDocument({ jobCardId, mode, materialPreparationOnly = false, layoutOverride, layoutVersionLabel, previewOnly = false }: Props) {
   const { showToast } = useApp()
   const { user } = useAuth()
   // Re-render when the people directory arrives, so stage closes print names instead of logins.
@@ -953,6 +960,24 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
     enabled: Boolean(seasonalCard && card?.id && mode === "print"),
   })
   const seasonEntries: any[] = seasonEntriesQuery.data || []
+  // The printed card's facts (header, the back's paper weights from the release BOM, moisture bands) and the
+  // plant's live job card layout (30 Nov 2026, plan sections 7–9).
+  const printFactsQuery = useQuery({
+    queryKey: ["job-card-print-facts", card?.id, card?.plant_id],
+    queryFn: () => jobCardLayoutApi.printFacts(String(card?.id), String(card?.plant_id || "") || undefined),
+    enabled: Boolean(card?.id && mode === "print"),
+    staleTime: 30_000,
+  })
+  const printFacts = printFactsQuery.data
+  // "Preview PDF" on the settings page opens this page with ?layout=draft: the unsaved draft from this browser.
+  const [layoutDraft, setLayoutDraft] = useState<{ config: JobCardLayoutConfig; baseVersion: number } | null>(null)
+  useEffect(() => {
+    if (mode !== "print" || layoutOverride || !card?.plant_id || typeof window === "undefined") return
+    if (new URLSearchParams(window.location.search).get("layout") !== "draft") return
+    setLayoutDraft(readLayoutDraft(String(card.plant_id)))
+  }, [mode, layoutOverride, card?.plant_id])
+  const printLayout: JobCardLayoutConfig = withDefaults(layoutOverride || layoutDraft?.config || printFacts?.layout?.config || CLIENT_LAYOUT)
+  const printLayoutVersion = layoutVersionLabel || (layoutDraft ? `${layoutDraft.baseVersion + 1} (draft, not saved)` : String(printFacts?.layout?.version || 1))
   const v2Rows = (stage: string) => seasonEntries.filter((e: any) => e.stage === stage && e.kind !== "QC_ONLY")
   const tidy = (value: any) => (typeof value === "number" || (typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value))) ? String(Number(Number(value).toFixed(3))) : value)
   const v2Samples = (stage: string) => seasonEntries.filter((e: any) => e.stage === stage).flatMap((e: any) => (e.samples || []).map((sample: any) => ({ ...Object.fromEntries(Object.entries(sample.readings || {}).map(([k, v]) => [k, tidy(v)])), entry_no: e.entry_no })))
@@ -3805,12 +3830,16 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
         ? [{ dispatch_date: packingPrintEntry.dispatch_date || dispatchPrintEntry.dispatch_date || "", dispatch_qty: dispatchQty, pending_qty: pendingQty }]
         : []
 
+    // Job card layout (30 Nov 2026): labels in English + Hindi or English only, ranges printed or blank.
+    const hindi = printLayout.language !== "EN"
+    const showRanges = printLayout.reading_ranges === "PRINT"
     const L = ({ en, hi }: { en: string; hi?: string }) => (
       <>
         <span className="jc-en">{en}</span>
-        {hi ? <span className="jc-hi">{hi}</span> : null}
+        {hi && hindi ? <span className="jc-hi">{hi}</span> : null}
       </>
     )
+    const BandHi = ({ children }: { children: string }) => (hindi ? <span className="jc-band-hi">{children}</span> : null)
     // The REQ row says what a reading must be: the allowed band when QC set one, else the spec target.
     const Req = ({ value, hint, testId }: { value: any; hint?: string; testId?: string }) => {
       const band = hint && /\d/.test(hint) ? hint : ""
@@ -3858,7 +3887,7 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
     const SectionBand = ({ title, titleHi, shiftValue }: { title: string; titleHi: string; shiftValue?: string }) => (
       <tr className="jc-row-band">
         <td className={`jc-band${String(title).length > 30 ? " jc-band-long" : ""}`} colSpan={6}>
-          {title} <span className="jc-band-hi">{titleHi}</span>
+          {title} <BandHi>{titleHi}</BandHi>
         </td>
         <td className="jc-label"><L en="Shift" hi="शिफ्ट" /></td>
         <td className="jc-value jc-actual">{shiftValue || ""}</td>
@@ -3897,20 +3926,38 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
     const jobColor = cleanColour(card?.parchment_color || header.color || card?.spec_snapshot?.parchment_color || "")
     const weightPerPc = Number(clientSpec?.tube_weight?.avg || card?.spec_snapshot?.target_tube_weight || 0) || tubeDryWeightG
     const bambooCount = pcsPerBamboo > 0 && releaseQty > 0 ? Math.ceil(releaseQty / pcsPerBamboo) : 0
-    const headerFields: [string, string, any][] = [
-      ["Date", "तारीख", jobDate ? dateOnly(jobDate) : ""],
-      ["Customer", "कस्टमर का नाम", customerName],
-      ["Mandrel OD", "मैंड्रिल साइज़", mandrelSize],
-      ["Job Card / Lot No.", "जॉब कार्ड / लॉट नंबर", jobCardNumber],
-      ["Size", "साइज़", blankDash(header.product_size_label || "")],
-      ["Colour", "रंग", jobColor || cleanColour(header.parchment_paper || parchmentFamily || "")],
-      ["Order Qty.", "ऑर्डर क्वांटिटी", releaseQty ? `${num(releaseQty, 0)} pcs` : ""],
-      ["Denier", "डेनियर", blankDash(header.denier || "")],
-      ["Weight / Pc", "वजन / पीस", weightPerPc > 0 ? `${num(weightPerPc)} g` : ""],
-      ["Required C.S", "आवश्यक C.S", num(requiredCs) ? `${num(requiredCs)} kgf` : ""],
-      ["Pcs / Bamboo", "पीस / बैम्बू", num(pcsPerBamboo, 0)],
-      ["No. of Bamboos", "बैम्बू की संख्या", bambooCount ? num(bambooCount, 0) : ""],
-    ]
+    // Header boxes follow the plant's job card layout (12 boxes, 2 rows). Vendor is the parchment maker of the
+    // card's colour (owner decision 1, from the print facts); Mandrel prints the code and the OD.
+    const facts = printFacts?.header
+    const machineId = facts?.machine_id || header.assigned_winder_machine_id || ""
+    const headerValue = (field: string): string => {
+      switch (field) {
+        case "date": return jobDate ? dateOnly(jobDate) : ""
+        case "customer": return customerName
+        case "denier": return blankDash(header.denier || "")
+        case "vendor": return facts?.vendor || ""
+        case "mandrel": return facts?.mandrel || mandrelSize
+        case "mandrel_od": return facts?.mandrel_od || mandrelSize
+        case "lot_no": return jobCardNumber
+        case "size": return blankDash(header.product_size_label || "")
+        case "weight": return weightPerPc > 0 ? `${num(weightPerPc)} g` : ""
+        case "cs": return num(requiredCs) ? `${num(requiredCs)} kgf` : ""
+        case "colour": return jobColor || cleanColour(header.parchment_paper || parchmentFamily || "")
+        case "qty": return releaseQty ? `${num(releaseQty, 0)} pcs` : ""
+        case "bamboo_count": return bambooCount ? num(bambooCount, 0) : ""
+        case "pcs_per_bamboo": return num(pcsPerBamboo, 0)
+        case "order_no": return facts?.order_no || salesOrderNumber || ""
+        case "due_date": return facts?.due_date ? dateOnly(facts.due_date) : ""
+        case "spec_no": return facts?.spec_no || (specReference !== "-" ? specReference : "")
+        case "machine": return machineId ? machineLabelMap.get(String(machineId)) || "" : ""
+        default: return ""
+      }
+    }
+    const headerFields: [string, string, any][] = printLayout.header.map((box) => {
+      const known = HEADER_FIELD_LABELS[box.field] || HEADER_FIELD_LABELS.blank
+      const en = box.label || (box.field === "blank" ? "" : known.en)
+      return [en, box.field === "blank" ? "" : known.hi, headerValue(box.field)]
+    })
 
     // Oven: one batch block like the plant's paper card (client sketch 2026-11-21).
     const ovenRunsAll = seasonalCard ? v2Rows("OVEN") : []
@@ -3935,10 +3982,15 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
             end: cardTime(ovenPrintEntry.end_time),
           }
         : null
-    const ovenSlots4 = slotSamples("OVEN", 4)
+    const winderRunRows = printLayout.run_rows.winder
+    const processRunRows = printLayout.run_rows.process
+    const winderSampleRows = printLayout.rows.winder
+    const ovenRows = printLayout.rows.oven
+    const processSampleRows = printLayout.rows.process
+    const ovenSlots4 = slotSamples("OVEN", ovenRows)
     const ovenSample = (index: number) => {
       if (seasonalCard) {
-        if (ovenSlots4.restCount && index === 3) return null
+        if (ovenSlots4.restCount && index === ovenRows - 1) return null
         const slot = ovenSlots4.shown[index]
         const sample = slot?.reading || {}
         return (key: string) => mark(sample[key] ?? "", slot?.fails, key)
@@ -3957,7 +4009,7 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
     const OvenHead = ({ en, hi, hint, testId }: { en: string; hi: string; hint?: string; testId?: string }) => (
       <td className="jc-label">
         <L en={en} hi={hi} />
-        {hint ? <span className="jc-head-hint" data-testid={testId}>{/\d/.test(hint) ? hint.replace("–", "–​") : hint}</span> : null}
+        {hint && showRanges ? <span className="jc-head-hint" data-testid={testId}>{/\d/.test(hint) ? hint.replace("–", "–​") : hint}</span> : null}
       </td>
     )
     const ovenReadingCells = (index: number) => {
@@ -3974,18 +4026,23 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
       )
     }
 
-    const winderRuns3 = slotRuns("WINDER", 2)
-    const processRuns3 = slotRuns("PROCESS", 3)
-    const processSlots4 = slotSamples("PROCESS", 4)
-    const winderSlots4 = slotSamples("WINDER", 4)
+    const winderRuns3 = slotRuns("WINDER", winderRunRows)
+    const processRuns3 = slotRuns("PROCESS", processRunRows)
+    const processSlots4 = slotSamples("PROCESS", processSampleRows)
+    const winderSlots4 = slotSamples("WINDER", winderSampleRows)
+    // The Combination box spans the run rows, the readings label, the ranges row (when printed) and the readings.
+    const comboRowSpan = 1 + winderRunRows + 1 + (showRanges ? 1 : 0) + winderSampleRows
+    const ovenTopRows = Math.ceil(ovenRows / 2)
+    const ovenTimeRows = ovenRows - ovenTopRows
     const recipePlies = recipeRows.reduce((sum: number, row: any) => sum + Number(row.plyCount || row.actualPlyCount || 0), 0)
 
     return (
       <div className="jc-print-host" ref={paperHostRef}>
+        {previewOnly ? null : (
         <div className="no-print jc-toolbar" data-testid="print-structure">
           <ol className="jc-structure">
-            <li><strong>Page 1 · front</strong> job card: 12 header boxes, then winding, oven, process line and dispatch</li>
-            <li><strong>Page 2 · back</strong> the order&apos;s spec sheet: paper + adhesive, notch drawing, bamboo targets, tooling and packing</li>
+            <li><strong>Page 1 · front</strong> job card: 12 header boxes, then winding, oven and process line{printLayout.dispatch === "FRONT" ? " and dispatch" : ""} · layout v{printLayoutVersion}</li>
+            <li><strong>Page 2 · back</strong> the spec page from the card&apos;s release record: size, paper, wet/dry and moisture, adhesive, tooling and packing{printLayout.dispatch === "BACK" ? ", dispatch" : ""}</li>
             {seasonalCard ? (
               <li>
                 <label className="jc-qc-toggle">
@@ -4005,12 +4062,13 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
           <div className="jc-toolbar-actions">
             <DenierEditor jobCardId={String(card?.id || jobCardId || "")} value={String(header.denier || "")} canEdit={canEditDenier} onSaved={() => jobCardQuery.refetch()} />
             <span>A4 portrait · two-sided, flip on long edge · scale 100%</span>
-            <button type="button" onClick={() => window.print()} className="jc-print-btn">
+            <button type="button" onClick={() => window.print()} className="jc-print-btn" disabled={printFactsQuery.isLoading}>
               <Printer className="h-4 w-4" />
-              Print Job Card
+              {printFactsQuery.isLoading ? "Loading the back…" : "Print Job Card"}
             </button>
           </div>
         </div>
+        )}
         <div className="jc-root tube-paper" style={{ zoom: paperZoom }}>
 
         {/* ---------------- FRONT: client job card (format of 21 Nov 2026) ---------------- */}
@@ -4026,7 +4084,7 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
                   {plantLabel ? <div className="jc-brand-sub">{plantLabel}</div> : null}
                 </td>
                 <td colSpan={5} className="jc-heading">
-                  <div className="jc-heading-title">Job Card <span className="jc-hi">जॉब कार्ड</span></div>
+                  <div className="jc-heading-title">Job Card {hindi ? <span className="jc-hi">जॉब कार्ड</span> : null}</div>
                 </td>
                 <td className="jc-qr">
                   {/* About 18 mm printed with white all round, level M: reads first time from a creased or smudged print. */}
@@ -4046,8 +4104,8 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
             <tbody>
               {[0, 6].map((start) => (
                 <tr key={start} className="jc-row-head">
-                  {headerFields.slice(start, start + 6).map(([en, hi, value]) => (
-                    <td key={en} className="jc-head-cell" data-testid={`print-head-${en.toLowerCase().replace(/[^a-z]+/g, "-").replace(/-$/, "")}`}>
+                  {headerFields.slice(start, start + 6).map(([en, hi, value], offset) => (
+                    <td key={`${start + offset}-${en}`} className="jc-head-cell" data-testid={`print-head-${printLayout.header[start + offset]?.field || "blank"}`}>
                       <div className="jc-head-label"><L en={en} hi={hi} /></div>
                       <div className="jc-sys">{value || ""}</div>
                     </td>
@@ -4079,8 +4137,9 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
                 <td className="jc-label"><L en="Accepted Pcs" hi="स्वीकृत पीस" /></td>
                 <td className="jc-label"><L en="Start Time (A)" hi="स्टार्ट टाइम" /></td>
                 <td className="jc-label"><L en="End Time (B)" hi="एंड टाइम" /></td>
-                <td className="jc-combo" colSpan={2} rowSpan={9} data-testid="print-recipe-box">
-                  <div className="jc-combo-title"><L en="Combination (Recipe)" hi="रेसिपी" /></div>
+                <td className={`jc-combo${printLayout.combination === "EMPTY" ? " jc-combo-empty" : ""}`} colSpan={2} rowSpan={comboRowSpan} data-testid="print-recipe-box" data-combination={printLayout.combination}>
+                  <div className="jc-combo-title"><L en={printLayout.combination === "EMPTY" ? "Combination" : "Combination (Recipe)"} hi="रेसिपी" /></div>
+                  {printLayout.combination === "EMPTY" ? null : (<>
                   <table className={`jc-combo-table${recipeRows.length > 6 ? " jc-combo-dense" : ""}`}>
                     <tbody>
                       {recipeRows.map((row: any, index: number) => (
@@ -4097,7 +4156,7 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
                     <span>Paper <strong>{withUnit(recipeSummary?.paper_total_g, "g")}</strong></span>
                     <span>Glue <strong>{withUnit(recipeSummary?.adhesive_total_g, "g")}</strong></span>
                   </div>
-                  {adhesiveComponents.length ? (
+                  {printLayout.combination === "RECIPE_ADHESIVE" && adhesiveComponents.length ? (
                     <div className="jc-combo-glue" data-testid="print-recipe-adhesive">
                       <div className="jc-combo-glue-title"><L en="Adhesive" hi="गोंद" /></div>
                       {adhesiveComponents.map((component: any, index: number) => (
@@ -4108,13 +4167,14 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
                       ))}
                     </div>
                   ) : null}
+                  </>)}
                 </td>
               </tr>
-              {Array.from({ length: 2 }, (_, index) => {
+              {Array.from({ length: winderRunRows }, (_, index) => {
                 const first = index === 0
                 const run = seasonalCard ? winderRuns3.shown[index] : null
                 const accepted = Number(winderPrintEntry.accepted_bamboo_count || 0)
-                if (seasonalCard && winderRuns3.rest.length && index === 1) return <MoreRuns key="winder-more" rest={winderRuns3.rest} colSpan={6} />
+                if (seasonalCard && winderRuns3.rest.length && index === winderRunRows - 1) return <MoreRuns key="winder-more" rest={winderRuns3.rest} colSpan={6} />
                 if (seasonalCard) {
                   return (
                     <tr key={`winder-row-${index}`} className="jc-row-entry" data-testid={run ? "print-winder-run" : undefined}>
@@ -4146,16 +4206,16 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
                 <td className="jc-label"><L en="C.S" hi="सी.एस." /></td>
                 <td className="jc-label"><L en="Pasting" hi="चिपकना" /></td>
               </tr>
-              <tr className="jc-row-req" data-testid="print-winder-allowed-row" data-profile-revision={String(inspectionProfileRevision(stageQcInspection("WINDER"), frozenQcProfile()) ?? "")}>
+              {showRanges ? <tr className="jc-row-req" data-testid="print-winder-allowed-row" data-profile-revision={String(inspectionProfileRevision(stageQcInspection("WINDER"), frozenQcProfile()) ?? "")}>
                 <td className="jc-value"><Req value={num(clientSpec?.id?.avg)} hint={allowed(winderQcRules, "id", range(clientSpec?.id))} /></td>
                 <td className="jc-value"><Req value={num(clientSpec?.od?.avg)} hint={allowed(winderQcRules, "od", range(clientSpec?.od))} /></td>
                 <td className="jc-value"><Req value={withUnit(header.selected_bamboo_length_mm || selectedBambooLength, "mm", 0)} hint={allowed(winderQcRules, "height", "bamboo")} /></td>
                 <td className="jc-value"><Req value={withUnit(bambooWetWeightG, "g", 0)} hint={allowed(winderQcRules, "weight", "wet bamboo")} /></td>
                 <td className="jc-value"><Req value={num(manufacturingSpec?.winder_pre_dry_cs)} hint={allowed(winderQcRules, "cs", "pre-dry")} /></td>
                 <td className="jc-value"><Req value="" hint={allowed(winderQcRules, "pasting", "visual · OK / NG")} /></td>
-              </tr>
-              {Array.from({ length: 4 }, (_, index) => {
-                if (winderSlots4.restCount && index === 3) return <MoreSamples key="winder-more-samples" count={winderSlots4.restCount} colSpan={6} />
+              </tr> : null}
+              {Array.from({ length: winderSampleRows }, (_, index) => {
+                if (winderSlots4.restCount && index === winderSampleRows - 1) return <MoreSamples key="winder-more-samples" count={winderSlots4.restCount} colSpan={6} />
                 const slot = winderSlots4.shown[index]
                 const reading = (seasonalCard ? slot?.reading : winderReadings[index]) || {}
                 const fails = slot?.fails
@@ -4179,7 +4239,7 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
             <tbody>
               <tr className="jc-row-band">
                 <td className="jc-band" colSpan={7}>
-                  {`Oven ${ovenPrintEntry.oven_no || (seasonalCard && v2Machine("OVEN")) || ovenPlan.machineLabel || ""}`.trim()} <span className="jc-band-hi">ओवन</span>
+                  {`Oven ${ovenPrintEntry.oven_no || (seasonalCard && v2Machine("OVEN")) || ovenPlan.machineLabel || ""}`.trim()} <BandHi>ओवन</BandHi>
                 </td>
                 <td className="jc-label"><L en="Shift" hi="शिफ्ट" /></td>
                 <td className="jc-value jc-actual">{actualShift("OVEN", ovenPrintEntry, ovenPrintStage)}</td>
@@ -4195,22 +4255,28 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
                 <OvenHead en="Post-Moist" hi="बाद नमी" hint={allowed(ovenQcRules, "post_moisture", range(clientSpec?.moisture, 1) ? `${range(clientSpec?.moisture, 1)} %` : "record")} testId="allowed-post_moisture" />
                 <OvenHead en="C.S" hi="सी.एस." hint={allowed(ovenQcRules, "cs", "record")} testId="allowed-oven-cs" />
               </tr>
-              <tr className="jc-row-oven" data-testid={ovenBatch ? "print-oven-run" : undefined}>
-                <td className="jc-value jc-actual" rowSpan={2}>{ovenBatch?.qty || ""}</td>
-                <td className="jc-value jc-actual jc-name" rowSpan={2}>{ovenBatch?.operator || ""}</td>
-                <td className="jc-value jc-actual jc-name" rowSpan={2}>{ovenBatch?.supervisor || ""}</td>
-                <td className="jc-value jc-actual jc-name" rowSpan={2}>{ovenBatch?.qc || ""}</td>
-                {ovenReadingCells(0)}
-              </tr>
-              <tr className="jc-row-oven" data-testid="print-oven-pair">{ovenReadingCells(1)}</tr>
-              <tr className="jc-row-oven">
-                <td className="jc-label jc-time-label" rowSpan={2}><L en="Start Time" hi="स्टार्ट टाइम" /></td>
-                <td className="jc-value jc-actual" rowSpan={2}>{ovenBatch?.start || ""}</td>
-                <td className="jc-label jc-time-label" rowSpan={2}><L en="End Time" hi="एंड टाइम" /></td>
-                <td className="jc-value jc-actual" rowSpan={2}>{ovenBatch?.end || ""}</td>
-                {ovenReadingCells(2)}
-              </tr>
-              <tr className="jc-row-oven">{ovenReadingCells(3)}</tr>
+              {/* Oven rows from the layout: qty / people on the upper half, start / end time on the lower half. */}
+              {Array.from({ length: ovenRows }, (_, index) => (
+                <tr key={`oven-row-${index}`} className="jc-row-oven" data-testid={index === 0 && ovenBatch ? "print-oven-run" : index === 1 ? "print-oven-pair" : undefined}>
+                  {index === 0 ? (
+                    <>
+                      <td className="jc-value jc-actual" rowSpan={ovenTopRows}>{ovenBatch?.qty || ""}</td>
+                      <td className="jc-value jc-actual jc-name" rowSpan={ovenTopRows}>{ovenBatch?.operator || ""}</td>
+                      <td className="jc-value jc-actual jc-name" rowSpan={ovenTopRows}>{ovenBatch?.supervisor || ""}</td>
+                      <td className="jc-value jc-actual jc-name" rowSpan={ovenTopRows}>{ovenBatch?.qc || ""}</td>
+                    </>
+                  ) : null}
+                  {index === ovenTopRows && ovenTimeRows > 0 ? (
+                    <>
+                      <td className="jc-label jc-time-label" rowSpan={ovenTimeRows}><L en="Start Time" hi="स्टार्ट टाइम" /></td>
+                      <td className="jc-value jc-actual" rowSpan={ovenTimeRows}>{ovenBatch?.start || ""}</td>
+                      <td className="jc-label jc-time-label" rowSpan={ovenTimeRows}><L en="End Time" hi="एंड टाइम" /></td>
+                      <td className="jc-value jc-actual" rowSpan={ovenTimeRows}>{ovenBatch?.end || ""}</td>
+                    </>
+                  ) : null}
+                  {ovenReadingCells(index)}
+                </tr>
+              ))}
               {seasonalCard && ovenRunsAll.length > 1 ? (
                 <tr className="jc-row-note">
                   <td className="jc-value jc-more" colSpan={9}>{ovenRunsAll.length} oven runs: qty is the total good, times are first start and last end — every run is on the Production &amp; QC log</td>
@@ -4241,7 +4307,7 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
                 <td className="jc-label" colSpan={2}><L en="Start Time (A)" hi="स्टार्ट टाइम" /></td>
                 <td className="jc-label" colSpan={2}><L en="End Time (B)" hi="एंड टाइम" /></td>
               </tr>
-              {Array.from({ length: 3 }, (_, index) => {
+              {Array.from({ length: processRunRows }, (_, index) => {
                 const first = index === 0 && processPrintStage?.status === "COMPLETED"
                 const processQty = Number(processPrintEntry.process_qty || processPrintStage?.output_qty || 0)
                 const rejectQty = Number(processPrintEntry.reject_qty || processPrintStage?.scrap_qty || 0)
@@ -4249,8 +4315,8 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
                 const ovenTotal = seasonalCard
                   ? v2Rows("OVEN").length ? num(v2Rows("OVEN").reduce((sum: number, e: any) => sum + Number(e.accepted || 0), 0), 0) : ""
                   : processPrintStage?.status === "COMPLETED" || ovenPrintStage?.status === "COMPLETED" ? num(ovenPrintStage?.output_qty, 0) : ""
-                const totalCell = index === 0 ? <td className="jc-value jc-actual" rowSpan={3}>{ovenTotal}</td> : null
-                if (seasonalCard && processRuns3.rest.length && index === 2) return <MoreRuns key="process-more" rest={processRuns3.rest} colSpan={7} />
+                const totalCell = index === 0 ? <td className="jc-value jc-actual" rowSpan={processRunRows}>{ovenTotal}</td> : null
+                if (seasonalCard && processRuns3.rest.length && index === processRunRows - 1) return <MoreRuns key="process-more" rest={processRuns3.rest} colSpan={7} />
                 if (seasonalCard) {
                   return (
                     <tr key={`process-row-${index}`} className="jc-row-entry" data-testid={run ? "print-process-run" : undefined}>
@@ -4284,7 +4350,7 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
                 <td className="jc-label"><L en="Notch Distance" hi="नॉच डिस्टेंस" /></td>
                 <td className="jc-label"><L en="Notch Depth" hi="नॉच गहराई" /></td>
               </tr>
-              <tr className="jc-row-req" data-testid="print-process-allowed-row">
+              {showRanges ? <tr className="jc-row-req" data-testid="print-process-allowed-row">
                 <td className="jc-value"><Req value={num(clientSpec?.id?.avg)} hint={allowed(processQcRules, "id", range(clientSpec?.id))} /></td>
                 <td className="jc-value"><Req value={num(clientSpec?.od?.avg)} hint={allowed(processQcRules, "od", range(clientSpec?.od))} /></td>
                 <td className="jc-value"><Req value={num(clientSpec?.length?.avg ?? header.tube_length_mm)} hint={allowed(processQcRules, "height", range(clientSpec?.length))} /></td>
@@ -4293,9 +4359,9 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
                 <td className="jc-value"><Req value="" hint={allowed(processQcRules, "pasting", "visual · OK / NG")} /></td>
                 <td className="jc-value"><Req value={setup.notch_distance || ""} hint={allowed(processQcRules, "notch_distance", "mm")} /></td>
                 <td className="jc-value"><Req value={setup.notch_depth || ""} hint={allowed(processQcRules, "notch_depth", "mm")} /></td>
-              </tr>
-              {Array.from({ length: 4 }, (_, index) => {
-                if (processSlots4.restCount && index === 3) return <MoreSamples key="process-more-samples" count={processSlots4.restCount} colSpan={8} />
+              </tr> : null}
+              {Array.from({ length: processSampleRows }, (_, index) => {
+                if (processSlots4.restCount && index === processSampleRows - 1) return <MoreSamples key="process-more-samples" count={processSlots4.restCount} colSpan={8} />
                 const slot = processSlots4.shown[index]
                 const reading = seasonalCard ? slot?.reading || {} : index === 0 && hasProcessReading ? processReading : index === 1 ? processPrintEntry.qc_readings_2 || {} : {}
                 const fails = slot?.fails
@@ -4315,12 +4381,13 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
             </tbody>
           </table>
 
-          {/* DISPATCH: full width (the notch drawing is on the back) */}
+          {/* DISPATCH on the front only when the layout says so (the client design prints it on the back). */}
+          {printLayout.dispatch === "FRONT" ? (
           <table className="jc-grid jc-section" data-testid="print-dispatch">
             <Cols />
             <tbody>
               <tr className="jc-row-band">
-                <td className="jc-band" colSpan={8}>Dispatch <span className="jc-band-hi">डिस्पैच</span></td>
+                <td className="jc-band" colSpan={8}>Dispatch <BandHi>डिस्पैच</BandHi></td>
               </tr>
               <tr className="jc-row-label">
                 <td className="jc-label" colSpan={2}><L en="Dispatch Date" hi="डिस्पैच तारीख" /></td>
@@ -4349,8 +4416,10 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
               })}
             </tbody>
           </table>
+          ) : null}
 
           {/* Stage close strip: every stage's close (who · when, short, or closed with Process). */}
+          {printLayout.stage_close ? (
           <div className="jc-tolerance jc-closes" data-testid="print-stage-closes">
             <strong>Stage close</strong>
             {closeStages.map((stage) => {
@@ -4365,12 +4434,14 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
               )
             })}
           </div>
+          ) : null}
           {seasonalCard && seasonEntries.some((e: any) => e.details?.unscheduled_entry || e.details?.machine_changed || e.details?.material_prep_pending) ? (
             <p className="jc-footnote">† Run entered before the planner placed this stage, on another machine, or before the slitting record (shown to the owner under Reports › Exceptions).</p>
           ) : null}
           {seasonalCard && seasonEntries.some((e: any) => e.evaluation?.verdict === "FAIL") ? (
             <p className="jc-footnote">✗ Reading outside its allowed limit — saved and flagged for QC, not held.</p>
           ) : null}
+          <p className="jc-footnote jc-layout-note" data-testid="print-layout-version">Layout v{printLayoutVersion}</p>
           </div>
           </div>
           </div>
@@ -4379,17 +4450,21 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
 
         {/* ---------------- BACK: approved spec sheet for this job card ---------------- */}
         <section className="jc-page jc-back jc-spec-back" data-testid="print-page-spec">
-          {card?.spec_id ? (
-            <div className="jc-spec-wrap">
-              <SpecSheetDocument mode="print" specId={String(card.spec_id)} embedded />
-            </div>
-          ) : (
-            <p className="jc-footnote">No specification is linked to this job card.</p>
-          )}
+          {/* The back prints the card's own release record (the front's figures), as the plant's layout says. */}
+          <div className="jc-spec-wrap">
+            <JobCardBack
+              facts={card?.spec_id ? printFacts : null}
+              layout={printLayout}
+              layoutVersion={printLayoutVersion}
+              dispatchRows={dispatchRows}
+              loading={printFactsQuery.isLoading}
+              failed={printFactsQuery.isError}
+            />
+          </div>
         </section>
 
         {/* ---------------- PAGE 3 (seasonal cards): production & QC log ---------------- */}
-        {seasonalCard && includeLog ? (
+        {seasonalCard && includeLog && !previewOnly ? (
           <section className="jc-page jc-log-page" data-testid="print-page-log">
             <SeasonPrintLog card={card} machineLabel={(id: any) => machineLabelMap.get(String(id)) || String(id).slice(0, 8)} />
           </section>
@@ -4397,7 +4472,7 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
 
 
         {/* ---------------- OPTIONAL: signed stage QC evidence ---------------- */}
-        {includeQcSheet && hasFrozenQc ? (
+        {includeQcSheet && hasFrozenQc && !previewOnly ? (
           <section className="jc-page jc-qc-sheet" data-testid="print-page-qc">
             <table className="jc-grid">
               <Cols />
@@ -4670,6 +4745,8 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
           .jc-req-value { display: inline; font-size: 8.8pt; font-weight: 900; color: #000; margin-right: 1mm; }
           .jc-req-hint { display: inline; font-size: 7.6pt; font-weight: 700; color: #0f5132; }
           .jc-combo { vertical-align: top !important; background: #fff !important; padding: 1mm 1.6mm !important; }
+          /* Empty Combination box (client design, 30 Nov 2026): ruled for writing the recipe by hand. */
+          .jc-combo.jc-combo-empty { background: repeating-linear-gradient(180deg, #fff 0, #fff 6.6mm, #b8b8b8 6.6mm, #b8b8b8 calc(6.6mm + 0.5pt)) !important; background-position: 0 5mm !important; }
           .jc-combo-title .jc-en, .jc-combo-title .jc-hi { display: inline; margin-right: 1mm; }
           .jc-combo-title .jc-en { text-decoration: underline; }
           .jc-combo-table { width: 100%; border-collapse: collapse; margin-top: 0.6mm; }
