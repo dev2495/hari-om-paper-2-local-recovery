@@ -1,272 +1,277 @@
 "use client"
 
-import { useMemo } from "react"
-import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
+// 30 Nov 2026 Reports R2: one Sales report (Sales pulse and Sales analytics merged; /analytics/sales redirects
+// here). Answers first: are we booking and sending enough, are we on time, and what is late. Built with the
+// report frame (components/reports/frame): period in the address, compare with the period before, honest
+// states, motion from the kit.
+import { useMemo, useState } from "react"
+import { useRouter } from "next/navigation"
 
-import { ChartTooltip } from "@/components/erp/charts"
-
-import { ClosuresByReason } from "@/components/sales/closures-by-reason"
-import { RoleGate } from "@/components/workspace/role-gate"
-import { DataLine, PartError, partErrorReason } from "@/components/reports/kpi-info"
 import {
-  DrillLink,
-  KpiRail,
-  LeadTimeAnatomy,
-  NoteCallout,
-  Panel,
-  Pill,
-  ReportFilterBar,
-  ReportHero,
-  FilterField,
-  formatCurrency,
-  formatNumber,
-  formatPct,
-} from "@/components/reports/primitives"
-import { reportLoadNote } from "@/components/reports/report-load"
-import { useAuth } from "@/context/AuthContext"
-import { useCustomer360, useLeadtimeAnatomy, useSalesReport } from "@/hooks/use-analytics"
-import { usePlantScopeLabel } from "@/hooks/use-plant-scope-label"
-import { dataNotes, isNum, kpiError, kpiInfo } from "@/lib/kpi-info-texts"
+  BarList,
+  CHART,
+  KpiRow,
+  KpiTile,
+  MissingData,
+  Refreshing,
+  ReportBarChart,
+  ReportBoundary,
+  ReportGrid,
+  ReportPage,
+  ReportPanel,
+  ReportTable,
+  Segmented,
+  StackedBar,
+  StatBlock,
+  dateWords,
+  days,
+  exportReportExcel,
+  inr,
+  inrWords,
+  num,
+  partState,
+  pct,
+  periodQuery,
+  qty,
+  useReportPeriod,
+  useReportPlant,
+  type ReportColumn,
+} from "@/components/reports/frame"
+import { DuePill, OTIF_TARGET, RiskBadge, orderStatusWords } from "@/components/reports/r2-sales"
+import { RoleGate } from "@/components/workspace/role-gate"
+import { useClosuresR2, useCustomer360Report, useLeadtimeR2, useSalesReportR2 } from "@/hooks/use-report-sales"
 
+type LateRow = { order_id: string; order_no?: string; customer_name?: string; po_number?: string; due_date?: string; days_late?: number; status?: string; plant_id?: string; open_value?: number | null; open_qty?: number | null }
 
-// "2026-11-03" → "3 Nov" (30 Nov 2026: no raw ISO month-day on the axis).
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-function dayLabel(value: unknown, index: number) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ""))
-  return match ? `${Number(match[3])} ${MONTHS[Number(match[2]) - 1]}` : String(value || `Day ${index + 1}`)
-}
-
-export default function SalesReportsWrapper() {
-  return (
-    <RoleGate allow={["Sales", "Owner", "Admin", "PlantManager"]}>
-      <SalesPulsePage />
-    </RoleGate>
-  )
-}
-
-const FLOW_STAGE = /order → released|released → last dispatch/i
 const stageLabel = (label: unknown) => String(label || "Stage").replace(/^\d+\.\s*/, "")
-const dayWords = (value: unknown) => {
-  const day = new Date(`${String(value || "").slice(0, 10)}T00:00:00+05:30`)
-  return Number.isNaN(day.getTime()) ? "—" : day.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })
-}
+const FLOW_STAGE = /order → released|released → last dispatch/i
 
-function SalesPulsePage() {
-  const { activePlant } = useAuth()
-  const activePlantLabel = usePlantScopeLabel(activePlant)
-  const today = new Date().toISOString().split("T")[0]
-  const startDate = new Date(Date.now() - 29 * 24 * 60 * 60 * 1000).toISOString().split("T")[0]
-  const plant = activePlant || undefined
+function Sales() {
+  const period = useReportPeriod()
+  const router = useRouter()
+  const { plantName, allPlants, plantNameOf } = useReportPlant()
+  const [unit, setUnit] = useState<"inr" | "pcs">("inr")
+  const [excelBusy, setExcelBusy] = useState(false)
+  const query = useSalesReportR2({ from: period.from, to: period.to, granularity: period.granularity })
+  const lead = useLeadtimeR2({ from: period.from, to: period.to })
+  const customers = useCustomer360Report({ from: period.from, to: period.to, compare: "none" })
+  const closures = useClosuresR2({ from: period.from, to: period.to })
 
-  // 30 Nov Stream E: the real sales report. OTIF, closed orders, lead time and dispatch qty follow this window;
-  // backlog and delayed orders are right now. Each figure carries its own failure, never a 0.
-  const salesQuery = useSalesReport({ startDate, endDate: today, plant, granularity: "day" })
-  const leadtimeQuery = useLeadtimeAnatomy({ startDate, endDate: today, plant })
-  const customersQuery = useCustomer360({ startDate, endDate: today, plant })
-  const sales: any = salesQuery.data || {}
-  const salesMeta = sales.meta
-  const summary: any = sales.summary || {}
-  const leadtime: any = leadtimeQuery.data || {}
-  const customers = customersQuery.data
-  const salesError = salesQuery.isError ? partErrorReason(salesQuery.error) : null
-  const partError = (key: string) => salesError || kpiError(salesMeta, key)
-  const leadError = leadtimeQuery.isError ? partErrorReason(leadtimeQuery.error) : kpiError(leadtime.meta, "orders") || kpiError(leadtime.meta, "stages")
-  const customersNote = reportLoadNote(customersQuery.error)
-  const retrySales = () => void salesQuery.refetch()
-  const loading = salesQuery.isLoading
+  const data: any = query.data
+  const s: any = data?.summary || {}
+  const before: any = data?.compare?.summary || {}
+  const meta = data?.meta
+  const vs = { label: period.compareLabel }
+  const series: any[] = useMemo(() => (Array.isArray(data?.series) ? data.series.map((row: any) => ({ ...row, date: row.bucket })) : []), [data?.series])
+  const lateRows: LateRow[] = Array.isArray(data?.delayed_rows) ? data.delayed_rows : []
+  const otifMeasured = Number(s.otif_measured || 0)
+  const info = (how: string, now = false) => ({ how, period: now ? "Right now" : period.label, calculatedAt: meta?.calculated_at })
 
-  const series = useMemo(() => (Array.isArray(sales.series) ? sales.series : []), [sales.series])
-  const flowData = useMemo(
-    () =>
-      series.map((r: any, i: number) => ({
-        label: dayLabel(r.bucket || r.label, i),
-        booked: Number(r.orders_created || 0),
-        closed: Number(r.orders_closed || 0),
-        dispatched: Number(r.dispatch_qty || 0),
-      })),
-    [series],
-  )
+  const flow: any[] = (Array.isArray(lead.data?.stages) ? lead.data.stages : []).filter((row: any) => !FLOW_STAGE.test(String(row.label || "")))
+  const customerRows: any[] = Array.isArray(customers.data?.rows) ? customers.data.rows : []
+  const topCustomers = customerRows.filter((row) => Number(row.dispatched_value || 0) > 0 || Number(row.open_value || 0) > 0).slice(0, 8)
+  const closureData: any = closures.data
+  const reasons: any[] = Array.isArray(closureData?.by_reason) ? closureData.by_reason : []
 
-  const customerRows: any[] = Array.isArray((customers as any)?.rows) ? (customers as any).rows : []
-  const customerSummary = (customers as any)?.summary || {}
-  const delayedRows: any[] = Array.isArray(sales.delayed_rows) ? sales.delayed_rows : []
+  const lateColumns: Array<ReportColumn<LateRow>> = [
+    {
+      key: "customer", header: "Customer", card: "title", sortValue: (row) => row.customer_name,
+      cell: (row) => (
+        <span className="block min-w-[12rem]">
+          <span className="font-semibold">{row.customer_name || "Customer not in Masters"}</span>
+          <span className="block text-[11.5px] text-muted-foreground">{row.order_no}{row.po_number ? ` · PO ${row.po_number}` : ""}{allPlants && row.plant_id ? ` · ${plantNameOf(row.plant_id)}` : ""}</span>
+        </span>
+      ),
+    },
+    { key: "late", header: "Late", card: "value", align: "right", sortValue: (row) => row.days_late, cell: (row) => <DuePill due={row.due_date} today={period.today} daysLate={row.days_late} /> },
+    { key: "due", header: "Due", card: "meta", hideBelow: "md", sortValue: (row) => row.due_date, cell: (row) => dateWords(row.due_date) },
+    { key: "status", header: "Where it is", card: "fact", sortValue: (row) => row.status, cell: (row) => orderStatusWords(row.status) },
+    { key: "pcs", header: "Still to send", align: "right", card: "fact", hideBelow: "lg", sortValue: (row) => row.open_qty, cell: (row) => qty(row.open_qty, "pcs") },
+    { key: "value", header: "Value", align: "right", card: "fact", sortValue: (row) => row.open_value, cell: (row) => (row.open_value ? inr(row.open_value) : "No rate") },
+  ]
 
-  // Order → release and release → last dispatch make the whole lead time; the floor stages sit inside the second.
-  const leadStages: any[] = Array.isArray(leadtime.stages) ? leadtime.stages : []
-  const flowStages = leadStages.filter((s) => FLOW_STAGE.test(String(s.label || ""))).map((s) => ({ label: stageLabel(s.label), days: Number(s.days || 0) }))
-  const floorStages = leadStages.filter((s) => !FLOW_STAGE.test(String(s.label || "")))
+  const exportExcel = async () => {
+    setExcelBusy(true)
+    try {
+      await exportReportExcel({
+        report: "Sales", plant: plantName, from: period.from, to: period.to, periodLabel: period.label,
+        sheets: [
+          { name: "Late orders", rows: lateRows, columns: [
+            { head: "Customer", width: 32, value: (r: LateRow) => r.customer_name }, { head: "Order", width: 16, value: (r: LateRow) => r.order_no },
+            { head: "PO", width: 16, value: (r: LateRow) => r.po_number }, { head: "Due", width: 14, value: (r: LateRow) => dateWords(r.due_date) },
+            { head: "Days late", value: (r: LateRow) => r.days_late, fmt: "#,##0" }, { head: "Where it is", width: 18, value: (r: LateRow) => orderStatusWords(r.status) },
+            { head: "Still to send (pcs)", width: 18, value: (r: LateRow) => r.open_qty, fmt: "#,##0" }, { head: "Value (₹)", width: 14, value: (r: LateRow) => r.open_value, fmt: "#,##0.00" },
+          ] },
+          { name: `By ${period.granularity}`, rows: series, columns: [
+            { head: period.granularity === "week" ? "Week of" : period.granularity === "month" ? "Month" : "Day", width: 14, value: (r: any) => dateWords(r.date) },
+            { head: "Booked (₹)", width: 14, value: (r: any) => r.booked_value, fmt: "#,##0.00" }, { head: "Booked (pcs)", width: 14, value: (r: any) => r.booked_qty, fmt: "#,##0" },
+            { head: "Dispatched (₹)", width: 15, value: (r: any) => r.dispatch_value, fmt: "#,##0.00" }, { head: "Dispatched (pcs)", width: 15, value: (r: any) => r.dispatch_qty, fmt: "#,##0" },
+            { head: "Orders closed", width: 14, value: (r: any) => r.orders_closed, fmt: "#,##0" },
+          ] },
+          { name: "Top customers", rows: customerRows, columns: [
+            { head: "Customer", width: 32, value: (r: any) => r.customer_name }, { head: "City", width: 14, value: (r: any) => r.city },
+            { head: "Dispatched (₹)", width: 15, value: (r: any) => r.dispatched_value, fmt: "#,##0.00" }, { head: "Dispatched (pcs)", width: 15, value: (r: any) => r.dispatched_qty, fmt: "#,##0" },
+            { head: "Open now (₹)", width: 14, value: (r: any) => r.open_value, fmt: "#,##0.00" }, { head: "On time %", value: (r: any) => r.otif_percent, fmt: "0.0" },
+            { head: "Late now", value: (r: any) => r.orders_delayed, fmt: "#,##0" },
+          ] },
+        ],
+      })
+    } finally {
+      setExcelBusy(false)
+    }
+  }
 
-  const otifMeasured = Number(summary.otif_measured || 0)
-  const otifShown = isNum(summary.otif_percent) && otifMeasured > 0
-  const num = (value: unknown, digits = 0) => (isNum(value) ? formatNumber(value, digits) : "—")
+  const tile = (key: string) => partState(query, key)
+  const p50 = s.order_to_dispatch_p50_days
+  const p90 = s.order_to_dispatch_p90_days
+  const toRelease = Number(s.order_to_release_days)
+  const releaseToDispatch = Number(s.release_to_dispatch_days)
+  const flowKnown = Number.isFinite(toRelease) && Number.isFinite(releaseToDispatch) && s.order_to_release_days !== null && s.release_to_dispatch_days !== null
 
   return (
-    <div className="space-y-5 pb-10" data-testid="reports-sales-page">
-      <ReportHero
-        eyebrow="Sales & commercial pulse"
-        title="Sales pulse"
-        description="Every customer-facing signal on one page. Click a row to drill into the order, customer, or specification."
-        accent="emerald"
-        chips={[
-          { label: salesError ? `Orders: ${salesError}` : `${num(summary.orders_created)} orders this window`, tone: salesError ? "warn" : "neutral" },
-          ...(salesError ? [] : [{ label: otifShown ? `OTIF ${formatPct(summary.otif_percent)} of ${formatNumber(otifMeasured)} closed` : "No closed orders to measure OTIF", tone: "neutral" as const }]),
-          ...(customersNote ? [] : [{ label: `${customerRows.length} customers tracked`, tone: "neutral" as const }]),
-          ...(salesError || !isNum(summary.order_to_dispatch_days) ? [] : [{ label: `Lead ${formatNumber(summary.order_to_dispatch_days, 1)} d`, tone: summary.order_to_dispatch_days > 21 ? ("warn" as const) : ("neutral" as const) }]),
-        ]}
-      />
+    <ReportPage
+      title="Sales"
+      purpose="What we booked, what we sent, whether it went on time, and what is late."
+      plant={plantName}
+      period={period}
+      calculatedAt={meta?.calculated_at}
+      onRefresh={() => { void query.refetch(); void lead.refetch(); void customers.refetch() }}
+      refreshing={query.isFetching}
+      onExcel={exportExcel}
+      excelBusy={excelBusy}
+      testId="reports-sales-page"
+    >
+      <Refreshing busy={query.isPlaceholderData}>
+        <KpiRow cols={6}>
+          <KpiTile label="Booked" scope="period" periodTag={period.tag} format="inr" value={s.booked_value} state={tile("booked_value")} testId="kpi-booked"
+            detail={<><b>{qty(s.booked_qty, "pcs")}</b> · {num(s.booked_orders)} {Number(s.booked_orders) === 1 ? "order" : "orders"}</>}
+            compare={{ ...vs, previous: before.booked_value }}
+            info={info("Orders dated in the period (PO date, else order date), not cancelled. ₹ = pieces × rate; a line with no rate adds its pieces only.")}
+            notMeasured={s.booked_value === null && !tile("booked_value").loading && data ? { label: "Not sent yet", reason: "The sales service needs the 30 Nov update for booked ₹" } : null} />
+          <KpiTile label="Dispatched" scope="period" periodTag={period.tag} format="inr" value={s.dispatch_value} state={tile("dispatch_value")} testId="kpi-dispatched"
+            detail={<b>{qty(s.dispatch_qty, "pcs")}</b>} compare={{ ...vs, previous: before.dispatch_value }} href={`/reports/dispatch?${periodQuery(period)}`}
+            info={info("Pieces on dispatch logs (challans) in the period × the line's rate.", false)} />
+          <KpiTile label="Order book" scope="now" format="inr" value={s.open_value} state={tile("open_value")} testId="kpi-order-book"
+            detail={<>{num(s.open_orders)} open orders · {num(s.approval_queue)} waiting approval</>} href="/sales-orders"
+            info={info("Pieces still to send on approved and released orders × rate, as it stands now.", true)} />
+          <KpiTile label="On time, in full" scope="period" periodTag={period.tag} format="percent" value={s.otif_percent} state={tile("otif_percent")} testId="kpi-otif"
+            detail={<><b>{num(s.otif_orders)}</b> of {num(otifMeasured)} closed · target {OTIF_TARGET}%</>}
+            compare={{ ...vs, previous: before.otif_percent }} tone={Number(s.otif_percent) < OTIF_TARGET ? "warn" : null}
+            notMeasured={data && otifMeasured === 0 ? { reason: "No order with a due date closed in this period" } : null}
+            info={info("Orders closed in the period whose last dispatch was on or before the earliest due date, and sent in full, out of those closed with a due date.")} />
+          <KpiTile label="Late now" scope="now" format="inr" value={s.late_value} state={tile("delayed_orders")} testId="kpi-late"
+            detail={<><b>{num(s.delayed_orders)}</b> {Number(s.delayed_orders) === 1 ? "order" : "orders"} past due</>}
+            tone={Number(s.delayed_orders) > 0 ? "alert" : null} onOpen={lateRows.length ? () => document.getElementById("late-orders")?.scrollIntoView({ behavior: "smooth" }) : undefined}
+            info={info("Open orders with a line still to send whose due date has passed, and the ₹ still to send on them.", true)} />
+          <KpiTile label="Order → dispatch" scope="period" periodTag={period.tag} format="number" unit="days" digits={1} value={s.order_to_dispatch_days} state={tile("order_to_dispatch_days")}
+            testId="kpi-lead" compare={{ ...vs, previous: before.order_to_dispatch_days, good: "down" }}
+            detail={p50 !== null && p50 !== undefined ? <>half in <b>{days(p50, 0)}</b>, slowest tenth over <b>{days(p90, 0)}</b></> : "average of orders closed"}
+            notMeasured={data && !Number(s.closed_orders) ? { reason: "No order closed in this period" } : null}
+            info={info("Average days from the order date to its last dispatch, for orders closed in the period. Half took the first figure or fewer; a tenth took longer than the second.")} />
+        </KpiRow>
+      </Refreshing>
+      <MissingData notes={meta?.data_notes || []} />
 
-      <ReportFilterBar>
-        <FilterField label="Period">
-          <span className="rounded-md border border-border bg-muted px-2 py-1 text-sm font-semibold text-muted-foreground">Last 30 days</span>
-        </FilterField>
-        <FilterField label="Plant">
-          <span className="rounded-md border border-border bg-muted px-2 py-1 text-sm font-semibold text-muted-foreground">{activePlantLabel}</span>
-        </FilterField>
-      </ReportFilterBar>
-
-      <KpiRail
-        items={[
-          { label: "Orders created", value: num(summary.orders_created), tone: "cyan", detail: "Entered in the window", info: kpiInfo("orders_created", salesMeta), error: partError("orders_created"), loading, onRetry: retrySales },
-          { label: "Closed", value: num(summary.closed_orders), tone: "emerald", detail: "Last dispatch in the window", info: kpiInfo("closed_orders", salesMeta), error: partError("closed_orders"), loading, onRetry: retrySales },
-          { label: "Released backlog", value: num(summary.backlog_orders), tone: "amber", detail: "Released, not yet fully dispatched", info: kpiInfo("backlog_orders", salesMeta), error: partError("backlog_orders"), loading, onRetry: retrySales },
-          { label: "OTIF", value: otifShown ? formatPct(summary.otif_percent) : "No closures", tone: "emerald", detail: `${formatNumber(otifMeasured)} closed orders with a due date`, info: kpiInfo("otif_percent", salesMeta), error: partError("otif_percent"), loading, onRetry: retrySales },
-          { label: "Delayed", value: num(summary.delayed_orders), tone: Number(summary.delayed_orders) ? "rose" : "emerald", detail: "Open and past the due date", info: kpiInfo("delayed_orders", salesMeta), error: partError("delayed_orders"), loading, onRetry: retrySales },
-          {
-            label: "Order → last dispatch",
-            value: isNum(summary.order_to_dispatch_days) ? `${formatNumber(summary.order_to_dispatch_days, 1)} d` : "No closures",
-            tone: "slate",
-            detail: isNum(summary.release_to_dispatch_days) ? `Release → last dispatch ${formatNumber(summary.release_to_dispatch_days, 1)} d` : "Average on closed orders",
-            info: kpiInfo("order_to_dispatch_days", salesMeta),
-            error: partError("order_to_dispatch_days"),
-            loading,
-            onRetry: retrySales,
-          },
-        ]}
-      />
-      <DataLine notes={dataNotes(salesMeta)} className="-mt-2" />
-
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
-        <Panel eyebrow="This window" title="Orders in and out" description="Booked and closed in the window, and pieces dispatched.">
-          {loading ? <NoteCallout tone="neutral">Loading…</NoteCallout> : salesError ? <PartError reason={salesError} onRetry={retrySales} /> : (
-            <dl className="divide-y divide-border overflow-hidden rounded-lg border border-border text-[13px]">
-              {([
-                ["Orders created", num(summary.orders_created)],
-                ["Orders closed", num(summary.closed_orders)],
-                ["Closed with a due date (OTIF measured)", formatNumber(otifMeasured)],
-                ["Dispatched", isNum(summary.dispatch_qty) ? `${formatNumber(summary.dispatch_qty)} pcs` : "—"],
-                ["Waiting for approval now", num(summary.approval_queue)],
-                ["Open orders now", num(summary.open_orders)],
-              ] as Array<[string, string]>).map(([label, value]) => (
-                <div key={label} className="flex min-h-11 items-center justify-between gap-3 px-3 py-2">
-                  <dt className="text-foreground/85">{label}</dt>
-                  <dd className="font-semibold tabular-nums text-foreground">{value}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
-        </Panel>
-        <Panel eyebrow="Order flow" title="Booked, closed and dispatched" description="Orders booked and closed per day (bars) with pieces dispatched (line).">
-          {loading ? <NoteCallout tone="neutral">Loading…</NoteCallout> : partError("series") ? <PartError reason={partError("series") || undefined} onRetry={retrySales} /> : flowData.some((row: any) => row.booked + row.closed + row.dispatched > 0) ? (
-            <div className="h-[260px]">
-              <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart data={flowData}>
-                  <CartesianGrid vertical={false} strokeDasharray="3 3" />
-                  <XAxis dataKey="label" tickLine={false} axisLine={false} minTickGap={14} />
-                  <YAxis yAxisId="o" tickLine={false} axisLine={false} width={30} allowDecimals={false} />
-                  <YAxis yAxisId="p" orientation="right" tickLine={false} axisLine={false} width={52} tickFormatter={(value) => Number(value).toLocaleString("en-IN")} />
-                  <Tooltip content={<ChartTooltip />} />
-                  <Bar yAxisId="o" dataKey="booked" name="Booked" fill="hsl(var(--chart-2))" radius={[3, 3, 0, 0]} maxBarSize={12} />
-                  <Bar yAxisId="o" dataKey="closed" name="Closed" fill="hsl(var(--chart-7))" radius={[3, 3, 0, 0]} maxBarSize={12} />
-                  <Line yAxisId="p" type="monotone" dataKey="dispatched" name="Dispatched pcs" stroke="hsl(var(--chart-1))" strokeWidth={2} dot={false} />
-                </ComposedChart>
-              </ResponsiveContainer>
-            </div>
-          ) : <NoteCallout tone="neutral">No orders booked, closed or dispatched in this window.</NoteCallout>}
-          {loading || salesError || !isNum(summary.dispatch_qty) ? null : <p className="mt-2 text-[12px] text-muted-foreground">{formatNumber(summary.dispatch_qty)} pcs dispatched in the window.</p>}
-        </Panel>
-      </div>
-
-      <ClosuresByReason />
-
-      <Panel eyebrow="Lead-time anatomy" title="Where the lead-time days are going" description={isNum(leadtime.samples) ? `Average days on the ${formatNumber(leadtime.samples)} orders closed in the window.` : "Average days on the orders closed in the window."}>
-        {leadtimeQuery.isLoading ? <NoteCallout tone="neutral">Loading…</NoteCallout> : leadError ? <PartError reason={leadError} onRetry={() => void leadtimeQuery.refetch()} /> : leadStages.length ? (
-          <>
-            {flowStages.length ? <LeadTimeAnatomy stages={flowStages} /> : null}
-            {floorStages.length ? (
-              <div className="mt-3">
-                <p className="mb-1 text-[12px] font-semibold text-muted-foreground">Inside production (days a card spends at each stage)</p>
-                <ul className="grid grid-cols-2 gap-x-4 gap-y-1 text-[12px] text-muted-foreground md:grid-cols-3">
-                  {floorStages.map((s: any) => (
-                    <li key={s.label} className="flex justify-between gap-2">
-                      <span>{stageLabel(s.label)} <span className="text-[11px]">({formatNumber(Number(s.samples || 0))} cards)</span></span>
-                      <span className="font-semibold text-foreground">{formatNumber(Number(s.days || 0), 1)} d</span>
-                    </li>
-                  ))}
-                </ul>
+      <ReportGrid wide>
+        <ReportPanel title="Booked and dispatched" hint={`${unit === "inr" ? "₹" : "Pieces"} per ${period.granularity}. Tap a bar for its figures.`} state={partState(query, "series")}
+          extra={<Segmented size="sm" ariaLabel="Unit" value={unit} onChange={setUnit} options={[{ key: "inr", label: "₹" }, { key: "pcs", label: "pcs" }]} />}>
+          <ReportBarChart data={series} x="date" granularity={period.granularity} unit={unit === "inr" ? "₹" : "pcs"} height={260}
+            series={unit === "inr"
+              ? [{ key: "booked_value", label: "Booked", color: CHART.c2 }, { key: "dispatch_value", label: "Dispatched", color: CHART.c1 }]
+              : [{ key: "booked_qty", label: "Booked", color: CHART.c2 }, { key: "dispatch_qty", label: "Dispatched", color: CHART.c1 }]}
+            emptyText="Nothing booked or dispatched in this period."
+            ariaLabel={`Booked and dispatched ${unit === "inr" ? "₹" : "pieces"} per ${period.granularity}, ${period.label}`} />
+        </ReportPanel>
+        <ReportPanel title="On time against the target" hint={`Orders closed in ${period.tag}: on time and in full, against ${OTIF_TARGET}%.`} state={tile("otif_percent")}>
+          {otifMeasured ? (
+            <div className="space-y-3">
+              <StatBlock value={pct(s.otif_percent)} label={Number(s.otif_percent) >= OTIF_TARGET ? `At or above the ${OTIF_TARGET}% target` : `${num(OTIF_TARGET - Number(s.otif_percent), 1)} points under the ${OTIF_TARGET}% target`}
+                detail={`${num(s.otif_orders)} of ${num(otifMeasured)} closed orders`} />
+              <div className="relative">
+                <StackedBar format={(v) => `${num(v)} orders`} parts={[
+                  { label: "On time, in full", value: s.otif_orders, color: CHART.good },
+                  { label: "On time, short", value: Math.max(0, Number(s.on_time_orders || 0) - Number(s.otif_orders || 0)), color: CHART.warn },
+                  { label: "Late", value: Math.max(0, otifMeasured - Number(s.on_time_orders || 0)), color: CHART.bad },
+                ]} />
+                <span aria-hidden="true" className="pointer-events-none absolute top-0 h-3 border-l-2 border-dashed border-foreground/70" style={{ left: `${OTIF_TARGET}%` }} title={`Target ${OTIF_TARGET}%`} />
               </div>
-            ) : null}
-          </>
-        ) : <NoteCallout tone="neutral">Not enough closed orders for a lead-time breakdown yet.</NoteCallout>}
-      </Panel>
+              <p className="text-[12px] text-muted-foreground">The dashed mark is the {OTIF_TARGET}% target. {num(s.closed_orders)} orders closed in all{Number(s.closed_without_due) ? `; ${num(s.closed_without_due)} had no due date and are left out` : ""}.</p>
+            </div>
+          ) : <StatBlock value="Not measured" label="No order with a due date closed in this period" detail="On time is worked out on closed orders only." />}
+        </ReportPanel>
+      </ReportGrid>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
-        <Panel eyebrow="Customer 360" title="Top customers — risk-sorted" description={customersNote ? "Customer list could not be shown." : `${customerSummary.active_customers || customerRows.length} active · ${customerSummary.at_risk_customers || 0} at risk.`}>
-          {customersNote ? <NoteCallout tone="warn">{customersNote}</NoteCallout> : customerRows.length ? (
-            <div className="overflow-x-auto"><table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-border text-left text-[12px] font-semibold text-muted-foreground">
-                  <th className="py-2 pr-3">Customer</th>
-                  <th className="py-2 pr-3 text-right">Open ₹</th>
-                  <th className="py-2 pr-3 text-right">Dispatched ₹</th>
-                  <th className="py-2 pr-3 text-right">OTIF</th>
-                  <th className="py-2 pr-3">Risk</th>
-                  <th className="py-2 pr-3" />
-                </tr>
-              </thead>
-              <tbody>
-                {customerRows.slice(0, 10).map((c: any) => (
-                  <tr key={c.customer_id} className="border-b border-border">
-                    <td className="py-2 pr-3 font-medium text-foreground">{c.customer_name}</td>
-                    <td className="py-2 pr-3 text-right">{formatCurrency(Number(c.open_value || 0))}</td>
-                    <td className="py-2 pr-3 text-right">{formatCurrency(Number(c.dispatched_value || 0))}</td>
-                    <td className="py-2 pr-3 text-right">{formatPct(Number(c.otif_percent || 0))}</td>
-                    <td className="py-2 pr-3">
-                      <Pill tone={c.risk === "critical" ? "critical" : c.risk === "watch" ? "warn" : "ok"}>
-                        {c.risk === "critical" ? "CRITICAL" : c.risk === "watch" ? "WATCH" : "OK"}
-                      </Pill>
-                    </td>
-                    <td className="py-2 pr-3">
-                      <DrillLink href={`/reports/customer-360?customer=${encodeURIComponent(c.customer_id || "")}`}>Open</DrillLink>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table></div>
-          ) : (
-            <NoteCallout tone="neutral">No customer-360 data in this window.</NoteCallout>
-          )}
-        </Panel>
-        <Panel eyebrow="Delayed orders" title="Open orders past their due date" description="Oldest due date first. Right now, not limited to the window.">
-          {loading ? <NoteCallout tone="neutral">Loading…</NoteCallout> : partError("delayed_orders") ? <PartError reason={partError("delayed_orders") || undefined} onRetry={retrySales} /> : delayedRows.length ? (
-            <ul className="divide-y divide-border">
-              {delayedRows.slice(0, 8).map((row: any) => (
-                <li key={row.order_id} className="flex min-h-11 items-center justify-between gap-3 py-2 text-sm">
-                  <span className="min-w-0">
-                    <span className="block truncate font-medium text-foreground">{row.order_no || "Order"} · {row.customer_name || "—"}</span>
-                    <span className="block text-[12px] text-muted-foreground">Due {dayWords(row.due_date)}</span>
-                  </span>
-                  <span className="flex shrink-0 items-center gap-2">
-                    {isNum(row.days_late) ? <Pill tone={row.days_late > 7 ? "critical" : "warn"}>{formatNumber(row.days_late)} days late</Pill> : null}
-                    {row.order_id ? <DrillLink href={`/sales-orders/${row.order_id}`}>Open</DrillLink> : null}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <NoteCallout tone="ok">No open order is past its due date.</NoteCallout>
-          )}
-        </Panel>
-      </div>
-    </div>
+      <ReportPanel id="late-orders" title="Late orders" hint="Open orders past their due date, oldest first. Right now, whatever the period. Tap a row for the order."
+        action={{ href: "/sales-orders", label: "All orders" }}>
+        <ReportTable caption="Late orders, oldest first" rows={lateRows} rowKey={(row) => row.order_id} columns={lateColumns} state={partState(query, "delayed_orders")}
+          initialSort={{ key: "late", dir: "desc" }} rowHref={(row) => `/sales-orders/${row.order_id}`} rowTone={(row) => (Number(row.days_late) >= 7 ? "alert" : "warn")}
+          empty={{ title: "No open order is past its due date.", hint: "Late orders show here the day after their due date." }} testId="late-orders" />
+      </ReportPanel>
+
+      <ReportGrid>
+        <ReportPanel title="Order → dispatch, step by step" hint={`Orders closed in ${period.tag}. The two steps add up to the whole.`} state={partState(query, "order_to_dispatch_days")}>
+          {flowKnown && Number(s.closed_orders) > 0 ? (
+            <div className="space-y-3">
+              <StackedBar format={(v) => days(v)} parts={[
+                { label: "Order → released", value: toRelease, color: CHART.c2 },
+                { label: "Released → last dispatch", value: releaseToDispatch, color: CHART.c1 },
+              ]} />
+              <p className="text-[12.5px] text-muted-foreground">
+                On average <b className="text-foreground">{days(s.order_to_dispatch_days)}</b> from order to last dispatch over {num(s.closed_orders)} closed orders
+                {p50 !== null && p50 !== undefined ? <>; half the orders in <b className="text-foreground">{days(p50, 0)}</b> or less, the slowest tenth over <b className="text-foreground">{days(p90, 0)}</b></> : null}.
+                {" "}Orders released before they were dated count 0 days for the first step.
+              </p>
+              {flow.length ? (
+                <div>
+                  <p className="mb-1 text-[12px] font-semibold text-muted-foreground">Inside “released → last dispatch”: average days a job card spends at each stage</p>
+                  <ul className="grid grid-cols-2 gap-x-4 gap-y-1 text-[12.5px] md:grid-cols-3">
+                    {flow.map((row: any) => (
+                      <li key={row.label} className="flex justify-between gap-2">
+                        <span className="text-muted-foreground">{stageLabel(row.label)} <span className="text-[11px]">({num(row.samples)} cards)</span></span>
+                        <b className="font-semibold tabular-nums">{days(row.days)}</b>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
+          ) : <StatBlock value="Not measured" label="No order closed in this period" detail="Lead time is worked out on closed orders." />}
+        </ReportPanel>
+        <ReportPanel title="Top customers" hint={`Dispatched ₹ in ${period.tag}. Tap one for their page in Customer 360.`} state={partState(customers, "rows")}
+          action={{ href: `/reports/customer-360?${periodQuery(period)}`, label: "Customer 360" }}>
+          <BarList unit="₹" emptyText="No customer was sent anything in this period."
+            rows={topCustomers.map((row) => ({
+              key: String(row.customer_id), label: <span className="inline-flex items-center gap-2">{row.customer_name}<RiskBadge risk={row.risk} reason={row.risk_reason} /></span>,
+              value: row.dispatched_value, color: CHART.c1,
+              detail: `${qty(row.dispatched_qty, "pcs")} · open ${inrWords(row.open_value)}${row.otif_percent !== null && row.otif_percent !== undefined ? ` · on time ${pct(row.otif_percent)}` : ""}${row.orders_delayed ? ` · ${num(row.orders_delayed)} late now` : ""}`,
+            }))}
+            onRowClick={(key) => router.push(`/reports/customer-360?${periodQuery(period)}&customer=${encodeURIComponent(key)}`)} />
+        </ReportPanel>
+      </ReportGrid>
+
+      <ReportPanel title="Cancelled and short-closed" hint={`Orders closed early in ${period.tag}, by reason. Pieces lost: the whole order for a cancel, the dropped balance for a short close.`}
+        state={partState(closures)} action={{ href: "/sales-orders", label: "Orders" }}>
+        {Number(closureData?.totals?.orders || 0) ? (
+          <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
+            <StatBlock value={`${num(closureData.totals.orders)} orders`} label={`${num(closureData.totals.cancelled)} cancelled · ${num(closureData.totals.short_closed)} short-closed`}
+              detail={`${qty(closureData.totals.qty, "pcs")} not sent${Number(closureData.totals.value) ? ` · ${inrWords(closureData.totals.value)}` : ""}`} />
+            <BarList unit="pcs" rows={reasons.map((row: any, index: number) => ({
+              key: String(row.reason_code || index), label: row.reason_label || "No reason given", value: row.qty, color: CHART.c6,
+              detail: `${num(row.orders)} ${Number(row.orders) === 1 ? "order" : "orders"} · ${num(row.cancelled)} cancelled, ${num(row.short_closed)} short-closed`,
+            }))} />
+          </div>
+        ) : <p className="py-4 text-center text-[13px] text-muted-foreground">No order was cancelled or short-closed in this period.</p>}
+      </ReportPanel>
+    </ReportPage>
+  )
+}
+
+export default function SalesReportPage() {
+  return (
+    <RoleGate allow={["Sales", "SOApprover", "Owner", "Admin", "PlantManager"]}>
+      <ReportBoundary>
+        <Sales />
+      </ReportBoundary>
+    </RoleGate>
   )
 }
