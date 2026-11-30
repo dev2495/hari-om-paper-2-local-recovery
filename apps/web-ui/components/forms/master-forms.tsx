@@ -17,6 +17,9 @@ import { BadgeCheck, Factory, Gauge, ListPlus, Pencil, Plus, Power, Wrench } fro
 import { useCreateToolOption, useToolOptions, useUpdateToolOption } from "@/hooks/use-master-data"
 import { OVEN_BATCH_TIME_HELP, OVEN_BATCH_TIME_LABEL, OvenActual, OvenWorking } from "@/components/system/oven-batch-time"
 
+// Whole numbers the Indian way (1,00,000), not 100000.
+const wholeIn = (value: number) => Math.round(Number(value) || 0).toLocaleString("en-IN")
+
 interface MasterFormProps {
   initialData?: any
   onSubmit: (data: any) => void
@@ -541,13 +544,13 @@ export function MachineForm({ initialData, onSubmit, onCancel }: MasterFormProps
             <Gauge className="h-4 w-4 text-signal-cyan-ink" />
             <p className="mt-2 text-[11.5px] font-semibold text-signal-cyan-ink">Per shift</p>
             <p className="mt-1 text-xl font-semibold text-foreground">
-              {department === "OVEN" ? ovenShiftBamboo.toFixed(0) : capacityValue ? capacityValue.toFixed(0) : "-"}
+              {department === "OVEN" ? wholeIn(ovenShiftBamboo) : capacityValue ? wholeIn(capacityValue) : "-"}
             </p>
           </div>
           <div className="rounded-2xl bg-card/85 p-3">
             <Factory className="h-4 w-4 text-signal-cyan-ink" />
             <p className="mt-2 text-[11.5px] font-semibold text-signal-cyan-ink">Two shifts</p>
-            <p className="mt-1 text-xl font-semibold text-foreground">{dailyCapacity ? dailyCapacity.toFixed(0) : "-"}</p>
+            <p className="mt-1 text-xl font-semibold text-foreground">{dailyCapacity ? wholeIn(dailyCapacity) : "-"}</p>
           </div>
         </div>
       </div>
@@ -566,7 +569,7 @@ export function MachineForm({ initialData, onSubmit, onCancel }: MasterFormProps
           </div>
           <div className="rounded-2xl bg-card/85 p-3">
             <p className="text-[11.5px] font-semibold text-signal-amber-ink">Planner capacity</p>
-            <p className="mt-2 text-xl font-semibold text-foreground">{ovenShiftBamboo.toFixed(0)} bamboo/shift</p>
+            <p className="mt-2 break-words text-xl font-semibold text-foreground">{wholeIn(ovenShiftBamboo)} <span className="text-[13px] font-medium text-muted-foreground">bamboo/shift</span></p>
             <p className="mt-1 text-xs leading-5 text-muted-foreground">Used to split oven slots by load, not just batch count.</p>
           </div>
           <OvenWorking batchHours={Number(watch("cycle_time_hours") || 0)} bamboosPerBatch={batchBambooCapacity} typedBatches={capacityValue} />
