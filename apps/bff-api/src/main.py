@@ -298,6 +298,10 @@ app.include_router(_stock_summary_e30.router, prefix="/api/inventory", tags=["In
 from src.routes import stock_register_balances as _stock_register_balances  # noqa: E402
 app.include_router(_stock_register_balances.router, prefix="/api/inventory", tags=["Inventory"])
 # end 30 Nov Stock balances
+# 30 Nov Reports R4: Suppliers & paper (analytics /reports/suppliers).
+from src.routes import analytics_r4 as _analytics_r4  # noqa: E402
+app.include_router(_analytics_r4.router, prefix="/api/analytics", tags=["Analytics"])
+# end 30 Nov Reports R4
 
 
 @app.get("/")
