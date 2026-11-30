@@ -82,17 +82,25 @@ CTX: dict = {}
 
 class Api:
     def __init__(self, email: str, pw: str = PW, plant: str = PA):
-        self.email, self.plant = email, plant
+        self.email, self.pw, self.plant = email, pw, plant
+        self.login()
+
+    def login(self):
+        # The BFF session cookie lives 15 min (SESSION_IDLE_SECONDS) and only the browser renews it; a login made
+        # at the start and used again after a long wait (the 3 / 6 min timers) comes back 401 "Not authenticated".
         self.s = requests.Session()
-        r = self.s.post(f"{BFF}/api/auth/login", json={"email": email, "password": pw}, timeout=30)
+        r = self.s.post(f"{BFF}/api/auth/login", json={"email": self.email, "password": self.pw}, timeout=30)
         if r.status_code != 200:
-            raise RuntimeError(f"login {email}: {r.status_code} {r.text[:200]}")
+            raise RuntimeError(f"login {self.email}: {r.status_code} {r.text[:200]}")
         self.me = r.json().get("user") or {}
 
     def req(self, method, path, body=None, params=None, plant=None):
         for attempt in range(6):
             try:
                 r = self.s.request(method, BFF + path, headers={"X-Plant-ID": plant or self.plant}, json=body, params=params, timeout=90)
+                if r.status_code == 401 and attempt == 0 and "Not authenticated" in r.text:
+                    self.login()
+                    continue
                 if r.status_code in (502, 503, 504) and attempt < 5:
                     raise requests.ConnectionError(f"{r.status_code}")
                 return r

@@ -319,7 +319,10 @@ def flow_low(owner: Api):
         after = owner.get("/api/inventory/stock/summary", {"sections": "low_stock"}).json()["low_stock"]
         row = next((r for r in after.get("rows") or [] if r["item_id"] == item_id), None)
         check("low", f"{name} below a reorder level of 1,00,00,000 → shown as low", row is not None and row.get("source") == "ITEM", f"{row}")
-        report = owner.get("/api/analytics/reports/exceptions", {**PERIOD, "end_date": TODAY.isoformat(), "start_date": (TODAY - dt.timedelta(days=1)).isoformat()}).json()
+        # The analytics service keeps each part 2 min per sign-in and the stock part has no period, so the
+        # owner's Exceptions call earlier in this run (timing flow) would answer from the cache: ask as the
+        # plant head (Plant A), a sign-in this script has not used for analytics.
+        report = Api("nverify.pm.a@example.com").get("/api/analytics/reports/exceptions", {**PERIOD, "end_date": TODAY.isoformat(), "start_date": (TODAY - dt.timedelta(days=1)).isoformat()}).json()
         check("low", "Exceptions low stock follows the same rule", any(r.get("item_id") == item_id for r in report.get("low_stock") or []), "")
     finally:
         sql("inventorydb", "UPDATE item_master SET reorder_level = %s WHERE id = %s::uuid", (level or 0, item_id))
