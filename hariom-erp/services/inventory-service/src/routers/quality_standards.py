@@ -213,7 +213,7 @@ def read_tolerances(material_type: str = Query(...), db: Session = Depends(get_d
     plants = authorized_plant_ids(plant_scope)
     items: list[ItemMaster] = []
     seen: set[str] = set()
-    for item in db.query(ItemMaster).filter(ItemMaster.type == material, ItemMaster.plant_id.in_(plants)).order_by(ItemMaster.item_code, ItemMaster.plant_id).all():
+    for item in db.query(ItemMaster).filter(ItemMaster.type == material, ItemMaster.plant_id.in_(plants), ItemMaster.active == "true").order_by(ItemMaster.item_code, ItemMaster.plant_id).all():
         code = line_key(item.item_code)
         if code in seen:
             continue

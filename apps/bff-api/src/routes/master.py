@@ -20,14 +20,13 @@ def _master_headers(token: str, request: Request | None = None) -> dict[str, str
     return headers
 
 
-def _after_master_save(response, request: Request, token: str):
-    """A saved paper / adhesive / parchment / packing master becomes a stock item in the plant
-    (best effort, in the background) so purchase, inward and issue lists show it at once."""
+async def _after_master_save(response, request: Request, token: str):
+    """Synchronize masterdb changes (create, edit, disable, reactivate) into inventorydb immediately
+    before returning so the very next selection read never sees disabled duplicates or stale items."""
     if getattr(response, "status_code", 500) < 300:
-        from src.services.handoff_events import run_in_background
         from src.services.master_items import sync_quietly
         plant = request.headers.get("X-Plant-ID")
-        run_in_background(lambda: sync_quietly(token, plant))
+        await sync_quietly(token, plant)
     return response
 
 
@@ -57,17 +56,17 @@ async def get_papers(request: Request, token: str = Depends(get_token)):
 
 @router.post("/papers")
 async def create_paper(request: Request, token: str = Depends(get_token)):
-    return _after_master_save(await proxy_to_service(MASTER_SERVICE_URL, "/master/papers/", request, token), request, token)
+    return await _after_master_save(await proxy_to_service(MASTER_SERVICE_URL, "/master/papers/", request, token), request, token)
 
 
 @router.put("/papers/{paper_id}")
 async def update_paper(paper_id: str, request: Request, token: str = Depends(get_token)):
-    return _after_master_save(await proxy_to_service(MASTER_SERVICE_URL, f"/master/papers/{paper_id}", request, token), request, token)
+    return await _after_master_save(await proxy_to_service(MASTER_SERVICE_URL, f"/master/papers/{paper_id}", request, token), request, token)
 
 
 @router.delete("/papers/{paper_id}")
 async def delete_paper(paper_id: str, request: Request, token: str = Depends(get_token)):
-    return await proxy_to_service(MASTER_SERVICE_URL, f"/master/papers/{paper_id}", request, token)
+    return await _after_master_save(await proxy_to_service(MASTER_SERVICE_URL, f"/master/papers/{paper_id}", request, token), request, token)
 
 
 @router.get("/adhesives")
@@ -77,29 +76,33 @@ async def get_adhesives(request: Request, token: str = Depends(get_token)):
 
 @router.post("/adhesives")
 async def create_adhesive(request: Request, token: str = Depends(get_token)):
-    return _after_master_save(await proxy_to_service(MASTER_SERVICE_URL, "/master/adhesives/", request, token), request, token)
+    return await _after_master_save(await proxy_to_service(MASTER_SERVICE_URL, "/master/adhesives/", request, token), request, token)
 
 
 @router.put("/adhesives/{adhesive_id}")
 async def update_adhesive(adhesive_id: str, request: Request, token: str = Depends(get_token)):
-    return _after_master_save(await proxy_to_service(MASTER_SERVICE_URL, f"/master/adhesives/{adhesive_id}", request, token), request, token)
+    return await _after_master_save(await proxy_to_service(MASTER_SERVICE_URL, f"/master/adhesives/{adhesive_id}", request, token), request, token)
 
 
 @router.delete("/adhesives/{adhesive_id}")
 async def delete_adhesive(adhesive_id: str, request: Request, token: str = Depends(get_token)):
-    return await proxy_to_service(MASTER_SERVICE_URL, f"/master/adhesives/{adhesive_id}", request, token)
+    return await _after_master_save(await proxy_to_service(MASTER_SERVICE_URL, f"/master/adhesives/{adhesive_id}", request, token), request, token)
 
 
 @router.get("/parchments")
 async def get_parchments(request: Request, token: str = Depends(get_token)):
     headers = _master_headers(token, request)
+    include_inactive = str(request.query_params.get("include_inactive") or "").strip().lower() in {"1", "true", "yes"}
+    params = {"include_inactive": "true"} if include_inactive else None
     vendors_resp = await http_client.get(
         f"{MASTER_SERVICE_URL}/master/parchment/vendors",
         headers=headers,
+        params=params,
     )
     colors_resp = await http_client.get(
         f"{MASTER_SERVICE_URL}/master/parchment/colors",
         headers=headers,
+        params=params,
     )
 
     if vendors_resp.status_code != 200 or colors_resp.status_code != 200:
@@ -111,6 +114,10 @@ async def get_parchments(request: Request, token: str = Depends(get_token)):
     merged_by_key = {}
     for color in colors_resp.json():
         vendor = vendors.get(color.get("vendor_id"), {})
+        vendor_active = vendor.get("active", True) is not False
+        color_active = color.get("active", True) is not False
+        if not include_inactive and (not color_active or not vendor_active):
+            continue
         vendor_name = vendor.get("name")
         row = {
             "id": color.get("id"),
@@ -123,7 +130,7 @@ async def get_parchments(request: Request, token: str = Depends(get_token)):
                 if vendor_name and color.get("color_name")
                 else vendor_name or color.get("color_name")
             ),
-            "active": color.get("active", True),
+            "active": color_active and vendor_active,
         }
         key = (
             str(row.get("vendor_name") or "").strip().lower(),
@@ -132,6 +139,8 @@ async def get_parchments(request: Request, token: str = Depends(get_token)):
         merged_by_key[key] = row
 
     for vendor in vendors.values():
+        if not include_inactive and vendor.get("active", True) is False:
+            continue
         vendor_name = vendor.get("name")
         key = (str(vendor_name or "").strip().lower(), "")
         if key not in merged_by_key and vendor_name:
@@ -194,7 +203,7 @@ async def create_parchment_color(request: Request, token: str = Depends(get_toke
         json={"vendor_id": vendor_id, "color_name": color_name},
         headers=headers,
     )
-    return _after_master_save(JSONResponse(status_code=create_color_resp.status_code, content=create_color_resp.json()), request, token)
+    return await _after_master_save(JSONResponse(status_code=create_color_resp.status_code, content=create_color_resp.json()), request, token)
 
 
 @router.put("/parchments/{color_id}")
@@ -206,6 +215,8 @@ async def update_parchment_color(color_id: str, request: Request, token: str = D
     color_name = body.get("color_name")
     if color_name:
         payload["color_name"] = color_name
+    if "active" in body and body["active"] is not None:
+        payload["active"] = bool(body["active"])
 
     vendor_id = body.get("vendor_id")
     vendor_name = body.get("vendor_family") or body.get("vendor_name")
@@ -242,18 +253,22 @@ async def update_parchment_color(color_id: str, request: Request, token: str = D
         json=payload,
         headers=headers,
     )
-    return _after_master_save(JSONResponse(status_code=update_color_resp.status_code, content=update_color_resp.json()), request, token)
+    return await _after_master_save(JSONResponse(status_code=update_color_resp.status_code, content=update_color_resp.json()), request, token)
 
 
 @router.delete("/parchments/{color_id}")
 async def delete_parchment_color(color_id: str, request: Request, token: str = Depends(get_token)):
-    return await proxy_to_service(MASTER_SERVICE_URL, f"/master/parchment/colors/{color_id}", request, token)
+    return await _after_master_save(await proxy_to_service(MASTER_SERVICE_URL, f"/master/parchment/colors/{color_id}", request, token), request, token)
 
 
 @router.get("/parchment/vendors")
 async def get_parchment_vendors(request: Request, token: str = Depends(get_token)):
     headers = _master_headers(token, request)
-    response = await http_client.get(f"{MASTER_SERVICE_URL}/master/parchment/vendors", headers=headers)
+    response = await http_client.get(
+        f"{MASTER_SERVICE_URL}/master/parchment/vendors",
+        headers=headers,
+        params=dict(request.query_params) or None,
+    )
     return JSONResponse(status_code=response.status_code, content=response.json())
 
 
@@ -262,7 +277,7 @@ async def create_parchment_vendor(request: Request, token: str = Depends(get_tok
     headers = _master_headers(token, request)
     body = await request.json()
     response = await http_client.post(f"{MASTER_SERVICE_URL}/master/parchment/vendors", json=body, headers=headers)
-    return JSONResponse(status_code=response.status_code, content=response.json())
+    return await _after_master_save(JSONResponse(status_code=response.status_code, content=response.json()), request, token)
 
 
 @router.put("/parchment/vendors/{vendor_id}")
@@ -274,14 +289,14 @@ async def update_parchment_vendor(vendor_id: str, request: Request, token: str =
         json=body,
         headers=headers,
     )
-    return JSONResponse(status_code=response.status_code, content=response.json())
+    return await _after_master_save(JSONResponse(status_code=response.status_code, content=response.json()), request, token)
 
 
 @router.delete("/parchment/vendors/{vendor_id}")
 async def delete_parchment_vendor(vendor_id: str, request: Request, token: str = Depends(get_token)):
     headers = _master_headers(token, request)
     response = await http_client.delete(f"{MASTER_SERVICE_URL}/master/parchment/vendors/{vendor_id}", headers=headers)
-    return JSONResponse(status_code=response.status_code, content=response.json())
+    return await _after_master_save(JSONResponse(status_code=response.status_code, content=response.json()), request, token)
 
 
 @router.get("/tube-sizes")
@@ -498,17 +513,17 @@ async def get_packaging_boxes(request: Request, token: str = Depends(get_token))
 
 @router.post("/packaging/boxes")
 async def create_packaging_box(request: Request, token: str = Depends(get_token)):
-    return _after_master_save(await proxy_to_service(MASTER_SERVICE_URL, "/master/packaging/boxes", request, token), request, token)
+    return await _after_master_save(await proxy_to_service(MASTER_SERVICE_URL, "/master/packaging/boxes", request, token), request, token)
 
 
 @router.put("/packaging/boxes/{box_id}")
 async def update_packaging_box(box_id: str, request: Request, token: str = Depends(get_token)):
-    return _after_master_save(await proxy_to_service(MASTER_SERVICE_URL, f"/master/packaging/boxes/{box_id}", request, token), request, token)
+    return await _after_master_save(await proxy_to_service(MASTER_SERVICE_URL, f"/master/packaging/boxes/{box_id}", request, token), request, token)
 
 
 @router.delete("/packaging/boxes/{box_id}")
 async def delete_packaging_box(box_id: str, request: Request, token: str = Depends(get_token)):
-    return await proxy_to_service(MASTER_SERVICE_URL, f"/master/packaging/boxes/{box_id}", request, token)
+    return await _after_master_save(await proxy_to_service(MASTER_SERVICE_URL, f"/master/packaging/boxes/{box_id}", request, token), request, token)
 
 
 @router.get("/packaging/plastic-sheets")
@@ -518,17 +533,17 @@ async def get_packaging_plastic_sheets(request: Request, token: str = Depends(ge
 
 @router.post("/packaging/plastic-sheets")
 async def create_packaging_plastic_sheet(request: Request, token: str = Depends(get_token)):
-    return _after_master_save(await proxy_to_service(MASTER_SERVICE_URL, "/master/packaging/plastic-sheets", request, token), request, token)
+    return await _after_master_save(await proxy_to_service(MASTER_SERVICE_URL, "/master/packaging/plastic-sheets", request, token), request, token)
 
 
 @router.put("/packaging/plastic-sheets/{plastic_id}")
 async def update_packaging_plastic_sheet(plastic_id: str, request: Request, token: str = Depends(get_token)):
-    return _after_master_save(await proxy_to_service(MASTER_SERVICE_URL, f"/master/packaging/plastic-sheets/{plastic_id}", request, token), request, token)
+    return await _after_master_save(await proxy_to_service(MASTER_SERVICE_URL, f"/master/packaging/plastic-sheets/{plastic_id}", request, token), request, token)
 
 
 @router.delete("/packaging/plastic-sheets/{plastic_id}")
 async def delete_packaging_plastic_sheet(plastic_id: str, request: Request, token: str = Depends(get_token)):
-    return await proxy_to_service(MASTER_SERVICE_URL, f"/master/packaging/plastic-sheets/{plastic_id}", request, token)
+    return await _after_master_save(await proxy_to_service(MASTER_SERVICE_URL, f"/master/packaging/plastic-sheets/{plastic_id}", request, token), request, token)
 
 
 @router.get("/packaging/fadda")
@@ -538,17 +553,17 @@ async def get_packaging_fadda(request: Request, token: str = Depends(get_token))
 
 @router.post("/packaging/fadda")
 async def create_packaging_fadda(request: Request, token: str = Depends(get_token)):
-    return _after_master_save(await proxy_to_service(MASTER_SERVICE_URL, "/master/packaging/fadda", request, token), request, token)
+    return await _after_master_save(await proxy_to_service(MASTER_SERVICE_URL, "/master/packaging/fadda", request, token), request, token)
 
 
 @router.put("/packaging/fadda/{fadda_id}")
 async def update_packaging_fadda(fadda_id: str, request: Request, token: str = Depends(get_token)):
-    return _after_master_save(await proxy_to_service(MASTER_SERVICE_URL, f"/master/packaging/fadda/{fadda_id}", request, token), request, token)
+    return await _after_master_save(await proxy_to_service(MASTER_SERVICE_URL, f"/master/packaging/fadda/{fadda_id}", request, token), request, token)
 
 
 @router.delete("/packaging/fadda/{fadda_id}")
 async def delete_packaging_fadda(fadda_id: str, request: Request, token: str = Depends(get_token)):
-    return await proxy_to_service(MASTER_SERVICE_URL, f"/master/packaging/fadda/{fadda_id}", request, token)
+    return await _after_master_save(await proxy_to_service(MASTER_SERVICE_URL, f"/master/packaging/fadda/{fadda_id}", request, token), request, token)
 
 
 @router.get("/tools")
@@ -558,12 +573,12 @@ async def get_tools(request: Request, token: str = Depends(get_token)):
 
 @router.post("/tools")
 async def create_tool(request: Request, token: str = Depends(get_token)):
-    return await proxy_to_service(MASTER_SERVICE_URL, "/master/tools/", request, token)
+    return await _after_master_save(await proxy_to_service(MASTER_SERVICE_URL, "/master/tools/", request, token), request, token)
 
 
 @router.post("/tools/backfill-from-specs")
 async def backfill_tools_from_specs(request: Request, token: str = Depends(get_token)):
-    return await proxy_to_service(MASTER_SERVICE_URL, "/master/tools/backfill-from-specs", request, token)
+    return await _after_master_save(await proxy_to_service(MASTER_SERVICE_URL, "/master/tools/backfill-from-specs", request, token), request, token)
 
 
 @router.get("/tools/categories")
@@ -603,17 +618,17 @@ async def log_tool_usage(request: Request, token: str = Depends(get_token)):
 
 @router.put("/tools/{tool_id}")
 async def update_tool(tool_id: str, request: Request, token: str = Depends(get_token)):
-    return await proxy_to_service(MASTER_SERVICE_URL, f"/master/tools/{tool_id}", request, token)
+    return await _after_master_save(await proxy_to_service(MASTER_SERVICE_URL, f"/master/tools/{tool_id}", request, token), request, token)
 
 
 @router.post("/tools/{tool_id}/status")
 async def update_tool_status(tool_id: str, request: Request, token: str = Depends(get_token)):
-    return await proxy_to_service(MASTER_SERVICE_URL, f"/master/tools/{tool_id}/status", request, token)
+    return await _after_master_save(await proxy_to_service(MASTER_SERVICE_URL, f"/master/tools/{tool_id}/status", request, token), request, token)
 
 
 @router.delete("/tools/{tool_id}")
 async def delete_tool(tool_id: str, request: Request, token: str = Depends(get_token)):
-    return await proxy_to_service(MASTER_SERVICE_URL, f"/master/tools/{tool_id}", request, token)
+    return await _after_master_save(await proxy_to_service(MASTER_SERVICE_URL, f"/master/tools/{tool_id}", request, token), request, token)
 
 
 # ──────────────────────────────────────────────────────────────────────────

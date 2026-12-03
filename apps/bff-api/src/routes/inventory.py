@@ -36,6 +36,8 @@ def _authoritative_tool_inward_body(body: dict, master: dict) -> dict:
 
 @router.get("/items")
 async def get_items(request: Request, token: str = Depends(get_token)):
+    from src.services.master_items import ensure_plant_synced
+    await ensure_plant_synced(token, request.headers.get("X-Plant-ID"))
     return await proxy_to_service(INVENTORY_SERVICE_URL, "/items/", request, token)
 
 

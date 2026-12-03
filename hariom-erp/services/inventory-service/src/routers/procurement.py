@@ -2225,6 +2225,8 @@ def create_stock_policy(payload: StockPolicyCreate, db: Session = Depends(get_db
     item = db.query(ItemMaster).filter(ItemMaster.id == payload.item_id, ItemMaster.plant_id == plant_id).first()
     if not item:
         raise HTTPException(status_code=404, detail="Material not found")
+    if str(item.active).lower() != "true":
+        raise HTTPException(status_code=409, detail=f"{item.name} is disabled in masters")
     if _enum(item.type) == "RAW_PAPER" and _enum(item.uom) != "KG":
         raise HTTPException(status_code=409, detail="Paper stock policy requires a KG material master")
     latest = db.query(func.coalesce(func.max(StockAlertPolicy.version), 0)).filter(
@@ -2424,6 +2426,8 @@ def create_cost_draft(payload: CostDraftCreate, db: Session = Depends(get_db), p
     item = db.query(ItemMaster).filter(ItemMaster.id == payload.item_id, ItemMaster.plant_id == plant_id).first()
     if not item or _enum(item.type) == "FINISHED_GOOD":
         raise HTTPException(status_code=404, detail="Raw material not found")
+    if str(item.active).lower() != "true":
+        raise HTTPException(status_code=409, detail=f"{item.name} is disabled in masters")
     code, note = reason_input(payload, code_key="change_reason_code", note_keys=("change_reason_note",))
     why = resolve_reason(category="RM_COST_CHANGE", code=code, note=note, plant_id=plant_id, token=token_of(current_user),
                          what="this cost change")

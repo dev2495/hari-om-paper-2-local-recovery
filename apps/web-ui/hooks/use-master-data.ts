@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { masterApi } from "@/lib/api"
+import { invalidateMasterItemSync } from "@/hooks/use-inventory"
 
 // Papers
 export function usePapers(params?: any) {
@@ -18,6 +19,7 @@ export function useCreatePaper() {
         mutationFn: (data: any) => masterApi.createPaper(data),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ["papers"] })
+            invalidateMasterItemSync(queryClient)
         },
     })
 }
@@ -28,6 +30,7 @@ export function useUpdatePaper() {
         mutationFn: ({ id, data }: { id: string; data: any }) => masterApi.updatePaper(id, data),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ["papers"] })
+            invalidateMasterItemSync(queryClient)
         },
     })
 }
@@ -38,6 +41,7 @@ export function useDeletePaper() {
         mutationFn: (id: string) => masterApi.deletePaper(id),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ["papers"] })
+            invalidateMasterItemSync(queryClient)
         },
     })
 }
@@ -59,6 +63,7 @@ export function useCreateAdhesive() {
         mutationFn: (data: any) => masterApi.createAdhesive(data),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ["adhesives"] })
+            invalidateMasterItemSync(queryClient)
         },
     })
 }
@@ -69,6 +74,7 @@ export function useUpdateAdhesive() {
         mutationFn: ({ id, data }: { id: string; data: any }) => masterApi.updateAdhesive(id, data),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ["adhesives"] })
+            invalidateMasterItemSync(queryClient)
         },
     })
 }
@@ -79,6 +85,7 @@ export function useDeleteAdhesive() {
         mutationFn: (id: string) => masterApi.deleteAdhesive(id),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ["adhesives"] })
+            invalidateMasterItemSync(queryClient)
         },
     })
 }
@@ -100,6 +107,7 @@ export function useCreateParchment() {
         mutationFn: (data: any) => masterApi.createParchment(data),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ["parchments"] })
+            invalidateMasterItemSync(queryClient)
         },
     })
 }
@@ -110,6 +118,7 @@ export function useUpdateParchment() {
         mutationFn: ({ id, data }: { id: string; data: any }) => masterApi.updateParchment(id, data),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ["parchments"] })
+            invalidateMasterItemSync(queryClient)
         },
     })
 }
@@ -120,6 +129,7 @@ export function useDeleteParchment() {
         mutationFn: (id: string) => masterApi.deleteParchment(id),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ["parchments"] })
+            invalidateMasterItemSync(queryClient)
         },
     })
 }
@@ -141,6 +151,7 @@ export function useCreateParchmentVendor() {
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ["parchment-vendors"] })
             queryClient.invalidateQueries({ queryKey: ["parchments"] })
+            invalidateMasterItemSync(queryClient)
         },
     })
 }
@@ -152,6 +163,7 @@ export function useUpdateParchmentVendor() {
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ["parchment-vendors"] })
             queryClient.invalidateQueries({ queryKey: ["parchments"] })
+            invalidateMasterItemSync(queryClient)
         },
     })
 }
@@ -163,6 +175,7 @@ export function useDeleteParchmentVendor() {
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ["parchment-vendors"] })
             queryClient.invalidateQueries({ queryKey: ["parchments"] })
+            invalidateMasterItemSync(queryClient)
         },
     })
 }
@@ -504,6 +517,7 @@ export function useCreatePackagingBox() {
         mutationFn: (data: any) => masterApi.createPackagingBox(data),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ["packaging-boxes"] })
+            invalidateMasterItemSync(queryClient)
         },
     })
 }
@@ -514,6 +528,7 @@ export function useUpdatePackagingBox() {
         mutationFn: ({ id, data }: { id: string; data: any }) => masterApi.updatePackagingBox(id, data),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ["packaging-boxes"] })
+            invalidateMasterItemSync(queryClient)
         },
     })
 }
@@ -524,6 +539,7 @@ export function useDeletePackagingBox() {
         mutationFn: (id: string) => masterApi.deletePackagingBox(id),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ["packaging-boxes"] })
+            invalidateMasterItemSync(queryClient)
         },
     })
 }
@@ -545,6 +561,7 @@ export function useCreatePackagingPlasticSheet() {
         mutationFn: (data: any) => masterApi.createPackagingPlasticSheet(data),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ["packaging-plastic-sheets"] })
+            invalidateMasterItemSync(queryClient)
         },
     })
 }
@@ -555,6 +572,7 @@ export function useUpdatePackagingPlasticSheet() {
         mutationFn: ({ id, data }: { id: string; data: any }) => masterApi.updatePackagingPlasticSheet(id, data),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ["packaging-plastic-sheets"] })
+            invalidateMasterItemSync(queryClient)
         },
     })
 }
@@ -565,6 +583,7 @@ export function useDeletePackagingPlasticSheet() {
         mutationFn: (id: string) => masterApi.deletePackagingPlasticSheet(id),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ["packaging-plastic-sheets"] })
+            invalidateMasterItemSync(queryClient)
         },
     })
 }
@@ -586,6 +605,7 @@ export function useCreatePackagingFadda() {
         mutationFn: (data: any) => masterApi.createPackagingFadda(data),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ["packaging-fadda"] })
+            invalidateMasterItemSync(queryClient)
         },
     })
 }
@@ -596,6 +616,7 @@ export function useUpdatePackagingFadda() {
         mutationFn: ({ id, data }: { id: string; data: any }) => masterApi.updatePackagingFadda(id, data),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ["packaging-fadda"] })
+            invalidateMasterItemSync(queryClient)
         },
     })
 }
@@ -606,6 +627,7 @@ export function useDeletePackagingFadda() {
         mutationFn: (id: string) => masterApi.deletePackagingFadda(id),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ["packaging-fadda"] })
+            invalidateMasterItemSync(queryClient)
         },
     })
 }
@@ -689,6 +711,7 @@ export function useCreateTool() {
             queryClient.invalidateQueries({ queryKey: ["tools"] })
             queryClient.invalidateQueries({ queryKey: ["tool-report"] })
             queryClient.invalidateQueries({ queryKey: ["tool-logs"] })
+            invalidateMasterItemSync(queryClient)
         },
     })
 }
@@ -701,6 +724,7 @@ export function useUpdateTool() {
             queryClient.invalidateQueries({ queryKey: ["tools"] })
             queryClient.invalidateQueries({ queryKey: ["tool-report"] })
             queryClient.invalidateQueries({ queryKey: ["tool-logs"] })
+            invalidateMasterItemSync(queryClient)
         },
     })
 }
@@ -713,6 +737,7 @@ export function useUpdateToolStatus() {
             queryClient.invalidateQueries({ queryKey: ["tools"] })
             queryClient.invalidateQueries({ queryKey: ["tool-report"] })
             queryClient.invalidateQueries({ queryKey: ["tool-logs"] })
+            invalidateMasterItemSync(queryClient)
         },
     })
 }
@@ -737,6 +762,7 @@ export function useDeleteTool() {
             queryClient.invalidateQueries({ queryKey: ["tools"] })
             queryClient.invalidateQueries({ queryKey: ["tool-report"] })
             queryClient.invalidateQueries({ queryKey: ["tool-logs"] })
+            invalidateMasterItemSync(queryClient)
         },
     })
 }

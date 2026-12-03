@@ -2411,6 +2411,8 @@ def raise_correction(
         item = db.query(ItemMaster).filter(ItemMaster.id == payload.item_id, ItemMaster.plant_id == str(plant_id)).first()
         if item is None or _enum(item.type) in {"FINISHED_GOOD", "TOOL"}:
             raise HTTPException(status_code=404, detail="Choose a material of this plant.")
+        if str(item.active).lower() != "true":
+            raise HTTPException(status_code=409, detail=f"{item.name} is disabled in masters.")
         location_id = payload.location_id
         if location_id and not db.query(InventoryLocation.id).filter(InventoryLocation.id == location_id, InventoryLocation.plant_id == str(plant_id)).first():
             raise HTTPException(status_code=404, detail="That location is not in this plant.")

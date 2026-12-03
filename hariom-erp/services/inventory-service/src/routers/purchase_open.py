@@ -320,6 +320,8 @@ def _items_for(db: Session, plant_id: str, lines: list[OpenLineIn]) -> dict[str,
         item = items.get(str(line.item_id))
         if item is None:
             raise HTTPException(404, f"Line {index}: the material is not in this plant's materials list.")
+        if str(item.active).lower() != "true":
+            raise HTTPException(409, f"Line {index}: {item.name} is disabled in masters and cannot go on an open PO.")
         if svc._enum(item.type) not in svc.OPEN_PO_ITEM_TYPES or svc._enum(item.uom) != "KG":
             raise HTTPException(422, f"Line {index}: {item.name} cannot go on an open PO. Open POs carry paper and other materials bought by the kg.")
     return items

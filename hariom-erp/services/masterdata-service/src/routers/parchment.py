@@ -97,6 +97,10 @@ def create_vendor(
         models.ParchmentVendor.name == name,
     ).first()
     if existing:
+        if not existing.active:
+            existing.active = True
+            db.commit()
+            db.refresh(existing)
         return existing
 
     model = models.ParchmentVendor(name=name, plant_id=plant_id)
@@ -194,7 +198,13 @@ def get_colors(
 ):
     query = db.query(models.ParchmentColor)
     if not include_inactive:
-        query = query.filter(models.ParchmentColor.active == True)
+        query = query.join(
+            models.ParchmentVendor,
+            models.ParchmentColor.vendor_id == models.ParchmentVendor.id,
+        ).filter(
+            models.ParchmentColor.active == True,
+            models.ParchmentVendor.active == True,
+        )
     query = apply_plant_scope(query, models.ParchmentColor.plant_id, plant_scope)
     if vendor_id:
         query = query.filter(models.ParchmentColor.vendor_id == vendor_id)
@@ -223,6 +233,10 @@ def create_color(
         models.ParchmentColor.plant_id.in_(plant_values),
     ).first()
     if existing:
+        if not existing.active:
+            existing.active = True
+            db.commit()
+            db.refresh(existing)
         return existing
 
     model = models.ParchmentColor(

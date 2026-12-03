@@ -452,9 +452,38 @@ class MasterItemLine(BaseModel):
         return normalized
 
 
+AUTHORITATIVE_MASTER_TYPES = {"RAW_PAPER", "ADHESIVE", "PARCHMENT", "PACKAGING"}
+
+
+class InactiveMasterLine(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    item_code: str = Field(min_length=1, max_length=50)
+    type: str
+
+    @field_validator("type")
+    @classmethod
+    def _type(cls, value: str) -> str:
+        normalized = value.strip().upper()
+        if normalized not in MASTER_ITEM_TYPES:
+            raise ValueError("Invalid material type")
+        return normalized
+
+
 class MasterItemSync(BaseModel):
     model_config = ConfigDict(extra="forbid")
     lines: list[MasterItemLine] = Field(default_factory=list, max_length=3000)
+    inactive_lines: list[InactiveMasterLine] = Field(default_factory=list, max_length=3000)
+    authoritative_types: list[str] = Field(default_factory=list, max_length=20)
+
+    @field_validator("authoritative_types")
+    @classmethod
+    def _auth_types(cls, values: list[str]) -> list[str]:
+        out: list[str] = []
+        for value in values or []:
+            normalized = str(value or "").strip().upper()
+            if normalized in AUTHORITATIVE_MASTER_TYPES and normalized not in out:
+                out.append(normalized)
+        return out
 
 
 @router.post("/sync-from-masters")
@@ -464,10 +493,13 @@ def sync_items_from_masters(
     plant_id: str = Depends(get_current_plant),
     current_user: dict = Depends(require_role(MASTER_SYNC_ROLES)),
 ):
-    """Every master record (paper, adhesive, parchment colour, packing, tool) is a material the
-    plant can buy, receive and issue. Create the stock item for any master that has none in this
-    plant, matched by code. Existing items are never changed; a code already used by another
-    material type is reported, not overwritten."""
+    """Keep inventorydb.item_master strictly in step with active/disabled masterdb records.
+
+    - Active masters: create missing stock items, reactivate previously disabled items, refresh name/nominals.
+    - Disabled masters (inactive_lines) and absent records in authoritative_types (RAW_PAPER, ADHESIVE,
+      PARCHMENT, PACKAGING): soft-deactivate (active = 'false') so disabled duplicates never leak into
+      Opening Stock, PO, GRN, Issue, QC tolerances or Excel templates, while preserving historical records.
+    """
     # Pages and master saves may call this at the same moment: one sync per plant at a time.
     db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": f"item-master-sync:{plant_id}"})
     existing = {
@@ -475,6 +507,8 @@ def sync_items_from_masters(
         for row in db.query(ItemMaster).filter(ItemMaster.plant_id == plant_id).all()
     }
     created: list[str] = []
+    deactivated: list[str] = []
+    reactivated: list[str] = []
     conflicts: list[dict[str, str]] = []
     seen: set[str] = set()
     refreshed = 0
@@ -490,6 +524,14 @@ def sync_items_from_masters(
             if current_type != line.type:
                 conflicts.append({"item_code": code, "existing_type": current_type, "master_type": line.type})
                 continue
+            was_inactive = str(current.active).lower() == "false"
+            if was_inactive:
+                current.active = "true"
+                reactivated.append(current.item_code)
+            next_name = line.name.strip()
+            name_changed = bool(next_name and next_name != (current.name or "").strip())
+            if name_changed:
+                current.name = next_name
             # The master stays the source of its own QC values: keys it supplies follow it; values
             # typed in Masters for checks the master has no field for are kept. A group set in
             # Masters is never replaced.
@@ -513,8 +555,8 @@ def sync_items_from_masters(
                 if not has_tx:
                     current.uom = line.uom.upper()
                     uom_migrated = True
-            if merged != nominals or group_changed or mode_migrated or uom_migrated:
-                current.qc_nominals = merged
+            if merged != nominals or group_changed or mode_migrated or uom_migrated or was_inactive or name_changed:
+                current.qc_nominals = merged or None
                 if group_changed:
                     current.material_group = line.group.strip()
                 db.flush()
@@ -548,8 +590,42 @@ def sync_items_from_masters(
         materialize_item(db, item, actor=current_user.get("sub") or "masters", reason="Created from master")
         existing[key] = item
         created.append(code)
+
+    # Soft-deactivate any explicitly disabled master whose code is not backed by an active twin.
+    for inactive in payload.inactive_lines:
+        key = inactive.item_code.strip().upper()
+        if not key or key in seen:
+            continue
+        current = existing.get(key)
+        if current is None:
+            continue
+        current_type = current.type.value if hasattr(current.type, "value") else str(current.type)
+        if current_type == inactive.type and str(current.active).lower() != "false":
+            current.active = "false"
+            deactivated.append(current.item_code)
+
+    # For authoritative master-owned types (papers, adhesives, parchments, packaging), any stock item
+    # not present among active masters (e.g. disabled earlier, renamed code, legacy vendor-less parchment)
+    # is soft-deactivated so it can never leak into selection lists.
+    auth_types = set(payload.authoritative_types or [])
+    if auth_types:
+        for key, current in existing.items():
+            if key in seen:
+                continue
+            current_type = current.type.value if hasattr(current.type, "value") else str(current.type)
+            if current_type in auth_types and str(current.active).lower() != "false":
+                current.active = "false"
+                deactivated.append(current.item_code)
+
     db.commit()
-    return {"created": created, "refreshed": refreshed, "conflicts": conflicts, "checked": len(seen)}
+    return {
+        "created": created,
+        "refreshed": refreshed,
+        "deactivated": deactivated,
+        "reactivated": reactivated,
+        "conflicts": conflicts,
+        "checked": len(seen),
+    }
 
 
 class FinishedGoodForSpec(BaseModel):

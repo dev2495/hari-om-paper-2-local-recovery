@@ -1,7 +1,7 @@
 "use client"
 
 import { type FormEvent, useEffect, useMemo, useState } from "react"
-import { Pencil, Plus, PowerOff, Ruler, SwatchBook, Tags } from "lucide-react"
+import { Pencil, Plus, PowerOff, RotateCcw, Ruler, SwatchBook, Tags } from "lucide-react"
 
 import { CrudTable } from "@/components/common/crud-table"
 import { MastersNav } from "@/components/master/masters-nav"
@@ -97,8 +97,14 @@ export default function ParchmentsPage() {
       (vendors || []).map((vendor: any) => ({
         id: String(vendor.id),
         name: String(vendor.name),
+        active: vendor.active !== false,
       })),
     [vendors],
+  )
+
+  const activeVendorOptions = useMemo(
+    () => vendorOptions.filter((vendor: any) => vendor.active),
+    [vendorOptions],
   )
 
   const activeColors = useMemo(
@@ -159,24 +165,29 @@ export default function ParchmentsPage() {
                 No companies yet. Add the parchment companies first, then add the actual sub parchments under each one.
               </div>
             ) : (
-              vendorOptions.map((vendor) => {
-                const count = activeColors.filter((row: any) => row.vendor_id === vendor.id).length
+              vendorOptions.map((vendor: any) => {
+                const count = activeColors.filter((row: any) => row.vendor_id === vendor.id && row.active !== false).length
                 return (
-                  <div key={vendor.id} className="rounded-lg border border-border bg-card px-3 py-3">
+                  <div key={vendor.id} className={`rounded-lg border border-border px-3 py-3 ${vendor.active ? "bg-card" : "bg-muted/50 opacity-75"}`}>
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="truncate text-[14px] font-semibold text-foreground">{vendor.name}</p>
-                        <p className="mt-0.5 text-[12.5px] text-muted-foreground">{count} colour{count === 1 ? "" : "s"}</p>
+                        <div className="flex items-center gap-1.5">
+                          <p className="truncate text-[14px] font-semibold text-foreground">{vendor.name}</p>
+                          {!vendor.active ? <span className="rounded-full bg-muted px-2 py-0.5 text-[10.5px] font-semibold text-muted-foreground ring-1 ring-border">Disabled</span> : null}
+                        </div>
+                        <p className="mt-0.5 text-[12.5px] text-muted-foreground">{count} active colour{count === 1 ? "" : "s"}</p>
                       </div>
                       <div className="flex gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setBandTarget({ materialType: "PARCHMENT", scope: "GROUP", scopeKey: vendor.name, title: vendor.name, subtitle: "Company — applies to all its colours unless a colour sets its own" })}
-                          className="inline-flex h-8 items-center gap-1 rounded-lg border border-signal-cyan-line bg-signal-cyan-soft px-2 text-[12px] font-semibold text-signal-cyan-ink"
-                          title="Inward QC band for this company"
-                        >
-                          <Ruler className="h-3.5 w-3.5" />QC band
-                        </button>
+                        {vendor.active ? (
+                          <button
+                            type="button"
+                            onClick={() => setBandTarget({ materialType: "PARCHMENT", scope: "GROUP", scopeKey: vendor.name, title: vendor.name, subtitle: "Company — applies to all its colours unless a colour sets its own" })}
+                            className="inline-flex h-8 items-center gap-1 rounded-lg border border-signal-cyan-line bg-signal-cyan-soft px-2 text-[12px] font-semibold text-signal-cyan-ink"
+                            title="Inward QC band for this company"
+                          >
+                            <Ruler className="h-3.5 w-3.5" />QC band
+                          </button>
+                        ) : null}
                         <button
                           type="button"
                           onClick={() => {
@@ -189,23 +200,43 @@ export default function ParchmentsPage() {
                         >
                           <Pencil className="h-4 w-4" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            setCompanyError(null)
-                            try {
-                              await deleteVendor.mutateAsync(vendor.id)
-                            } catch (error: any) {
-                              setCompanyError(error?.response?.data?.detail || error?.message || "Company removal failed.")
-                            }
-                          }}
-                          disabled={count > 0 || deleteVendor.isPending}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground hover:border-signal-amber-line hover:text-signal-amber-ink disabled:cursor-not-allowed disabled:opacity-45"
-                          title={count > 0 ? "Remove sub parchments before removing this company" : "Disable company"}
-                          aria-label={count > 0 ? "Company has linked sub parchments" : "Disable company"}
-                        >
-                          <PowerOff className="h-4 w-4" />
-                        </button>
+                        {vendor.active ? (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setCompanyError(null)
+                              try {
+                                await deleteVendor.mutateAsync(vendor.id)
+                              } catch (error: any) {
+                                setCompanyError(error?.response?.data?.detail || error?.message || "Company removal failed.")
+                              }
+                            }}
+                            disabled={count > 0 || deleteVendor.isPending}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground hover:border-signal-amber-line hover:text-signal-amber-ink disabled:cursor-not-allowed disabled:opacity-45"
+                            title={count > 0 ? "Disable active sub parchments before disabling this company" : "Disable company"}
+                            aria-label={count > 0 ? "Company has linked active sub parchments" : "Disable company"}
+                          >
+                            <PowerOff className="h-4 w-4" />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              setCompanyError(null)
+                              try {
+                                await updateVendor.mutateAsync({ id: vendor.id, data: { active: true } })
+                              } catch (error: any) {
+                                setCompanyError(error?.response?.data?.detail || error?.message || "Company reactivation failed.")
+                              }
+                            }}
+                            disabled={updateVendor.isPending}
+                            className="inline-flex h-8 items-center gap-1 rounded-lg border border-signal-emerald-line bg-card px-2 text-[12px] font-semibold text-signal-emerald-ink hover:bg-signal-emerald-soft"
+                            title="Reactivate company"
+                            aria-label="Reactivate company"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />Reactivate
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -228,7 +259,7 @@ export default function ParchmentsPage() {
           onAdd={(data) => createColor.mutateAsync(data)}
           onEdit={(id, data) => updateColor.mutateAsync({ id, data })}
           onDelete={(id) => deleteColor.mutate(id)}
-          FormComponent={(props) => <ParchmentForm {...props} vendorOptions={vendorOptions} />}
+          FormComponent={(props) => <ParchmentForm {...props} vendorOptions={activeVendorOptions} />}
           qcBand={(row) => row?.vendor_name && row?.color_name ? {
             materialType: "PARCHMENT", scope: "SUBGROUP", scopeKey: `${row.vendor_name}||${row.color_name}`, title: `${row.color_name} · ${row.vendor_name}`,
             subtitle: "Colour — overrides the company band",
