@@ -165,9 +165,19 @@ export function SourcesDrawer({ item, view, plantId, onClose }: { item: MonthEnd
                     {data.spec.rows.map((row) => (
                       <li key={`${row.job_card_id}-${row.posted_on}`} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2.5 text-[13px]">
                         <div className="min-w-0">
-                          <Link href={`/production/job-cards/${row.job_card_id}`} className="-my-1 inline-flex min-h-[44px] min-w-[44px] items-center font-semibold text-primary hover:underline sm:my-0 sm:min-h-0 sm:min-w-0">
-                            {row.job_card_no || "Job card"}
-                          </Link>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Link href={`/production/job-cards/${row.job_card_id}`} className="-my-1 inline-flex min-h-[44px] min-w-[44px] items-center font-semibold text-primary hover:underline sm:my-0 sm:min-h-0 sm:min-w-0">
+                              {row.job_card_no || "Job card"}
+                            </Link>
+                            {view.close?.status !== "APPROVED" && view.count && ["DRAFT", "SUBMITTED"].includes(String(view.count.status || "").toUpperCase()) ? (
+                              <Link
+                                href={`/production/job-cards/${row.job_card_id}?tab=log&editLog=1`}
+                                className="inline-flex items-center rounded-full border border-signal-amber-line bg-signal-amber-soft/70 px-2 py-0.5 text-[11px] font-semibold text-signal-amber-ink hover:underline"
+                              >
+                                Review / edit log
+                              </Link>
+                            ) : null}
+                          </div>
                           <p className="text-[12px] text-muted-foreground">
                             {STAGE_WORDS[String(row.stage || "")] || "Closed"} on {dayText(row.posted_on)} · {qty(row.good_qty, "pcs good")}
                             {row.product_code ? ` · ${row.product_code}` : ""}

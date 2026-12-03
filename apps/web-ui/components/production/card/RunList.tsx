@@ -7,13 +7,14 @@
 // run keeps its revision history; a closed card shows its runs read-only. A table on a wide screen, one
 // card per run on a phone or narrow screen.
 
-import { CheckCircle2, Clock3, Flag, History, Pencil, Send, X } from "lucide-react"
+import { CheckCircle2, Clock3, FileEdit, Flag, History, Lock, Pencil, Send, X } from "lucide-react"
 import { useMemo, useState } from "react"
 
 import { ReasonPicker, useReasonChoice } from "@/components/reasons"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { cn } from "@/lib/utils"
+import type { EntryEditEligibility } from "@/lib/job-card-edits"
 import { errorText } from "@/lib/season-api"
 import { useCardMasters, useCardMutation, useEntryApi, useStableCommand } from "./data"
 import { clockOf, flagText, fmt, rejectReasonText, runDay, runNo, runQcState, savedRunPlanMatch, shiftLabel, stageLabel, stageParameters, stampLabel, toneClass, useCardRoles, type RunQcState } from "./model"
@@ -68,6 +69,9 @@ export function RunRows({
   layout = "auto",
   onEdit,
   onQc,
+  editEligibilityByEntryId,
+  isOwner = false,
+  onRequestEdit,
   readOnly = false,
   emptyText = "No runs logged yet.",
 }: {
@@ -80,6 +84,9 @@ export function RunRows({
   layout?: "auto" | "list"
   onEdit?: (entry: any) => void
   onQc?: (entry: any) => void
+  editEligibilityByEntryId?: Map<string, EntryEditEligibility>
+  isOwner?: boolean
+  onRequestEdit?: (entry: any) => void
   /** A closed (completed or cancelled) card: no Submit or Void on its runs (Edit and QC follow onEdit / onQc). */
   readOnly?: boolean
   emptyText?: string
@@ -188,6 +195,39 @@ export function RunRows({
             <Pencil className="h-3.5 w-3.5" />
           </Button>
         ) : null}
+        {e.status === "SUBMITTED" && e.kind !== "QC_ONLY" && onRequestEdit ? (() => {
+          const elig = editEligibilityByEntryId?.get(String(e.id))
+          if (elig?.eligible) {
+            return (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-11 min-h-11 px-2.5 text-[11.5px] sm:h-8 sm:min-h-0"
+                onClick={() => onRequestEdit(e)}
+                title={
+                  elig.window_type === "OPEN_STOCK_COUNT"
+                    ? `Editable while Month-End Stock Count (${elig.stock_count?.count_no || elig.stock_count?.month}) is OPEN`
+                    : `Editable inside 7-day window (${elig.days_remaining}d left)`
+                }
+                data-testid={`run-request-edit-${e.entry_no}${suffix}`}
+              >
+                <FileEdit className="h-3.5 w-3.5" />
+                {isOwner ? "Edit log" : "Request edit"}
+              </Button>
+            )
+          }
+          if (elig?.lock_reason) {
+            return (
+              <span
+                className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-[10.5px] text-muted-foreground"
+                title={elig.lock_reason}
+              >
+                <Lock className="h-2.5 w-2.5" /> Locked
+              </span>
+            )
+          }
+          return null
+        })() : null}
         {e.status !== "VOID" && canSubmit && !readOnly && state?.status !== "COMPLETED" ? (
           <Button size="icon" variant="ghost" className="h-11 min-h-11 w-11 min-w-11 sm:h-8 sm:min-h-0 sm:w-8 sm:min-w-0" disabled={mutation.isPending} onClick={() => voidRun(e)} title="Void this run (reason required)" aria-label={`Void ${runNo(e)}`} data-testid={`run-void-${e.entry_no}${suffix}`}>
             <X className="h-3.5 w-3.5" />

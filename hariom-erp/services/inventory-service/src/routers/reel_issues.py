@@ -21,9 +21,15 @@ from ..models import (
     ReelScanEventType,
     ReelScanSource,
     ReelStatus,
+    ReferenceType,
+    StockBatch,
+    StockTransaction,
+    TrackingMode,
+    TransactionType,
 )
+from sqlalchemy import func
 from ..services.books import assert_books_open
-from ..services.issue_backdate import IssuedFor, check_reel_ready, issue_business_moment, ready_by, resolve_issue_moment, shift_rank
+from ..services.issue_backdate import IssuedFor, batch_inward_day, check_reel_ready, issue_business_moment, ready_by, resolve_issue_moment, shift_rank
 from ..services.shift_rule import floor_shift_now
 from ..utils.audit_client import emit_audit_event
 from ..utils.auth import get_current_plant, get_current_plant_scope, get_current_user, require_role
@@ -487,6 +493,127 @@ def issue_parchment_by_weight(
     moment = resolve_issue_moment(payload.issued_for, current_user)
     floor = moment.floor
     assert_books_open(db, plant_id, floor.business_date)
+
+    # New Colour+Vendor parchment items use BULK tracking (StockBatch); cleanly delegate FIFO kg issue here
+    # so any legacy caller hitting /reel-issues/by-weight works seamlessly instead of finding 0 PaperReels.
+    tracking_val = item.tracking_mode.value if hasattr(item.tracking_mode, "value") else str(item.tracking_mode or "").upper()
+    if tracking_val == TrackingMode.BULK.value:
+        ext_prefix = f"WISSUE:{payload.request_id}:" if payload.request_id else None
+        if ext_prefix:
+            prev_txns = (
+                db.query(StockTransaction)
+                .filter(StockTransaction.plant_id == str(plant_id), StockTransaction.external_ref.like(f"{ext_prefix}%"))
+                .order_by(StockTransaction.created_at.asc())
+                .all()
+            )
+            if prev_txns:
+                issued_prev = round(sum(abs(float(t.qty_change or 0.0)) for t in prev_txns), 3)
+                avail_now = round(
+                    float(
+                        db.query(func.coalesce(func.sum(StockTransaction.qty_change), 0.0))
+                        .join(StockBatch, StockBatch.id == StockTransaction.batch_id)
+                        .filter(
+                            StockBatch.plant_id == str(plant_id),
+                            StockBatch.item_id == item.id,
+                            StockBatch.stock_status.in_(sorted(ISSUABLE_STOCK_STATUSES)),
+                        )
+                        .scalar()
+                        or 0.0
+                    ),
+                    3,
+                )
+                return {
+                    "item_id": str(item.id), "item_code": item.item_code, "item_name": item.name, "uom": "KG",
+                    "issued_kg": issued_prev, "available_after_kg": max(0.0, avail_now), "shift": floor.shift,
+                    "issue_date": floor.business_date.isoformat(), "shift_label": floor.label,
+                    "issued_at": floor.at_utc.isoformat(), "entered_at": moment.entered_at.isoformat(),
+                    "backdated": moment.backdated, "backdated_by": moment.backdated_by,
+                    "coils": [{"issue_id": str(t.id), "reel_code": str(t.batch_id or ""), "issued_kg": round(abs(float(t.qty_change or 0.0)), 3), "left_kg": None} for t in prev_txns],
+                    "idempotent": True,
+                    "message": f"{issued_prev:g} kg of {item.name} already issued to the floor (idempotent).",
+                }
+        batches = (
+            db.query(StockBatch)
+            .filter(
+                StockBatch.plant_id == str(plant_id),
+                StockBatch.item_id == item.id,
+                StockBatch.stock_status.in_(sorted(ISSUABLE_STOCK_STATUSES)),
+            )
+            .order_by(StockBatch.created_at.asc())
+            .with_for_update()
+            .all()
+        )
+        if moment.backdated and batches:
+            ready_ids = {b.id for b in ready_by(db, "BATCH", batches, moment, lambda b: batch_inward_day(db, b))}
+            batches = [b for b in batches if b.id in ready_ids]
+        avail_pairs: list[tuple[StockBatch, float]] = []
+        for b in batches:
+            bal = round(
+                float(
+                    db.query(func.coalesce(func.sum(StockTransaction.qty_change), 0.0))
+                    .filter(StockTransaction.batch_id == b.id, StockTransaction.plant_id == str(plant_id))
+                    .scalar()
+                    or 0.0
+                ),
+                3,
+            )
+            if bal > 0.0005:
+                avail_pairs.append((b, bal))
+        try:
+            plan = plan_weight_issue([(str(b.id), bal) for b, bal in avail_pairs], payload.qty_kg)
+        except ValueError as exc:
+            when = f" on {floor.label}" if moment.backdated else ""
+            raise HTTPException(status_code=400, detail=f"{item.name}{when}: {exc}") from exc
+        by_batch_id = {str(b.id): (b, bal) for b, bal in avail_pairs}
+        touched_bulk = []
+        ref_id = uuid.uuid4()
+        for idx, (bid, take) in enumerate(plan, start=1):
+            b, bal = by_batch_id[bid]
+            left = round(max(0.0, bal - take), 3)
+            tx = StockTransaction(
+                item_id=item.id,
+                batch_id=b.id,
+                transaction_type=TransactionType.ISSUE_PRODUCTION,
+                qty_change=-take,
+                reference_type=ReferenceType.PRODUCTION_JOB,
+                reference_id=ref_id,
+                plant_id=str(plant_id),
+                location_id=b.location_id,
+                stock_status=b.stock_status,
+                effective_date=floor.business_date,
+                external_ref=f"{ext_prefix}{idx}"[:120] if ext_prefix else None,
+                movement_metadata={
+                    "reason_code": "FLOOR_ISSUE",
+                    "issue_mode": "BY_WEIGHT_BULK",
+                    "destination": "FLOOR",
+                    "shift": floor.shift,
+                    "notes": payload.notes,
+                    "issued_by": current_user.get("sub"),
+                    **moment.metadata(),
+                },
+            )
+            db.add(tx)
+            db.flush()
+            touched_bulk.append({
+                "issue_id": str(tx.id),
+                "reel_code": (b.inward_metadata or {}).get("amigo_no") or b.batch_no,
+                "issued_kg": take,
+                "left_kg": left,
+            })
+        db.commit()
+        issued = round(sum(r["issued_kg"] for r in touched_bulk), 3)
+        total_before = sum(bal for _, bal in avail_pairs)
+        available_after = round(max(0.0, total_before - issued), 3)
+        return {
+            "item_id": str(item.id), "item_code": item.item_code, "item_name": item.name, "uom": "KG",
+            "issued_kg": issued, "available_after_kg": available_after, "shift": floor.shift,
+            "issue_date": floor.business_date.isoformat(), "shift_label": floor.label,
+            "issued_at": floor.at_utc.isoformat(), "entered_at": moment.entered_at.isoformat(),
+            "backdated": moment.backdated, "backdated_by": moment.backdated_by,
+            "coils": touched_bulk, "idempotent": False,
+            "message": f"{issued:g} kg of {item.name} issued to the floor · {floor.label}. {available_after:g} kg left in stock.",
+        }
+
     coils = (
         db.query(PaperReel)
         .filter(

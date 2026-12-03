@@ -177,3 +177,45 @@ class BoxLabelPrint(Base):
     printed_by_roles = Column(String(300))
     printed_at = Column(DateTime, nullable=False, default=datetime.utcnow, index=True)
     __table_args__ = (CheckConstraint("from_seq>=1 AND to_seq>=from_seq", "ck_box_label_print_range"),)
+
+
+class JobCardEditRequest(Base):
+    """Owner-governed edit request for submitted Job Card StageEntry log rows.
+
+    Editable ONLY inside two strict windows while the entry's month books are OPEN:
+      1. WITHIN_7_DAYS    — within 7 calendar days of saving/submitting the entry.
+      2. OPEN_STOCK_COUNT — re-opened while a MONTH_END Stock Count for that month is DRAFT/SUBMITTED.
+    Supports single-entry edits AND bundled multi-stage edits (Winder -> Oven -> Process) approved atomically.
+    """
+    __tablename__ = "job_card_edit_requests"
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    plant_id = Column(UUID(as_uuid=True), nullable=False, index=True)
+    job_card_id = Column(UUID(as_uuid=True), ForeignKey("job_cards.id"), nullable=False, index=True)
+    job_card_no = Column(String(48))
+    window_type = Column(String(30), nullable=False)  # WITHIN_7_DAYS | OPEN_STOCK_COUNT
+    stock_count_session_id = Column(UUID(as_uuid=True), nullable=True)
+    stock_count_no = Column(String(60), nullable=True)
+    stock_count_month = Column(String(10), nullable=True)
+    status = Column(String(24), nullable=False, default="PENDING_OWNER", index=True)
+    entry_ids = Column(JSONB, nullable=False, default=list)
+    stages = Column(JSONB, nullable=False, default=list)
+    before_snapshot = Column(JSONB, nullable=False, default=list)
+    proposed_patches = Column(JSONB, nullable=False, default=list)
+    impact_preview = Column(JSONB, nullable=False, default=dict)
+    execution_result = Column(JSONB, nullable=True)
+    reason_code = Column(String(40), nullable=True)
+    reason_label = Column(String(200), nullable=True)
+    reason_note = Column(Text, nullable=False)
+    owner_direct = Column(Boolean, nullable=False, default=False)
+    requested_by = Column(String(200), nullable=False)
+    requested_by_name = Column(String(200), nullable=True)
+    requested_by_role = Column(String(60), nullable=True)
+    requested_at = Column(DateTime, nullable=False, default=datetime.utcnow, index=True)
+    decided_by = Column(String(200), nullable=True)
+    decided_by_name = Column(String(200), nullable=True)
+    decided_at = Column(DateTime, nullable=True)
+    decision_note = Column(Text, nullable=True)
+    __table_args__ = (
+        CheckConstraint("status IN ('PENDING_OWNER','APPROVED','REJECTED','CANCELLED')", "ck_job_card_edit_req_status"),
+        CheckConstraint("window_type IN ('WITHIN_7_DAYS','OPEN_STOCK_COUNT')", "ck_job_card_edit_req_window"),
+    )

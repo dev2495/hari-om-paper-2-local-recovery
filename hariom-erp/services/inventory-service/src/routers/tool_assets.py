@@ -8,7 +8,20 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import InventoryLocation, ToolAsset, ToolAssetAssignment, ToolAssetEvent, ToolReceipt
+from ..models import (
+    InventoryLocation,
+    ItemMaster,
+    ItemType,
+    ReferenceType,
+    StockBatch,
+    StockTransaction,
+    ToolAsset,
+    ToolAssetAssignment,
+    ToolAssetEvent,
+    ToolReceipt,
+    TransactionType,
+)
+from ..services.books import ist_today
 from ..services.labels import scan_url
 from ..utils.auth import get_current_plant, get_current_plant_scope, require_role
 
@@ -583,6 +596,88 @@ def scrap_tool(asset_id: str, payload: ToolAction, db: Session = Depends(get_db)
     asset.status = "SCRAP"
     asset.retired_at = datetime.utcnow()
     _event(db, asset, "SCRAP", current_user, from_status=old_status, to_status="SCRAP", metadata={"notes": payload.notes})
+    # Keep StockBatch balance synced with active physical ToolAssets (-1 PCS, idempotent per asset).
+    scrap_ref = f"TOOL-SCRAP:{asset.id}"[:120]
+    already_posted = (
+        db.query(StockTransaction.id)
+        .filter(StockTransaction.plant_id.in_(_plant_values(plant_id)), StockTransaction.external_ref == scrap_ref)
+        .first()
+    )
+    if not already_posted:
+        snap = asset.attribute_snapshot if isinstance(asset.attribute_snapshot, dict) else {}
+        item_code_snap = str(snap.get("item_code") or "").strip().upper()
+        tool_item = None
+        if item_code_snap:
+            tool_item = (
+                db.query(ItemMaster)
+                .filter(
+                    ItemMaster.plant_id.in_(_plant_values(plant_id)),
+                    ItemMaster.type == ItemType.TOOL,
+                    func.upper(ItemMaster.item_code) == item_code_snap,
+                )
+                .first()
+            )
+        if tool_item is None and asset.tool_definition_id is not None:
+            tool_item = (
+                db.query(ItemMaster)
+                .filter(
+                    ItemMaster.plant_id.in_(_plant_values(plant_id)),
+                    ItemMaster.type == ItemType.TOOL,
+                    ItemMaster.id == asset.tool_definition_id,
+                )
+                .first()
+            )
+        if tool_item is None and asset.definition_name:
+            tool_item = (
+                db.query(ItemMaster)
+                .filter(
+                    ItemMaster.plant_id.in_(_plant_values(plant_id)),
+                    ItemMaster.type == ItemType.TOOL,
+                    func.upper(ItemMaster.name) == str(asset.definition_name).strip().upper(),
+                )
+                .first()
+            )
+        if tool_item is not None:
+            batches = (
+                db.query(StockBatch)
+                .filter(StockBatch.item_id == tool_item.id, StockBatch.plant_id == tool_item.plant_id)
+                .order_by(StockBatch.created_at.asc())
+                .all()
+            )
+            target_batch = None
+            for b in batches:
+                bal = float(
+                    db.query(func.coalesce(func.sum(StockTransaction.qty_change), 0.0))
+                    .filter(StockTransaction.batch_id == b.id, StockTransaction.plant_id == tool_item.plant_id)
+                    .scalar()
+                    or 0.0
+                )
+                if bal >= 1.0 - 1e-6:
+                    target_batch = b
+                    break
+            if target_batch is not None:
+                db.add(
+                    StockTransaction(
+                        item_id=tool_item.id,
+                        batch_id=target_batch.id,
+                        transaction_type=TransactionType.ADJUSTMENT,
+                        qty_change=-1.0,
+                        reference_type=ReferenceType.ADJUSTMENT,
+                        reference_id=asset.id,
+                        plant_id=str(tool_item.plant_id),
+                        location_id=target_batch.location_id or asset.location_id,
+                        stock_status="SCRAP",
+                        effective_date=ist_today(),
+                        external_ref=scrap_ref,
+                        movement_metadata={
+                            "source": "TOOL_SCRAP",
+                            "asset_id": str(asset.id),
+                            "asset_no": asset.asset_no,
+                            "notes": payload.notes,
+                            "scrapped_by": _actor(current_user),
+                        },
+                    )
+                )
     db.commit()
     return _asset_payload(asset)
 

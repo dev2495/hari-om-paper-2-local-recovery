@@ -340,3 +340,5 @@ app.include_router(_analytics_feed.router)
 app.include_router(number_series.router)
 from .routers import fg_audit as _fg_audit  # noqa: E402
 app.include_router(_fg_audit.router)
+from .routers import job_card_edits as _job_card_edits  # noqa: E402
+app.include_router(_job_card_edits.router)

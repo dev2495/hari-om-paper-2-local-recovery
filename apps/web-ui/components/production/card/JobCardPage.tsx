@@ -8,7 +8,7 @@
 
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
-import { Camera, CheckCircle2, ClipboardCheck, ClipboardList, Copy, Download, Flag, History, Lock, Printer, QrCode, Scissors, Smartphone, Wrench } from "lucide-react"
+import { Camera, CheckCircle2, ClipboardCheck, ClipboardList, Copy, Download, FileEdit, Flag, History, Lock, Printer, QrCode, Scissors, Smartphone, Wrench } from "lucide-react"
 import { QRCodeSVG } from "qrcode.react"
 import { useCallback, useEffect, useMemo, useState } from "react"
 
@@ -22,6 +22,7 @@ import { useJobCardLifecycle } from "@/hooks/use-lifecycle"
 import { usePlanningJobCard } from "@/hooks/use-production"
 import { buildProductionEntryUrl } from "@/lib/app-url"
 import { NOT_LINKED_MESSAGE, scopedStageGate } from "@/lib/floor-scope"
+import { useJobCardEditEligibility, type EntryEditEligibility } from "@/lib/job-card-edits"
 import { cn } from "@/lib/utils"
 import JobCardDocument from "../JobCardDocument"
 import { CardPlanPanel } from "../CardPlanPanel"
@@ -32,6 +33,7 @@ import { WholeCardEntryForm } from "../WholeCardEntryForm"
 import { CloseStageDialog, closeBlockedReason } from "./CloseStageDialog"
 import { useAllStageEntries, useCardFlow, useCardHistory, useCardMasters, useCardMutation, useCardPlan, useEntryApi, useStableCommand } from "./data"
 import { EntrySheet } from "./EntrySheet"
+import { LogEditRequestModal } from "./LogEditRequestModal"
 import { LogOutputForm } from "./LogOutputForm"
 import { LogQcForm } from "./LogQcForm"
 import { RunRows } from "./RunList"
@@ -226,6 +228,28 @@ export function JobCardPage({ jobCardId }: { jobCardId: string }) {
   const [phoneLink, setPhoneLink] = useState(false)
   const [reopening, setReopening] = useState<string | null>(null)
   const [wholeCard, setWholeCard] = useState(false)
+  const [logEditTarget, setLogEditTarget] = useState<{ open: boolean; entry: any | null }>({ open: false, entry: null })
+  const editEligibility = useJobCardEditEligibility(
+    card?.id ? String(card.id) : null,
+    card?.plant_id ? String(card.plant_id) : null,
+    Boolean(card?.id) && isV2,
+  )
+  const editEligibilityMap = useMemo(() => {
+    const map = new Map<string, EntryEditEligibility>()
+    for (const row of editEligibility.data?.entries || []) map.set(row.entry_id, row)
+    return map
+  }, [editEligibility.data])
+  const pendingEditRequests = useMemo(
+    () => (editEligibility.data?.requests || []).filter((r) => r.status === "PENDING_OWNER"),
+    [editEligibility.data],
+  )
+  useEffect(() => {
+    if (searchParams?.get("editLog") === "1" && isV2 && (editEligibility.data?.eligible_count || 0) > 0 && !logEditTarget.open) {
+      setTabState("log")
+      setLogEditTarget({ open: true, entry: null })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, isV2, editEligibility.data?.eligible_count])
   // Deep link from the floor or a notification: ?log=output|qc opens that form once (only what the card
   // and the role allow).
   useEffect(() => {
@@ -555,6 +579,19 @@ export function JobCardPage({ jobCardId }: { jobCardId: string }) {
                 <h3 className="text-[14px] font-semibold">Output log</h3>
                 <span className="hidden text-[12px] text-muted-foreground sm:inline">every run, who / when / machine, made · good · rejected, QC state and plan match</span>
                 <div className="ml-auto flex flex-wrap gap-2">
+                  {(editEligibility.data?.eligible_count || 0) > 0 && !cancelled ? (
+                    <Button
+                      size="sm"
+                      className="min-h-11 sm:min-h-0"
+                      variant="outline"
+                      onClick={() => setLogEditTarget({ open: true, entry: null })}
+                      title="Edit 1 or multiple submitted runs (Owner-approved · 7-day or Open Month-End Stock Count window)"
+                      data-testid="action-edit-submitted-logs"
+                    >
+                      <FileEdit className="h-3.5 w-3.5" />
+                      {editEligibility.data?.is_owner ? "Edit logs" : "Request log edit"}
+                    </Button>
+                  ) : null}
                   <Button size="sm" className="min-h-11 sm:min-h-0" variant="outline" disabled={!logEntries.length} onClick={() => void exportRuns()}>
                     <Download className="h-3.5 w-3.5" /> Export
                   </Button>
@@ -582,7 +619,17 @@ export function JobCardPage({ jobCardId }: { jobCardId: string }) {
                 ))}
                 {drafts.length ? <span className="ml-auto self-center text-[12px] text-muted-foreground">Runs with the supervisor count once submitted</span> : null}
               </div>
-              {all.isLoading ? <p className="px-4 py-8 text-center text-[13px] text-muted-foreground">Loading runs…</p> : <RunRows card={card} flow={flow.data} entries={logEntries} planRuns={plan.data?.runs} showStage={logStage === "ALL"} onEdit={cardOpen ? (entry) => openOutput(entry.stage, entry) : undefined} onQc={!cancelled ? (entry) => openQc(entry) : undefined} readOnly={!cardOpen} emptyText={logStage === "ALL" ? "No runs logged on this card yet." : `No runs on ${stageLabel(logStage)} yet.`} />}
+              {pendingEditRequests.length ? (
+                <div className={cn("flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2 text-[12.5px]", toneClass("amber"))}>
+                  <span>
+                    <b>{pendingEditRequests.length} log edit request{pendingEditRequests.length === 1 ? "" : "s"}</b> waiting for Owner approval on this card.
+                  </span>
+                  <Link href="/production/log-edits" className="font-semibold underline underline-offset-2">
+                    Open Owner approval queue →
+                  </Link>
+                </div>
+              ) : null}
+              {all.isLoading ? <p className="px-4 py-8 text-center text-[13px] text-muted-foreground">Loading runs…</p> : <RunRows card={card} flow={flow.data} entries={logEntries} planRuns={plan.data?.runs} showStage={logStage === "ALL"} onEdit={cardOpen ? (entry) => openOutput(entry.stage, entry) : undefined} onQc={!cancelled ? (entry) => openQc(entry) : undefined} editEligibilityByEntryId={editEligibilityMap} isOwner={Boolean(editEligibility.data?.is_owner)} onRequestEdit={!cancelled ? (entry) => setLogEditTarget({ open: true, entry }) : undefined} readOnly={!cardOpen} emptyText={logStage === "ALL" ? "No runs logged on this card yet." : `No runs on ${stageLabel(logStage)} yet.`} />}
               <div className="flex flex-wrap justify-between gap-2 border-t border-border px-4 py-2 text-[12px] text-muted-foreground">
                 <span>Rejection codes: WL Winding loose · PG Pasting/glue · ID I.D. out · OD O.D. out · LN Length · WT Weight · CS C.S. · DM Damage · MS Moisture · NT Notch · OT Other</span>
                 <span>Edits and voids need a reason and are kept in History &amp; audit</span>
@@ -679,6 +726,17 @@ export function JobCardPage({ jobCardId }: { jobCardId: string }) {
       ) : null}
       <PhoneLinkDialog card={card} open={phoneLink} onOpenChange={setPhoneLink} />
       <ReopenStageDialog card={card} stage={reopening} pending={mutation.isPending} error={reopening ? actionError : ""} onCancel={() => setReopening(null)} onConfirm={confirmReopen} />
+      {isV2 ? (
+        <LogEditRequestModal
+          open={logEditTarget.open}
+          onOpenChange={(open) => setLogEditTarget((prev) => ({ ...prev, open }))}
+          card={card}
+          entries={entries}
+          eligibility={editEligibility.data}
+          initialEntry={logEditTarget.entry}
+          onSuccess={(msg) => showToast(msg, "success")}
+        />
+      ) : null}
     </div>
   )
 }

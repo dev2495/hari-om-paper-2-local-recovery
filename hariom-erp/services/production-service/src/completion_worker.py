@@ -222,12 +222,32 @@ def deliver_one(effect_key=None):
                         "job_card_id":str(job.id),
                         "original_effect_key":effect.payload.get("original_effect_key"),
                         "reversal_key":effect.effect_key,
-                        "reason":effect.payload.get("reason") or "Box voided / stage reopened",
+                        "effective_date":effect.payload.get("effective_date"),
+                        "reason":effect.payload.get("reason") or "Box voided / Job card log edited",
                     },
                     timeout=12,
                 )
                 if response.status_code>=400:
                     raise ValueError(f"Inventory refused packing reversal: {response.text[:250]}")
+                effect.payload={**effect.payload,"reversal_result":response.json()}
+            elif effect.kind=="fg_box_reverse":
+                response=httpx.post(
+                    f"{planning.settings.INVENTORY_SERVICE_URL}/inventory/production-effects/reverse-fg-box",
+                    headers={"Authorization":f"Bearer {actor['token']}","X-Plant-ID":plant},
+                    json={
+                        "job_card_id":str(job.id),
+                        "box_id":effect.payload.get("box_id"),
+                        "box_code":effect.payload.get("box_code"),
+                        "inventory_batch_id":effect.payload.get("inventory_batch_id"),
+                        "reversal_key":effect.effect_key,
+                        "effective_date":effect.payload.get("effective_date"),
+                        "reason":effect.payload.get("reason") or "Box voided via Owner-approved Job Card edit",
+                    },
+                    timeout=12,
+                )
+                if response.status_code>=400:
+                    raise ValueError(f"Inventory refused FG box reversal: {response.text[:250]}")
+                effect.payload={**effect.payload,"reversal_result":response.json()}
             elif effect.kind=="sales_return":
                 p=effect.payload
                 response=httpx.post(f"{planning.settings.SALES_SERVICE_URL}/sales-orders/release-lots/{p['release_lot_id']}/stage-returns",headers={"Authorization":f"Bearer {actor['token']}","X-Plant-ID":plant},json={"job_card_id":p["job_card_id"],"return_key":p["return_key"],"qty":p["qty"],"stage":p.get("stage"),"reason":p.get("reason"),"reason_code":p.get("reason_code"),"reason_label":p.get("reason_label"),"reason_note":p.get("reason_note")},timeout=10)

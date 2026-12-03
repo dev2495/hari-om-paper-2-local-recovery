@@ -725,7 +725,9 @@ def _build_provisional_material_rows_for_job_card(
     if produced_qty <= 0 or planned_output_qty <= 0:
         return packaging_rows
 
-    ratio = max(0.0, min(1.5, produced_qty / planned_output_qty))
+    raw_ratio = produced_qty / planned_output_qty
+    theory_capped = raw_ratio > 1.5
+    ratio = max(0.0, min(1.5, raw_ratio))
     target_bamboo_count = material_snapshot.get("target_bamboo_count")
     pcs_per_bamboo = material_snapshot.get("pcs_per_bamboo")
     provisional_bamboo_count = None
@@ -740,6 +742,12 @@ def _build_provisional_material_rows_for_job_card(
         return packaging_rows
 
     aggregated: dict[str, dict[str, Any]] = {}
+    cap_warning = (
+        f"Produced qty ({produced_qty:g}) exceeded 150% of planned qty ({planned_output_qty:g}); "
+        "RM theory ratio was capped at 1.5x — verify Job Card quantities."
+        if theory_capped
+        else None
+    )
 
     def accumulate(item_code: str, item_name: Optional[str], weight_kg: float) -> None:
         normalized_code = str(item_code or "").strip().upper()
@@ -754,6 +762,7 @@ def _build_provisional_material_rows_for_job_card(
                 "item_name": item_name,
                 "provisional_theory_consumption_kg": 0.0,
                 "advisory_allocated_order_qty": round(produced_qty, 4),
+                **({"warnings": [cap_warning], "theory_capped_at_150pct": True} if cap_warning else {}),
             },
         )
         if item_name and not bucket.get("item_name"):

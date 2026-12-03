@@ -938,3 +938,34 @@ async def wip_summary_valued(request: Request, token: str = Depends(get_token)):
         data["totals"]["total_est_value_inr"] = total_val
     data["rm_rates_available"] = bool(cost_by_code)
     return data
+
+
+# ── Controlled Job Card Log Editing (Owner-Approved · 7-Day & Open Stock Count Windows) ────────
+@router.get("/job-cards/{card_id}/edit-eligibility")
+async def get_job_card_edit_eligibility(card_id: str, request: Request, token: str = Depends(get_token)):
+    return await proxy_to_service(PRODUCTION_SERVICE_URL, f"/job-cards/{card_id}/edit-eligibility", request, token)
+
+
+@router.post("/job-cards/{card_id}/edit-requests/preview")
+async def preview_job_card_edit(card_id: str, request: Request, token: str = Depends(get_token)):
+    return await proxy_to_service(PRODUCTION_SERVICE_URL, f"/job-cards/{card_id}/edit-requests/preview", request, token)
+
+
+@router.post("/job-cards/{card_id}/edit-requests")
+async def create_job_card_edit_request(card_id: str, request: Request, token: str = Depends(get_token)):
+    return await proxy_to_service(PRODUCTION_SERVICE_URL, f"/job-cards/{card_id}/edit-requests", request, token)
+
+
+@router.get("/job-card-edit-requests")
+async def list_job_card_edit_requests(request: Request, token: str = Depends(get_token)):
+    return await proxy_to_service(PRODUCTION_SERVICE_URL, "/job-card-edit-requests", request, token)
+
+
+@router.post("/job-card-edit-requests/{request_id}/approve")
+async def approve_job_card_edit_request(request_id: str, request: Request, token: str = Depends(get_token)):
+    return await proxy_to_service(PRODUCTION_SERVICE_URL, f"/job-card-edit-requests/{request_id}/approve", request, token)
+
+
+@router.post("/job-card-edit-requests/{request_id}/reject")
+async def reject_job_card_edit_request(request_id: str, request: Request, token: str = Depends(get_token)):
+    return await proxy_to_service(PRODUCTION_SERVICE_URL, f"/job-card-edit-requests/{request_id}/reject", request, token)

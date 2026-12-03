@@ -50,10 +50,11 @@
         },
         {
           "key": "job-cards", "name": "Job cards", "href": "/production/job-cards", "roles": ["Owner", "Admin", "Planner", "PlantManager", "QC", "InProcessQC", "Operator", "Sales", "Dispatch"],
-          "desc": "Every card, its runs, QC and print; Manage to split, edit or force close.", "legacy": ["Job Cards", "Job card manager"], "keywords": ["job card manager", "split", "force close", "emergency insert"],
+          "desc": "Every card, its runs, QC and print; Manage to split, edit or force close.", "legacy": ["Job Cards", "Job card manager"], "keywords": ["job card manager", "split", "force close", "emergency insert", "log edit", "owner approval"],
           "tabs": [
             { "name": "Cards", "href": "/production/job-cards" },
-            { "name": "Manage", "href": "/production/job-cards/manage", "roles": ["Planner", "PlantManager"] }
+            { "name": "Manage", "href": "/production/job-cards/manage", "roles": ["Planner", "PlantManager"] },
+            { "name": "Log edit approvals", "href": "/production/log-edits", "roles": ["Owner", "Admin", "PlantManager"] }
           ]
         },
         { "key": "log-output", "name": "Log output", "href": "/production/entry", "roles": ["Owner", "Admin", "PlantManager", "Operator", "Planner"], "desc": "Scan or pick a card and log a run.", "legacy": ["Log output"], "keywords": ["entry", "scan", "run", "floor"] },
