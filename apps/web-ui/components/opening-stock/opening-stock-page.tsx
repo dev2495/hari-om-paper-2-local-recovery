@@ -23,10 +23,12 @@ import { useLocationsOverview } from "@/hooks/use-stock"
 import { dayText, errorCode, errorText, isWholeUnit, plural, qtyText, rupees, timeText, unitTotalsText, unitWord } from "@/lib/api-stock"
 import { businessDate } from "@/lib/business-date"
 import { personLabel } from "@/lib/people"
+import { displayPlantScope } from "@/lib/plant-scope"
 import { cn } from "@/lib/utils"
 import { OTHER_NOTE_MIN, ReasonPicker, reasonNeedsNote, useReasonList } from "@/components/reasons"
 
 import { openingApi, useOpeningOverview, useOpeningSetupStatus, usePostOpening, type CheckedLine, type OpeningBatch, type OpeningOverview, type OpeningPreview } from "./api"
+import { OpeningExcelButtons, OpeningUploadSheet } from "./excel-import"
 import { blankRow, carriesSerial, duplicateRow, isBlank, kindOf, matchProblems, parsePaste, rowProblems, toLine, type DraftRow, type ItemOption, type PlaceOption, type RowKind } from "./rows"
 
 const NOT_OPENING = new Set(["FINISHED_GOOD"])
@@ -209,6 +211,7 @@ function EntryPanel({ data, plant, onPosted }: { data: OpeningOverview; plant: s
   const [rows, setRows] = useState<DraftRow[]>(() => [blankRow("REEL")])
   const [restored, setRestored] = useState(false)
   const [pasteOpen, setPasteOpen] = useState(false)
+  const [uploadFile, setUploadFile] = useState<File | null>(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [postError, setPostError] = useState("")
   const [postErrorTitle, setPostErrorTitle] = useState("")
@@ -326,6 +329,7 @@ function EntryPanel({ data, plant, onPosted }: { data: OpeningOverview; plant: s
         title={data.batches.length ? `New batch · batch ${data.batches.length + 1}` : "First batch"}
         description="One row per reel or coil (weight in kg) and one row per bulk lot (quantity in its own unit). Location is the RM store unless you choose another rack."
         action={<>
+          <OpeningExcelButtons items={items} places={places} plantLabel={displayPlantScope(plant)} day={day} loading={itemsQuery.isLoading || placesQuery.isLoading} onUpload={setUploadFile} />
           <button type="button" className="erp-btn-secondary !h-11" onClick={() => setPasteOpen(true)} data-testid="opening-paste-open"><ClipboardPaste className="h-4 w-4" aria-hidden="true" />Paste from Excel</button>
         </>}
       >
@@ -399,6 +403,8 @@ function EntryPanel({ data, plant, onPosted }: { data: OpeningOverview; plant: s
 
       <PasteSheet open={pasteOpen} onOpenChange={setPasteOpen} items={items} places={places} loading={itemsQuery.isLoading || placesQuery.isLoading}
         onAdd={(pasted, replace) => { setRows((current) => [...(replace ? [] : current.filter((row) => !isBlank(row))), ...pasted]); setPasteOpen(false) }} />
+      <OpeningUploadSheet file={uploadFile} onClose={() => setUploadFile(null)} items={items} places={places} itemById={itemById}
+        onAdd={(uploaded, replace) => { setActiveCat("ALL"); setRows((current) => [...(replace ? [] : current.filter((row) => !isBlank(row))), ...uploaded]); setUploadFile(null) }} />
 
       <Sheet open={confirmOpen} onOpenChange={(open) => { if (!post.isPending) setConfirmOpen(open) }} title="Post opening stock?" testId="opening-confirm"
         description={`${plural(filled.length, "row")} dated ${dayText(day)}. Posting puts them in stock at once and cannot be undone; a stock count corrects stock afterwards.`}

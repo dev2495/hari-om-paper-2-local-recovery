@@ -12,6 +12,7 @@ import {
 } from "lucide-react"
 
 import { ChangedAfterCountNotice } from "@/components/inventory/changed-after-count"
+import { CountExcelButtons } from "@/components/inventory/count-excel"
 import { BackLink, Chip, EmptyBlock, Field, Notice, Panel, PickPlant, SegmentBar, Sheet, Stat, TONE, fieldClass } from "@/components/inventory/stock-ui"
 import { ErrorState, LoadingState } from "@/components/workspace/query-state"
 import { usePeopleVersion } from "@/hooks/use-people"
@@ -257,6 +258,7 @@ export default function CountHubPage() {
         </div>
         {/* One main action at a time: keep counting, then send, then (Owner) approve. */}
         <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+          {count.status === "DRAFT" ? <CountExcelButtons count={count} /> : null}
           {count.can.count && next ? (
             <Link href={`/inventory/counts/${countId}/rack/${next.key}`} className="erp-btn-primary !h-11 flex-1 sm:flex-none" data-testid="count-continue">
               <ScanLine className="h-4 w-4" aria-hidden="true" />{next.status === "TODO" ? "Count" : "Continue counting"} {next.label}<ArrowRight className="h-4 w-4" aria-hidden="true" />
