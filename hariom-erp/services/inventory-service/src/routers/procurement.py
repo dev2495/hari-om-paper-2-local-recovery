@@ -67,6 +67,7 @@ from ..quality_task_queue import enqueue_incoming_qc_task
 from ..services.labels import reel_label_payload, batch_label_payload, with_reel_facts
 from ..services.reel_serial import next_reel_serial
 from ..services.tank_serial import is_tank_item, next_tank_serial
+from ..services.parchment_serial import is_parchment_item, next_parchment_serial
 from ..services.adhesive_barrels import is_adhesive_item, resolve_barrel_type
 from ..services.receipt_quality import initial_quality, inward_stock_status, refresh_receipt_stock
 from ..services.procurement import (
@@ -846,8 +847,13 @@ def post_governed_receipt(
         else:
             # Standard bulk lot (parchment colour+vendor total kg, packing, other).
             typed_batch_no = (requested.batch_no or "").strip().upper() or None
-            batch_no = typed_batch_no or f"{grn_no}-B{index:03d}"
-            extra_bulk_meta = {}
+            parch = next_parchment_serial(db, plant_id, payload.received_date) if is_parchment_item(po_line.item) else None
+            batch_no = parch["batch_no"] if parch else (typed_batch_no or f"{grn_no}-B{index:03d}")
+            extra_bulk_meta = {
+                **(parch["metadata"] if parch else {}),
+                **({"tracking_unit": "LOT", "issue_mode": "WEIGHT_DEDUCTION"} if parch else {}),
+                **({"vendor_batch_no": typed_batch_no} if parch and typed_batch_no else {}),
+            }
             if requested.coil_count is not None:
                 extra_bulk_meta["coil_count"] = int(requested.coil_count)
             if requested.width_mm is not None:
@@ -2225,8 +2231,8 @@ def create_stock_policy(payload: StockPolicyCreate, db: Session = Depends(get_db
     item = db.query(ItemMaster).filter(ItemMaster.id == payload.item_id, ItemMaster.plant_id == plant_id).first()
     if not item:
         raise HTTPException(status_code=404, detail="Material not found")
-    if str(item.active).lower() != "true":
-        raise HTTPException(status_code=409, detail=f"{item.name} is disabled in masters")
+    if str(getattr(item, "active", "true")).lower() != "true":
+        raise HTTPException(status_code=409, detail=f"{getattr(item, 'name', 'Material')} is disabled in masters")
     if _enum(item.type) == "RAW_PAPER" and _enum(item.uom) != "KG":
         raise HTTPException(status_code=409, detail="Paper stock policy requires a KG material master")
     latest = db.query(func.coalesce(func.max(StockAlertPolicy.version), 0)).filter(
@@ -2426,8 +2432,8 @@ def create_cost_draft(payload: CostDraftCreate, db: Session = Depends(get_db), p
     item = db.query(ItemMaster).filter(ItemMaster.id == payload.item_id, ItemMaster.plant_id == plant_id).first()
     if not item or _enum(item.type) == "FINISHED_GOOD":
         raise HTTPException(status_code=404, detail="Raw material not found")
-    if str(item.active).lower() != "true":
-        raise HTTPException(status_code=409, detail=f"{item.name} is disabled in masters")
+    if str(getattr(item, "active", "true")).lower() != "true":
+        raise HTTPException(status_code=409, detail=f"{getattr(item, 'name', 'Material')} is disabled in masters")
     code, note = reason_input(payload, code_key="change_reason_code", note_keys=("change_reason_note",))
     why = resolve_reason(category="RM_COST_CHANGE", code=code, note=note, plant_id=plant_id, token=token_of(current_user),
                          what="this cost change")

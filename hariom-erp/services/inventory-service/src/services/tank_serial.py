@@ -76,11 +76,15 @@ def _number_used(db: Session, plant_id: Any, fy: int, serial: str) -> bool:
 
 
 def _batch_no_for(db: Session, plant_id: Any, fy: int, serial: str) -> str:
-    """The number itself, or (when an earlier year's lot already has it as batch_no) the number with the year."""
+    """The number itself, or (when an earlier year or another batch already has it as batch_no) the number with the year."""
     taken = db.query(StockBatch.id).filter(StockBatch.plant_id == _plant_key(plant_id), StockBatch.batch_no == serial).first()
     if taken is None:
         return serial
-    return f"{serial}/{fy % 100:02d}-{(fy + 1) % 100:02d}"
+    with_fy = f"{serial}/{fy % 100:02d}-{(fy + 1) % 100:02d}"
+    taken_fy = db.query(StockBatch.id).filter(StockBatch.plant_id == _plant_key(plant_id), StockBatch.batch_no == with_fy).first()
+    if taken_fy is None:
+        return with_fy
+    return f"{with_fy}-A"
 
 
 def _configured_tank_format(db: Session, plant_id: Any) -> tuple[str, str, int]:
@@ -104,6 +108,9 @@ def _configured_tank_format(db: Session, plant_id: Any) -> tuple[str, str, int]:
     except Exception:
         pass
     return (PREFIX, " ", 5)
+
+
+format_for_plant = _configured_tank_format
 
 
 def _given(db: Session, plant_id: Any, fy: int, number: int, *, kept: bool) -> dict[str, Any]:
@@ -137,16 +144,18 @@ def next_tank_serial(db: Session, plant_id: Any, on_date: date) -> dict[str, Any
 
 
 def keep_tank_serial(db: Session, plant_id: Any, on_date: date, typed: Any) -> dict[str, Any]:
-    """Give an opening-stock glue tank the number it already carries in the plant (owner, 3 Nov 2026), in the
-    financial year of ``on_date``. The counter moves past it, so the next new tank continues after the highest
+    """Give an opening-stock glue barrel/tank the number it already carries in the plant (owner, 3 Nov 2026), in the
+    financial year of ``on_date``. The counter moves past it, so the next new barrel continues after the highest
     kept number. 409 when it is taken. Same return shape as ``next_tank_serial``."""
-    number = kept_serial_number(typed)
+    pfx, sep, pad = _configured_tank_format(db, plant_id)
+    number = kept_serial_number(typed, prefix=pfx)
     if number is None:
-        raise HTTPException(status_code=422, detail=f"{typed} is not a tank number like AIT 00546")
+        example = serial_text(546, prefix=pfx, separator=sep, padding=pad)
+        raise HTTPException(status_code=422, detail=f"{typed} is not a tank number like {example}")
     fy = financial_year(on_date)
     _lock(db, plant_id, fy)
     counter = _counter(db, plant_id, fy, create=True)
-    serial = serial_text(number)
+    serial = serial_text(number, prefix=pfx, separator=sep, padding=pad)
     if _number_used(db, plant_id, fy, serial):
         raise HTTPException(status_code=409, detail=f"{serial} is already a glue tank of {year_label(fy)} in this plant")
     if int(counter.next_value or 1) <= number:
@@ -171,6 +180,7 @@ def _settings(db: Session):
 def series_state(db: Session, plant_id: Any, today: date) -> dict[str, Any]:
     """What the setting shows: this year's next tank number, the highest given, and who set it (newest first)."""
     fy = financial_year(today)
+    pfx, sep, pad = _configured_tank_format(db, plant_id)
     counter = _counter(db, plant_id, fy, create=False)
     highest = highest_issued(db, plant_id, fy)
     next_value = max(int(counter.next_value) if counter else 1, highest + 1)
@@ -183,10 +193,13 @@ def series_state(db: Session, plant_id: Any, today: date) -> dict[str, Any]:
         "financial_year": fy,
         "year_label": year_label(fy),
         "restarts_on": date(fy + 1, 4, 1).isoformat(),
+        "prefix": pfx,
+        "separator": sep,
+        "padding": pad,
         "next_number": next_value,
-        "next_serial": serial_text(next_value),
+        "next_serial": serial_text(next_value, prefix=pfx, separator=sep, padding=pad),
         "highest_issued": highest,
-        "last_serial": serial_text(highest) if highest else None,
+        "last_serial": serial_text(highest, prefix=pfx, separator=sep, padding=pad) if highest else None,
         "issued": highest > 0,
         "set": bool(history),
         "history": [{
@@ -203,6 +216,7 @@ def set_next_number(db: Session, plant_id: Any, number: int, *, actor: str, reas
     """The Owner / Admin sets the number the next new glue tank of this year gets. Free before any tank of the
     year has a number; after that only raised above the highest given. Every change is kept with who, when, why."""
     fy = financial_year(today)
+    pfx, sep, pad = _configured_tank_format(db, plant_id)
     number = int(number)
     if number < 1 or number > MAX_NUMBER:
         raise HTTPException(status_code=422, detail=f"The next tank number must be between 1 and {MAX_NUMBER}")
@@ -216,10 +230,10 @@ def set_next_number(db: Session, plant_id: Any, number: int, *, actor: str, reas
     if highest and number <= highest:
         raise HTTPException(
             status_code=409,
-            detail=f"{serial_text(highest)} is already on a glue tank this year. The next number can only be raised above {highest:05d}, never lowered.",
+            detail=f"{serial_text(highest, prefix=pfx, separator=sep, padding=pad)} is already on a glue tank this year. The next number can only be raised above {highest:0{pad}d}, never lowered.",
         )
     if number == current:
-        raise HTTPException(status_code=409, detail=f"The next glue tank already gets {serial_text(number)}")
+        raise HTTPException(status_code=409, detail=f"The next glue tank already gets {serial_text(number, prefix=pfx, separator=sep, padding=pad)}")
     counter.next_value = number
     counter.version = int(counter.version or 1) + 1
     counter.updated_at = datetime.utcnow()

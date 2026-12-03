@@ -33,16 +33,16 @@ export async function downloadOpeningTemplate(items: ItemOption[], places: Place
     { header: "Old mark", key: "mark", width: 14 },
     { header: "Vendor", key: "vendor", width: 26 },
     { header: "Rate ₹ per unit", key: "rate", width: 14 },
-    { header: "AIT no. (reel / glue, if it has one)", key: "serial", width: 18 },
+    { header: "Series / AIT no. (paper / glue / parchment)", key: "serial", width: 24 },
     { header: "Unit", key: "unit", width: 8 },
     { header: "Category", key: "cat", width: 20 },
   ]
   styleHeader(sheet, {
-    1: "Pick from the list. One row per reel / coil / barrel / tank; one row per bulk lot.",
-    2: "Reel for paper reels and coils; Bulk for everything else.",
-    3: "Reels: net weight in kg. Bulk: quantity in the Unit column. Rows left blank here are skipped on upload.",
+    1: "Pick from the list. One row per reel / barrel / parchment batch; one row per other bulk lot.",
+    2: "Reel for paper reels and coils; Bulk for adhesive, parchment, packing, spares and tools.",
+    3: "Reels, adhesive & parchment: net weight in kg. Other bulk: quantity in the Unit column. Blank rows are skipped on upload.",
     4: "Blank = the plant's RM store.",
-    8: "Only when the reel or glue barrel already carries an AIT number; blank = a new number.",
+    8: "Paper / adhesive: existing AIT number (e.g. 546 or AIT 00546). Parchment: any manual series/code or blank to auto-assign (default AIT-P 00001). Blank = next new number.",
   })
   // Bulk materials already listed (type the qty, copy a row for a second lot / barrel); reels are added as rows.
   const bulk = items.filter((item) => kindOf(item) === "BULK")
@@ -75,10 +75,11 @@ export async function downloadOpeningTemplate(items: ItemOption[], places: Place
     `Opening stock template · ${plantLabel} · stock as on ${day}`,
     "",
     "1. Bulk materials (adhesive, parchment, packing, spares) are already listed: type the quantity. Leave a row's quantity blank to skip it.",
-    "2. Paper reels and coils: add one row per reel: pick the material, Reel, net weight in kg, and the old mark written on the reel.",
-    "3. Glue barrels / tanks: one row per barrel or tank (copy the row). Each gets its own AIT number and QR label.",
-    "4. Location blank = RM store. Rate blank = the material's last rate.",
-    "5. Upload the file on Opening stock › Upload Excel. Every row is shown matched or in red before anything is saved,",
+    "2. Paper reels and coils: add one row per reel with net weight in kg, AIT no. (if labelled, e.g. 6243 or AIT 06243), and old mark.",
+    "3. Adhesive barrels: one row per barrel (copy the row) with net kg and barrel AIT no. (e.g. 546 or AIT 00546, blank = next number). Prints 1 QR per barrel.",
+    "4. Parchment lots: one row = one batch in kg per Colour + Vendor (copy the row for multiple batches). Enter any existing manual series/number in column H or leave blank for the plant's Parchment series (default AIT-P 00001). Prints 1 QR per batch.",
+    "5. Location blank = RM store. Rate blank = the material's last rate.",
+    "6. Upload the file on Opening stock › Upload Excel. Every row is shown matched or in red before anything is saved,",
     "   then the server checks the batch and you post it once (all rows or none).",
   ].forEach((line, index) => { help.getCell(index + 1, 1).value = line })
   help.getRow(1).font = { bold: true, size: 13 }

@@ -120,6 +120,18 @@ INVENTORY_SERIES_DEFAULTS: dict[str, dict[str, Any]] = {
         "include_day": False,
         "padding": 5,
     },
+    "PARCHMENT_SERIAL": {
+        "label": "Parchment Lot Serial",
+        "group_name": "Labels & Tracking",
+        "description": "Parchment lot sticker serial (e.g. AIT-P 00001). Own running counter; editable prefix & start number.",
+        "prefix": "AIT-P",
+        "separator": " ",
+        "reset_period": "FINANCIAL_YEAR",
+        "include_year": False,
+        "include_month": False,
+        "include_day": False,
+        "padding": 5,
+    },
     "PURCHASE_REQUISITION": {
         "label": "Purchase Requisition",
         "group_name": "Purchase & Inward",
@@ -342,6 +354,8 @@ def _counter_key_for(row: NumberSeriesConfig, on_date: date) -> tuple[str, str]:
         return ("REEL_SERIAL", f"AIT-{fy:02d}")
     if row.series_key == "TANK_SERIAL" and mode == "FINANCIAL_YEAR":
         return ("TANK_SERIAL", f"AIT-{fy:02d}")
+    if row.series_key == "PARCHMENT_SERIAL" and mode == "FINANCIAL_YEAR":
+        return ("PARCHMENT_SERIAL", f"P-{fy:02d}")
     if row.series_key == "GATE_ENTRY" and mode == "MONTHLY":
         return ("GATE_ENTRY", f"GE-{on_date:%y%m}")
     if row.series_key == "GATE_VISIT" and mode == "MONTHLY":
@@ -538,7 +552,18 @@ def update_inventory_series(
         row.next_number = int(payload.next_number)
         _sync_document_series_counter(db, plant_id, row, int(payload.next_number))
     else:
-        _sync_document_series_counter(db, plant_id, row, int(row.next_number or 1))
+        doc_type, cat = _counter_key_for(row, ist_today())
+        existing_counter = (
+            db.query(DocumentSeries)
+            .filter(
+                DocumentSeries.plant_id == str(plant_id),
+                DocumentSeries.document_type == doc_type,
+                DocumentSeries.category == cat,
+            )
+            .first()
+        )
+        preserved_next = max(int(row.next_number or 1), int(existing_counter.next_value or 1) if existing_counter else 1)
+        _sync_document_series_counter(db, plant_id, row, preserved_next)
     row.updated_by = str(current_user.get("sub") or "unknown")
     row.updated_at = datetime.utcnow()
     row.version = int(row.version or 1) + 1

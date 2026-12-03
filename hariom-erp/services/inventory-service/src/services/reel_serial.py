@@ -70,6 +70,9 @@ def _configured_reel_format(db: Session, plant_id: Any) -> tuple[str, str, int]:
     return (PREFIX, " ", 5)
 
 
+format_for_plant = _configured_reel_format
+
+
 def coil_serial(parent_serial: str, index: int) -> str:
     """``AIT 06243-1``: the parent reel's printed serial and the coil's place."""
     return f"{str(parent_serial or '').strip()}-{int(index)}"
@@ -168,14 +171,33 @@ def next_reel_serial(db: Session, plant_id: Any, on_date: date) -> dict[str, Any
     }
 
 
-def kept_serial_number(typed: Any) -> Optional[int]:
-    """The number of a reel's own serial typed for opening stock (``AIT 06243`` -> 6243); None when it is not a
-    whole-reel serial of the series (coil serials ``AIT 06243-1`` are made by slitting, not typed)."""
-    serial = normal_serial(typed)
-    if serial is None or "-" in serial:
+def kept_serial_number(
+    typed: Any,
+    *,
+    prefix: str = PREFIX,
+    extra_prefixes: tuple[str, ...] = (),
+) -> Optional[int]:
+    """Parse an opening-stock serial number: accepts bare digits (``546``, ``00546``), the default
+    ``AIT`` prefix (``ait546``, ``AIT-00546``), or the plant's configured prefix from Number Series
+    settings (e.g. ``GL 546``, ``AIT-P 00012``). Rejects coil suffixes (``-1``) and unrelated words
+    (e.g. ``tank 5``)."""
+    raw = str(typed or "").strip()
+    if not raw:
         return None
-    number = int(serial.split()[1])
-    return number if 1 <= number <= MAX_NUMBER else None
+    # Bare integer (e.g. "546", "00546")
+    bare = re.match(r"^0*(\d{1,6})$", raw)
+    if bare:
+        number = int(bare.group(1))
+        return number if 1 <= number <= MAX_NUMBER else None
+    prefixes = [p.strip().upper() for p in (prefix, PREFIX, *extra_prefixes) if p and p.strip()]
+    # Match longest prefix first so "AIT-P" beats "AIT"
+    for pfx in sorted(set(prefixes), key=len, reverse=True):
+        pattern = re.compile(rf"^{re.escape(pfx)}[\s\-/._]*0*(\d{{1,6}})$", re.IGNORECASE)
+        match = pattern.match(raw)
+        if match:
+            number = int(match.group(1))
+            return number if 1 <= number <= MAX_NUMBER else None
+    return None
 
 
 def keep_reel_serial(db: Session, plant_id: Any, on_date: date, typed: Any) -> dict[str, Any]:
@@ -183,13 +205,15 @@ def keep_reel_serial(db: Session, plant_id: Any, on_date: date, typed: Any) -> d
     register's AIT numbers stay), in the financial year of ``on_date``. The counter moves past it, so the
     next goods inward continues after the highest kept number and never repeats one. 409 when it is taken.
     Same return shape as ``next_reel_serial``."""
-    number = kept_serial_number(typed)
+    pfx, sep, pad = _configured_reel_format(db, plant_id)
+    number = kept_serial_number(typed, prefix=pfx)
     if number is None:
-        raise HTTPException(status_code=422, detail=f"{typed} is not a reel serial like AIT 06243")
+        example = serial_text(6243, prefix=pfx, separator=sep, padding=pad)
+        raise HTTPException(status_code=422, detail=f"{typed} is not a reel serial like {example}")
     fy = financial_year(on_date)
     _lock(db, plant_id, fy)
     counter = _counter(db, plant_id, fy, create=True)
-    serial = serial_text(number)
+    serial = serial_text(number, prefix=pfx, separator=sep, padding=pad)
     if _number_used(db, plant_id, fy, serial):
         raise HTTPException(status_code=409, detail=f"{serial} is already a reel of {year_label(fy)} in this plant")
     if int(counter.next_value or 1) <= number:
@@ -228,6 +252,7 @@ def child_serial(db: Session, parent: PaperReel, index: int) -> dict[str, Any]:
 def series_state(db: Session, plant_id: Any, today: date) -> dict[str, Any]:
     """What the setting shows: this year's next number, the highest given, and who set it (newest first)."""
     fy = financial_year(today)
+    pfx, sep, pad = _configured_reel_format(db, plant_id)
     counter = _counter(db, plant_id, fy, create=False)
     highest = highest_issued(db, plant_id, fy)
     next_value = max(int(counter.next_value) if counter else 1, highest + 1)
@@ -241,10 +266,13 @@ def series_state(db: Session, plant_id: Any, today: date) -> dict[str, Any]:
         "financial_year": fy,
         "year_label": year_label(fy),
         "restarts_on": date(fy + 1, 4, 1).isoformat(),
+        "prefix": pfx,
+        "separator": sep,
+        "padding": pad,
         "next_number": next_value,
-        "next_serial": serial_text(next_value),
+        "next_serial": serial_text(next_value, prefix=pfx, separator=sep, padding=pad),
         "highest_issued": highest,
-        "last_serial": serial_text(highest) if highest else None,
+        "last_serial": serial_text(highest, prefix=pfx, separator=sep, padding=pad) if highest else None,
         "issued": highest > 0,
         "set": bool(history),
         "history": [{
@@ -266,6 +294,7 @@ def set_next_number(db: Session, plant_id: Any, number: int, *, actor: str, reas
     label and note are kept beside it).
     """
     fy = financial_year(today)
+    pfx, sep, pad = _configured_reel_format(db, plant_id)
     number = int(number)
     if number < 1 or number > MAX_NUMBER:
         raise HTTPException(status_code=422, detail=f"The next reel number must be between 1 and {MAX_NUMBER}")
@@ -279,10 +308,10 @@ def set_next_number(db: Session, plant_id: Any, number: int, *, actor: str, reas
     if highest and number <= highest:
         raise HTTPException(
             status_code=409,
-            detail=f"{serial_text(highest)} is already on a reel this year. The next number can only be raised above {highest:05d}, never lowered.",
+            detail=f"{serial_text(highest, prefix=pfx, separator=sep, padding=pad)} is already on a reel this year. The next number can only be raised above {highest:0{pad}d}, never lowered.",
         )
     if number == current:
-        raise HTTPException(status_code=409, detail=f"The next reel already gets {serial_text(number)}")
+        raise HTTPException(status_code=409, detail=f"The next reel already gets {serial_text(number, prefix=pfx, separator=sep, padding=pad)}")
     counter.next_value = number
     counter.version = int(counter.version or 1) + 1
     counter.updated_at = datetime.utcnow()

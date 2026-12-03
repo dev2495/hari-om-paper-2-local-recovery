@@ -109,7 +109,7 @@ def test_opening_tanks_keep_their_numbers_and_the_next_new_tank_follows_the_high
         rows = check["lines"]
         assert rows[0]["ok"] and rows[0]["serial"] == "AIT 00546"
         assert rows[1]["errors"] == [{"field": "serial", "message": "AIT 00546 is also on row 1."}]
-        assert rows[2]["errors"] == [{"field": "serial", "message": "Only reels, coils and glue tanks carry an AIT number."}]
+        assert rows[2]["errors"] == [{"field": "serial", "message": "Only reels, coils, adhesive barrels and parchment lots carry a serial number."}]
         assert rows[3]["errors"] == [{"field": "serial", "message": "tank 5 is not an AIT number like AIT 00546."}]
         assert rows[4]["ok"] and rows[4]["serial"] == "AIT 00546"
 

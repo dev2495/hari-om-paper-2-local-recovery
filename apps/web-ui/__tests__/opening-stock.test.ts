@@ -8,6 +8,7 @@ const items = [
   { id: "p1", item_code: "KRAFT-120", name: "Kraft paper 120 gsm", type: "RAW_PAPER", tracking_mode: "REEL", uom: "KG", unit_cost: 42 },
   { id: "g1", item_code: "GLUE-PVA", name: "PVA glue", type: "ADHESIVE", tracking_mode: "BULK", uom: "KG" },
   { id: "b1", item_code: "BOX-5PLY", name: "Carton box 5 ply", type: "PACKAGING", tracking_mode: "BULK", uom: "PCS" },
+  { id: "pm1", item_code: "PARCH-BLUE-AHLSTROM", name: "Parchment BLUE · Ahlstrom", type: "PARCHMENT", tracking_mode: "BULK", uom: "KG" },
 ]
 const places = [
   { id: "l1", code: "RM-STORE", name: "RM store", active: true, is_receiving_default: true },
@@ -53,10 +54,15 @@ assert.deepEqual(toLine(row), { item_id: "g1", kind: "BULK", qty: 30, location_i
 // 3 Nov 2026); another bulk lot never sends one.
 assert.equal(toLine({ ...blankRow("REEL"), item_id: "p1", qty: "700", serial: " AIT 06290 " }).serial, "AIT 06290")
 assert.equal(toLine({ ...blankRow("BULK"), item_id: "g1", qty: "5", serial: " AIT 00546 " }, items[1]).serial, "AIT 00546")
+assert.equal(toLine({ ...blankRow("BULK"), item_id: "pm1", qty: "240", serial: " P-101 " }, items[3]).serial, "P-101")
 assert.equal(toLine({ ...blankRow("BULK"), item_id: "g1", qty: "5", serial: "AIT 1" }).serial, undefined, "no material known: not sent")
 assert.equal(toLine({ ...blankRow("BULK"), item_id: "b1", qty: "5", serial: "AIT 1" }, items[2]).serial, undefined)
-assert.ok(carriesSerial(blankRow("BULK"), items[1]) && !carriesSerial(blankRow("BULK"), items[2]) && carriesSerial(blankRow("REEL")))
+assert.ok(carriesSerial(blankRow("BULK"), items[1]) && carriesSerial(blankRow("BULK"), items[3]) && !carriesSerial(blankRow("BULK"), items[2]) && carriesSerial(blankRow("REEL")))
+assert.ok(carriesSerial(blankRow("BULK"), undefined, "ADHESIVE"), "Adhesive tab shows AIT field even before material is chosen")
+assert.ok(carriesSerial(blankRow("BULK"), undefined, "PARCHMENT"), "Parchment tab shows series field even before material is chosen")
+assert.ok(!carriesSerial(blankRow("BULK"), undefined, "PACKAGING"), "Packing tab does not show serial field")
 assert.equal(parsePaste("GLUE-PVA,bulk,900,,,,,AIT 00546", items, [])[0].serial, "AIT 00546")
+assert.equal(parsePaste("PARCH-BLUE-AHLSTROM,bulk,450,,,,,P-101", items, [])[0].serial, "P-101")
 assert.equal(parsePaste("BOX-5PLY,bulk,10,,,,,AIT 00546", items, [])[0].serial, "")
 assert.equal(parsePaste("351,reel,700,,M-1,AKSHAT,31,AIT 06291", [{ id: "p1", item_code: "351", name: "Kraft", type: "RAW_PAPER", tracking_mode: "REEL", uom: "KG" } as any], [])[0].serial, "AIT 06291")
 const copy = duplicateRow({ ...row, old_mark: "X1", serial: "AIT 00001" })

@@ -27,7 +27,7 @@ import { displayPlantScope } from "@/lib/plant-scope"
 import { cn } from "@/lib/utils"
 import { OTHER_NOTE_MIN, ReasonPicker, reasonNeedsNote, useReasonList } from "@/components/reasons"
 
-import { openingApi, useOpeningOverview, useOpeningSetupStatus, usePostOpening, type CheckedLine, type OpeningBatch, type OpeningOverview, type OpeningPreview } from "./api"
+import { openingApi, useOpeningOverview, useOpeningSetupStatus, usePostOpening, type CheckedLine, type OpeningBatch, type OpeningOverview, type OpeningPreview, type SerialFormatInfo } from "./api"
 import { OpeningExcelButtons, OpeningUploadSheet } from "./excel-import"
 import { blankRow, carriesSerial, duplicateRow, isBlank, kindOf, matchProblems, parsePaste, rowProblems, toLine, type DraftRow, type ItemOption, type PlaceOption, type RowKind } from "./rows"
 
@@ -36,9 +36,9 @@ const NOT_OPENING = new Set(["FINISHED_GOOD"])
 type OpeningCat = "ALL" | "RAW_PAPER" | "ADHESIVE" | "PARCHMENT" | "PACKAGING" | "OTHER" | "TOOL"
 const OPENING_CATS: Array<{ key: OpeningCat; label: string; kind: RowKind; tip: string }> = [
   { key: "ALL", label: "All materials", kind: "REEL", tip: "Enter reels/coils or bulk lots across all categories, or pick a category tab to stay focused." },
-  { key: "RAW_PAPER", label: "Paper Reels (kg)", kind: "REEL", tip: "1 row per physical paper reel / coil in net kg. Keep existing AIT serial if already labelled, or leave blank to assign the next AIT number." },
-  { key: "ADHESIVE", label: "Adhesive Barrels (kg)", kind: "BULK", tip: "1 row per full adhesive barrel in net kg (whole-barrel issue only, no returns). Assigns or keeps the barrel's AIT serial and prints 1 QR per barrel." },
-  { key: "PARCHMENT", label: "Parchment (kg)", kind: "BULK", tip: "1 bulk kg row per Colour + Vendor lot. Prints 1 lot QR for the colour-vendor weight so floor issues deduct partial kg against the total." },
+  { key: "RAW_PAPER", label: "Paper Reels (kg)", kind: "REEL", tip: "1 row per physical paper reel / coil in net kg. Enter existing AIT no. (e.g. 6243 or AIT 06243) or leave blank to auto-assign the next serial." },
+  { key: "ADHESIVE", label: "Adhesive Barrels (kg)", kind: "BULK", tip: "1 row = 1 physical adhesive barrel in net kg (whole-barrel issue only, no returns). Enter the barrel's AIT no. (e.g. 546 or AIT 00546) or leave blank to auto-assign the next barrel serial. Prints 1 QR per barrel." },
+  { key: "PARCHMENT", label: "Parchment (kg)", kind: "BULK", tip: "1 row = 1 batch in kg for that Colour + Vendor. Enter any existing manual series/number for current stock (AIT not compulsory) or leave blank to auto-assign the next Parchment serial (configurable in Number series). Prints 1 QR per batch." },
   { key: "PACKAGING", label: "Packing (Box / Plastic / Fadda)", kind: "BULK", tip: "Boxes are entered in PCS; Plastic Sheets & Fadda are entered in KG (all auto-consume per job card at Process step)." },
   { key: "OTHER", label: "Spares & Consumables", kind: "BULK", tip: "Enter opening stock in each item's base unit (PCS / KG / L). Spares are QC-exempt by default unless enabled in Masters." },
   { key: "TOOL", label: "Physical Tools (pcs)", kind: "BULK", tip: "Enter opening quantity in PCS. Posting automatically registers individual QR-tracked Tool Assets in Masters › Physical tools." },
@@ -290,11 +290,11 @@ function EntryPanel({ data, plant, onPosted }: { data: OpeningOverview; plant: s
   const canPost = filled.length > 0 && !errorRows.length && !dateProblem && Boolean(preview?.can_post) && !checking && filled.length === (check?.keys.length || 0)
 
   const update = (key: string, patch: Partial<DraftRow>) => setRows((current) => current.map((row) => (row.key === key ? { ...row, ...patch } : row)))
-  const remove = (key: string) => setRows((current) => (current.length > 1 ? current.filter((row) => row.key !== key) : [blankRow(current[0]?.kind || "REEL")]))
+  const remove = (key: string) => setRows((current) => (current.length > 1 ? current.filter((row) => row.key !== key) : [blankRow(catMeta.kind)]))
   // A lone empty row is replaced, so "Add bulk lot" on a fresh page does not leave an empty reel row behind.
   const add = (kind: RowKind) => setRows((current) => (current.length === 1 && isBlank(current[0]) ? [blankRow(kind)] : [...current, blankRow(kind)]))
   const duplicate = (key: string) => setRows((current) => current.flatMap((row) => (row.key === key ? [row, duplicateRow(row)] : [row])))
-  const startOver = () => { setRows([blankRow("REEL")]); setRestored(false); setPostError(""); setPostErrorTitle("") }
+  const startOver = () => { setRows([blankRow(catMeta.kind)]); setRestored(false); setPostError(""); setPostErrorTitle("") }
 
   const doPost = async () => {
     setPostError("")
@@ -303,7 +303,7 @@ function EntryPanel({ data, plant, onPosted }: { data: OpeningOverview; plant: s
       const batch = await post.mutateAsync({ effective_date: day, request_id: requestKey.current, notes: "Go-live opening stock", lines: filled.map((row) => toLine(row, itemById.get(row.item_id))) })
       requestKey.current = newKey()
       setConfirmOpen(false)
-      setRows([blankRow("REEL")])
+      setRows([blankRow(catMeta.kind)])
       setRestored(false)
       try { window.localStorage.removeItem(DRAFT_KEY(plant)) } catch { /* optional */ }
       onPosted(batch)
@@ -388,11 +388,22 @@ function EntryPanel({ data, plant, onPosted }: { data: OpeningOverview; plant: s
           </div>
 
           <RowsEditor rows={rows} items={visibleItems} itemById={itemById} places={places} defaultPlace={defaultPlace?.name || "RM store"} checked={checkedByKey}
+            activeCat={activeCat} serialFormats={data.serial_formats}
             onChange={update} onRemove={remove} onDuplicate={duplicate} loading={itemsQuery.isLoading || placesQuery.isLoading} />
 
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="erp-btn-secondary !h-11" onClick={() => add("REEL")} data-testid="opening-add-reel"><Plus className="h-4 w-4" aria-hidden="true" />Add reel / coil</button>
-            <button type="button" className="erp-btn-secondary !h-11" onClick={() => add("BULK")} data-testid="opening-add-bulk"><Plus className="h-4 w-4" aria-hidden="true" />Add bulk lot</button>
+            {activeCat === "ADHESIVE" ? (
+              <button type="button" className="erp-btn-secondary !h-11" onClick={() => add("BULK")} data-testid="opening-add-bulk"><Plus className="h-4 w-4" aria-hidden="true" />Add adhesive barrel</button>
+            ) : activeCat === "PARCHMENT" ? (
+              <button type="button" className="erp-btn-secondary !h-11" onClick={() => add("BULK")} data-testid="opening-add-bulk"><Plus className="h-4 w-4" aria-hidden="true" />Add parchment batch</button>
+            ) : activeCat === "RAW_PAPER" ? (
+              <button type="button" className="erp-btn-secondary !h-11" onClick={() => add("REEL")} data-testid="opening-add-reel"><Plus className="h-4 w-4" aria-hidden="true" />Add paper reel / coil</button>
+            ) : (
+              <>
+                <button type="button" className="erp-btn-secondary !h-11" onClick={() => add("REEL")} data-testid="opening-add-reel"><Plus className="h-4 w-4" aria-hidden="true" />Add reel / coil</button>
+                <button type="button" className="erp-btn-secondary !h-11" onClick={() => add("BULK")} data-testid="opening-add-bulk"><Plus className="h-4 w-4" aria-hidden="true" />Add bulk lot</button>
+              </>
+            )}
             {filled.length ? <button type="button" className="inline-flex min-h-11 items-center rounded-xl px-3 text-[13px] font-semibold text-muted-foreground hover:bg-muted hover:text-foreground" onClick={startOver}>Clear all rows</button> : null}
           </div>
         </div>
@@ -436,8 +447,9 @@ function placeText(place: PlaceOption): string {
   return name && name !== place.code ? `${place.code} · ${name}` : place.code
 }
 
-function RowsEditor({ rows, items, itemById, places, defaultPlace, checked, onChange, onRemove, onDuplicate, loading }: {
+function RowsEditor({ rows, items, itemById, places, defaultPlace, checked, activeCat, serialFormats, onChange, onRemove, onDuplicate, loading }: {
   rows: DraftRow[]; items: ItemOption[]; itemById: Map<string, ItemOption>; places: PlaceOption[]; defaultPlace: string; checked: Map<string, CheckedLine>
+  activeCat: OpeningCat; serialFormats?: Partial<Record<"RAW_PAPER" | "ADHESIVE" | "PARCHMENT", SerialFormatInfo>>
   onChange: (key: string, patch: Partial<DraftRow>) => void; onRemove: (key: string) => void; onDuplicate: (key: string) => void; loading: boolean
 }) {
   // A row put on hold picks a QC_HOLD code from Masters › Reason codes (owner decision 4, 1 Nov 2026).
@@ -461,8 +473,18 @@ function RowsEditor({ rows, items, itemById, places, defaultPlace, checked, onCh
       {rows.map((row, index) => {
         const item = itemById.get(row.item_id)
         const uom = row.kind === "REEL" ? "KG" : item?.uom || ""
-        // Reels and glue tanks keep the AIT number they carry (owner, 3 Nov 2026); other bulk lots get none.
-        const withSerial = carriesSerial(row, item)
+        // Paper reels, adhesive barrels, and parchment lots carry a serial/AIT number (visible immediately on their tabs).
+        const withSerial = carriesSerial(row, item, activeCat)
+        const serialCat = (item?.type ? String(item.type).toUpperCase() : row.kind === "REEL" ? "RAW_PAPER" : activeCat) as "RAW_PAPER" | "ADHESIVE" | "PARCHMENT"
+        const fmt = serialFormats?.[serialCat]
+        const serialCaption = serialCat === "ADHESIVE"
+          ? `Barrel ${fmt?.prefix || "AIT"} no.`
+          : serialCat === "PARCHMENT"
+            ? `Series / ${fmt?.prefix || "AIT-P"} no.`
+            : `${fmt?.prefix || "AIT"} no.`
+        const serialPlaceholder = serialCat === "PARCHMENT"
+          ? `Manual or ${fmt?.example || "AIT-P 00001"}`
+          : `New if blank (${fmt?.example || "AIT 00001"})`
         const server = checked.get(row.key)
         const local = rowProblems(row, uom)
         const fieldsWithError = new Set([...local, ...(server?.errors || [])].map((error) => error.field))
@@ -539,15 +561,20 @@ function RowsEditor({ rows, items, itemById, places, defaultPlace, checked, onCh
             </div>
             <div className={cn("mt-2 grid grid-cols-2 gap-2 lg:pl-[32px]", withSerial
               ? row.on_hold
-                ? "lg:grid-cols-[112px_minmax(0,0.8fr)_120px_minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,1.3fr)_92px]"
-                : "lg:grid-cols-[112px_minmax(0,0.8fr)_120px_minmax(0,1.1fr)_minmax(0,0.9fr)_92px]"
+                ? "lg:grid-cols-[164px_minmax(0,0.8fr)_120px_minmax(0,1fr)_minmax(0,0.8fr)_minmax(0,1.3fr)_92px]"
+                : "lg:grid-cols-[164px_minmax(0,0.8fr)_120px_minmax(0,1.1fr)_minmax(0,0.9fr)_92px]"
               : row.on_hold
                 ? "lg:grid-cols-[minmax(0,0.9fr)_120px_minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,1.3fr)_92px]"
                 : "lg:grid-cols-[minmax(0,0.9fr)_120px_minmax(0,1.2fr)_minmax(0,1fr)_92px]")}>
               {withSerial ? (
                 <label className="col-span-1 block">
-                  <span className={caption}>AIT no.</span>
-                  <input className={cn(fieldClass, "mt-1 text-[13px] tabular-nums lg:mt-0.5", bad("serial") && errorCls)} value={row.serial} maxLength={20} placeholder="New if blank" aria-label={`Row ${index + 1} AIT number the ${row.kind === "REEL" ? "reel" : "tank"} already carries`} data-testid="opening-row-serial" onChange={(event) => onChange(row.key, { serial: event.target.value })} />
+                  <span className="flex items-center justify-between gap-1">
+                    <span className={caption}>{serialCaption}</span>
+                    {server?.serial && row.serial.trim() && server.serial.toUpperCase() !== row.serial.trim().toUpperCase() ? (
+                      <span className="truncate font-mono text-[10.5px] font-semibold text-signal-emerald-ink" title={`Saved as ${server.serial}`}>→ {server.serial}</span>
+                    ) : null}
+                  </span>
+                  <input className={cn(fieldClass, "mt-1 text-[13px] tabular-nums lg:mt-0.5", bad("serial") && errorCls)} value={row.serial} maxLength={40} placeholder={serialPlaceholder} aria-label={`Row ${index + 1} ${serialCaption}`} data-testid="opening-row-serial" onChange={(event) => onChange(row.key, { serial: event.target.value })} />
                 </label>
               ) : null}
               <label className="col-span-1 block">
@@ -677,14 +704,14 @@ function PasteSheet({ open, onOpenChange, items, places, loading, onAdd }: {
   useEffect(() => { if (!open) setText("") }, [open])
   return (
     <Sheet open={open} onOpenChange={onOpenChange} wide title="Paste from Excel" testId="opening-paste"
-      description="Copy the rows in Excel and paste them here. Columns in this order: item code or name, type (reel / coil / bulk), weight or qty, location, old mark, vendor, rate, AIT no. (if the reel already has one). A header row is skipped."
+      description="Copy the rows in Excel and paste them here. Columns in this order: item code or name, type (reel / coil / bulk), weight or qty, location, old mark, vendor, rate, series / AIT no. (paper reel, adhesive barrel, or parchment batch). A header row is skipped."
       footer={<>
         <button type="button" className="erp-btn-secondary !h-11" onClick={() => onAdd(parsed, true)} disabled={!parsed.length || loading}>Replace rows</button>
         <button type="button" className="erp-btn-primary !h-11" onClick={() => onAdd(parsed, false)} disabled={!parsed.length || loading} data-testid="opening-paste-add">{loading ? "Loading materials…" : `Add ${plural(parsed.length, "row")}`}</button>
       </>}>
       <div className="space-y-3">
         <textarea className={cn(fieldClass, "!h-48 py-2 font-mono text-[12.5px]")} value={text} onChange={(event) => setText(event.target.value)} aria-label="Rows copied from Excel" data-testid="opening-paste-text"
-          placeholder={"KRAFT-120\treel\t812.5\tRM-A-01\tOLD-77\tShree Mills\t42\nGLUE-PVA\tbulk\t120\t\t\t\t85"} />
+          placeholder={"KRAFT-120\treel\t812.5\tRM-A-01\tOLD-77\tShree Mills\t42\tAIT 06243\nGLUE-PVA\tbulk\t220\t\t\t\t85\tAIT 00546\nPARCH-BLUE\tbulk\t150\t\t\t\t195\tP-101"} />
         {loading ? <Notice tone="blue" testId="opening-paste-loading">Loading the materials and locations of this plant, so the rows can be matched…</Notice> : parsed.length ? (
           <Notice tone={unmatched || badNumbers ? "amber" : "emerald"} testId="opening-paste-summary">
             {plural(parsed.length, "row")} read

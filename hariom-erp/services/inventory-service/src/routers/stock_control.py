@@ -363,7 +363,7 @@ class OpeningLoadLinePayload(BaseModel):
     notes: Optional[str] = Field(default=None, max_length=500)
     # A reel (or a glue tank, owner 3 Nov 2026) that already carries the plant's serial keeps it (client 2026-11-03), with what its receipt said:
     # mill short name, mill invoice no. / date, PO, the day it came in, and the mill's variety and ply bond.
-    serial: Optional[str] = Field(default=None, max_length=20)
+    serial: Optional[str] = Field(default=None, max_length=40)
     mill_name: Optional[str] = Field(default=None, max_length=60)
     invoice_no: Optional[str] = Field(default=None, max_length=80)
     invoice_date: Optional[date] = None
@@ -822,11 +822,14 @@ def _post_bulk_adjustment_line(
         txn_status = batch.stock_status
         txn_location = batch.location_id
     elif qty_delta > 0:
-        # A glue lot found by a count takes the plant's next glue tank number like every new tank (owner 3 Nov 2026).
+        # Adhesive barrels and parchment lots found by a count take the plant's next serial like every new inward.
         from ..services.tank_serial import is_tank_item, next_tank_serial
+        from ..services.parchment_serial import is_parchment_item, next_parchment_serial
         tank = next_tank_serial(db, plant_id, header.effective_date or date.today()) if is_tank_item(item) else None
-        batch_no = tank["batch_no"] if tank else f"{_new_lot_prefix(header.voucher_no)}-B{line_index:03d}"
-        if not tank and db.query(StockBatch.id).filter(StockBatch.plant_id == plant_id, StockBatch.batch_no == batch_no).first():
+        parch = next_parchment_serial(db, plant_id, header.effective_date or date.today()) if (not tank and is_parchment_item(item)) else None
+        issued = tank or parch
+        batch_no = issued["batch_no"] if issued else f"{_new_lot_prefix(header.voucher_no)}-B{line_index:03d}"
+        if not issued and db.query(StockBatch.id).filter(StockBatch.plant_id == plant_id, StockBatch.batch_no == batch_no).first():
             batch_no = f"{batch_no}-{uuid.uuid4().hex[:4].upper()}"[:100]
         batch = StockBatch(
             item_id=item.id,
@@ -841,7 +844,7 @@ def _post_bulk_adjustment_line(
             plant_id=plant_id,
             # "In since" the voucher's own day (a back-dated month-end count's lot is in the book from then).
             inward_metadata={"source_document_type": "STOCK_ADJUSTMENT", "voucher_no": header.voucher_no, "notes": line.notes,
-                             "received_date": header.effective_date.isoformat() if header.effective_date else None, **(tank["metadata"] if tank else {})},
+                             "received_date": header.effective_date.isoformat() if header.effective_date else None, **(issued["metadata"] if issued else {})},
         )
         db.add(batch)
         db.flush()
@@ -2411,8 +2414,8 @@ def raise_correction(
         item = db.query(ItemMaster).filter(ItemMaster.id == payload.item_id, ItemMaster.plant_id == str(plant_id)).first()
         if item is None or _enum(item.type) in {"FINISHED_GOOD", "TOOL"}:
             raise HTTPException(status_code=404, detail="Choose a material of this plant.")
-        if str(item.active).lower() != "true":
-            raise HTTPException(status_code=409, detail=f"{item.name} is disabled in masters.")
+        if str(getattr(item, "active", "true")).lower() != "true":
+            raise HTTPException(status_code=409, detail=f"{getattr(item, 'name', 'Material')} is disabled in masters.")
         location_id = payload.location_id
         if location_id and not db.query(InventoryLocation.id).filter(InventoryLocation.id == location_id, InventoryLocation.plant_id == str(plant_id)).first():
             raise HTTPException(status_code=404, detail="That location is not in this plant.")

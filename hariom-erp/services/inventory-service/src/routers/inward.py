@@ -295,18 +295,21 @@ def create_inward(
 
     amigo_no = (inward.amigo_no or inward.batch_no or "").strip().upper()
     effective_date_value = inward.effective_date or ist_today()
-    # A glue tank gets the plant's tank number (owner, 3 Nov 2026); a typed number is kept as the vendor's.
+    # Adhesive barrels and parchment lots get their own plant serial; a typed number is kept as the vendor's.
+    from ..services.parchment_serial import is_parchment_item, next_parchment_serial
     tank = next_tank_serial(db, plant_id, effective_date_value) if is_tank_item(item) else None
-    if tank:
-        batch_no = tank["batch_no"]
+    parch = next_parchment_serial(db, plant_id, effective_date_value) if (not tank and is_parchment_item(item)) else None
+    issued = tank or parch
+    if issued:
+        batch_no = issued["batch_no"]
     else:
         batch_no = amigo_no or _next_system_batch_no(db, item, plant_id)
         _ensure_unique_batch_no(db, plant_id, batch_no)
     metadata = {
         **dict(inward.inward_metadata or {}),
-        **(tank["metadata"] if tank else {}),
-        **({"vendor_batch_no": amigo_no} if tank and amigo_no else {}),
-        "amigo_no": tank["serial"] if tank else batch_no,
+        **(issued["metadata"] if issued else {}),
+        **({"vendor_batch_no": amigo_no} if issued and amigo_no else {}),
+        "amigo_no": issued["serial"] if issued else batch_no,
         "material_form": (inward.material_form or item.type.value if hasattr(item.type, "value") else inward.material_form or str(item.type)),
         "product": inward.product,
         "item_name_snapshot": inward.item_name_snapshot or item.name,

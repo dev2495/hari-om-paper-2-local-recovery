@@ -51,12 +51,14 @@ export type OpeningLabel = LotRow & {
   qr_value: string
 }
 export type LocationBrief = { id: string; code: string; name: string; purpose: string | null; active: boolean; is_receiving_default: boolean }
+export type SerialFormatInfo = { prefix: string; separator: string; padding: number; example: string }
 export type OpeningOverview = {
   plant_id: string
   opening: OpeningState
   today: string
   can_post: boolean
   default_location: LocationBrief | null
+  serial_formats?: Partial<Record<"RAW_PAPER" | "ADHESIVE" | "PARCHMENT", SerialFormatInfo>>
   batches: OpeningBatch[]
   totals: { batches: number; reels: number; lots: number; held: number; units: UnitTotal[]; value: number }
 }
@@ -90,6 +92,7 @@ export type CheckedLine = {
   stock_status: string
   location: LocationBrief | null
   rate: number | null
+  serial?: string | null
 }
 export type OpeningPreview = {
   lines: CheckedLine[]

@@ -30,6 +30,7 @@ from ..services.books import assert_books_open
 from ..services.labels import reel_label_payload, batch_label_payload
 from ..services.locations import default_receiving_location
 from ..services.tank_serial import is_tank_item, next_tank_serial
+from ..services.parchment_serial import is_parchment_item, next_parchment_serial
 from ..services.receipt_quality import initial_quality, inward_stock_status
 from ..services.procurement import canonical_hash, normalize_invoice_number
 from ..utils.auth import get_current_plant, require_role
@@ -241,7 +242,12 @@ def post_manual_receipt(payload: ManualReceiptCreate, db: Session = Depends(get_
                 created_batches.append((batch, item))
         else:
             typed_batch_no = (requested.batch_no or "").strip().upper() or None
-            extra_bulk_meta = {}
+            parch = next_parchment_serial(db, plant_id, payload.received_date) if is_parchment_item(item) else None
+            extra_bulk_meta = {
+                **(parch["metadata"] if parch else {}),
+                **({"tracking_unit": "LOT", "issue_mode": "WEIGHT_DEDUCTION"} if parch else {}),
+                **({"vendor_batch_no": typed_batch_no} if parch and typed_batch_no else {}),
+            }
             if requested.coil_count is not None:
                 extra_bulk_meta["coil_count"] = int(requested.coil_count)
             if requested.width_mm is not None:
@@ -251,7 +257,7 @@ def post_manual_receipt(payload: ManualReceiptCreate, db: Session = Depends(get_
             if requested.inward_uom:
                 extra_bulk_meta["inward_uom"] = str(requested.inward_uom).strip().upper()
                 extra_bulk_meta["inward_to_base_factor"] = float(getattr(item, "inward_to_base_factor", 1.0) or 1.0)
-            batch = StockBatch(plant_id=plant_id, item_id=item.id, batch_no=typed_batch_no or f"{receipt.grn_no}-{index}",
+            batch = StockBatch(plant_id=plant_id, item_id=item.id, batch_no=parch["batch_no"] if parch else (typed_batch_no or f"{receipt.grn_no}-{index}"),
                 received_qty=float(qty), billed_qty=qty, stock_status=lot_status, unit_cost=rate, cost_source="SUPPLIER", supplier_id=payload.supplier_id,
                 supplier_name_snapshot=payload.supplier_name, location_id=requested.location_id or default_location_id,
                 inward_metadata={**metadata, **extra_bulk_meta})

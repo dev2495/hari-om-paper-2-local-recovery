@@ -1310,8 +1310,8 @@ def add_loose_stock(
         item = db.query(ItemMaster).filter(ItemMaster.id == payload.item_id, ItemMaster.plant_id == str(plant_id)).first()
         if item is None or str(getattr(item.type, "value", item.type)) in NOT_COUNTED_TYPES:
             raise HTTPException(status_code=404, detail="Choose a material of this plant.")
-        if str(item.active).lower() != "true":
-            raise HTTPException(status_code=409, detail=f"{item.name} is disabled in masters.")
+        if str(getattr(item, "active", "true")).lower() != "true":
+            raise HTTPException(status_code=409, detail=f"{getattr(item, 'name', 'Material')} is disabled in masters.")
         scope = _scope_items(count)
         if scope and str(item.id) not in scope:
             raise HTTPException(status_code=409, detail=f"{item.name} is not part of this count.")

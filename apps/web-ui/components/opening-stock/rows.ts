@@ -50,9 +50,14 @@ export function blankRow(kind: RowKind = "REEL", location_id = ""): DraftRow {
   return { key: rowKey(), kind, item_id: "", item_text: "", qty: "", location_id, location_text: "", old_mark: "", serial: "", vendor_name: "", vendor_ref: "", rate: "", on_hold: false, hold_reason: "", hold_reason_code: "", hold_reason_note: "", note: "" }
 }
 
-/** Reels and glue (adhesive) tanks carry the plant's AIT number (owner, 3 Nov 2026); other bulk lots do not. */
-export function carriesSerial(row: Pick<DraftRow, "kind">, item?: Pick<ItemOption, "type"> | null): boolean {
-  return row.kind === "REEL" || String(item?.type || "").toUpperCase() === "ADHESIVE"
+const SERIAL_ITEM_TYPES = new Set(["RAW_PAPER", "ADHESIVE", "PARCHMENT"])
+
+/** Paper reels, adhesive barrels/tanks, and parchment lots carry a serial/AIT number; other bulk lots do not.
+ * Pass ``activeCat`` on category tabs so the serial input is shown immediately even before picking a material. */
+export function carriesSerial(row: Pick<DraftRow, "kind">, item?: Pick<ItemOption, "type"> | null, activeCat?: string): boolean {
+  if (row.kind === "REEL") return true
+  if (item?.type) return SERIAL_ITEM_TYPES.has(String(item.type).toUpperCase())
+  return Boolean(activeCat && SERIAL_ITEM_TYPES.has(String(activeCat).toUpperCase()))
 }
 
 /** A copy of the row under it: same material, place, vendor and rate; the old mark and weight are left to type. */

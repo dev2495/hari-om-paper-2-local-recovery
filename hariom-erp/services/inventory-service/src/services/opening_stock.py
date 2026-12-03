@@ -51,7 +51,7 @@ from .labels import batch_label_payload, reel_label_facts, reel_label_payload, s
 from .locations import RECEIVING_DEFAULT_CODE, RECEIVING_PURPOSES, default_receiving_location
 from .receipt_quality import initial_quality
 from .stock_lots import batch_balances, location_brief, lot_row
-from . import tank_serial
+from . import parchment_serial, tank_serial
 
 OPENING_CLOSED = "Opening stock is closed. Use a stock count to correct stock."
 SOURCE_WORD = "Opening load"
@@ -318,18 +318,36 @@ def check_lines(db: Session, plant_id: str, lines: list[Any], on_date: Optional[
         for mark, batch_no in db.query(lot_mark, StockBatch.batch_no).filter(StockBatch.id.in_(opening_lots), lot_mark.in_(wanted)).order_by(StockBatch.created_at.asc()).all():
             marks_in_plant.setdefault(str(mark), f"lot {batch_no}")
     seen_marks: dict[str, int] = {}
+    from . import reel_serial
     from .reel_serial import kept_serial_number, serial_text, serials_in_use
     serial_day = on_date or go_live_date(db, plant_id) or ist_today()
-    # Reels and glue tanks are two series (owner, 3 Nov 2026): the same number may be once in each.
+    rpfx, rsep, rpad = reel_serial.format_for_plant(db, plant_id)
+    tpfx, tsep, tpad = tank_serial.format_for_plant(db, plant_id)
+    ppfx, psep, ppad = parchment_serial.format_for_plant(db, plant_id)
+    # Reels, adhesive barrels and parchment lots are three independent series.
     kept_reels: set[str] = set()
     kept_tanks: set[str] = set()
+    kept_parchments: set[str] = set()
     for line in lines:
-        number = kept_serial_number(str(getattr(line, "serial", None) or "").strip())
-        if number:
-            line_item = items.get(_uuid_or_none(getattr(line, "item_id", None)))
-            (kept_tanks if line_item is not None and _line_kind(line_item) != "REEL" and tank_serial.is_tank_item(line_item) else kept_reels).add(serial_text(number))
+        raw_serial = str(getattr(line, "serial", None) or "").strip()
+        if not raw_serial:
+            continue
+        line_item = items.get(_uuid_or_none(getattr(line, "item_id", None)))
+        if line_item is not None and _line_kind(line_item) != "REEL" and parchment_serial.is_parchment_item(line_item):
+            p_serial, _, _ = parchment_serial.normalize_opening_serial(raw_serial, prefix=ppfx, separator=psep, padding=ppad)
+            if p_serial:
+                kept_parchments.add(p_serial)
+        elif line_item is not None and _line_kind(line_item) != "REEL" and tank_serial.is_tank_item(line_item):
+            number = kept_serial_number(raw_serial, prefix=tpfx)
+            if number:
+                kept_tanks.add(serial_text(number, prefix=tpfx, separator=tsep, padding=tpad))
+        else:
+            number = kept_serial_number(raw_serial, prefix=rpfx)
+            if number:
+                kept_reels.add(serial_text(number, prefix=rpfx, separator=rsep, padding=rpad))
     serials_taken = serials_in_use(db, plant_id, serial_day, kept_reels) if plant_uuid else set()
     tanks_taken = tank_serial.serials_in_use(db, plant_id, serial_day, kept_tanks)
+    parchments_taken = parchment_serial.serials_in_use(db, plant_id, serial_day, kept_parchments)
     seen_serials: dict[tuple[str, str], int] = {}
 
     checked: list[dict[str, Any]] = []
@@ -396,24 +414,42 @@ def check_lines(db: Session, plant_id: str, lines: list[Any], on_date: Optional[
         typed_serial = str(getattr(line, "serial", None) or "").strip()
         serial = None
         if typed_serial:
-            number = kept_serial_number(typed_serial)
-            # A glue tank keeps its own AIT tank number too (owner, 3 Nov 2026); other bulk lots have none.
+            # Paper reels, adhesive barrels/tanks, and parchment lots carry serials; other bulk lots do not.
             tank = item is not None and kind != "REEL" and tank_serial.is_tank_item(item)
-            if item is not None and kind != "REEL" and not tank:
-                errors.append({"field": "serial", "message": "Only reels, coils and glue tanks carry an AIT number."})
-            elif number is None:
-                errors.append({"field": "serial", "message": f"{typed_serial} is not an AIT number like {'AIT 00546' if tank else 'AIT 06243'}."})
-            else:
-                serial = serial_text(number)
-                key = ("TANK" if tank else "REEL", serial)
-                if key in seen_serials:
-                    errors.append({"field": "serial", "message": f"{serial} is also on row {seen_serials[key]}."})
+            parch = item is not None and kind != "REEL" and parchment_serial.is_parchment_item(item)
+            if item is not None and kind != "REEL" and not tank and not parch:
+                errors.append({"field": "serial", "message": "Only reels, coils, adhesive barrels and parchment lots carry a serial number."})
+            elif parch:
+                p_serial, _, _ = parchment_serial.normalize_opening_serial(typed_serial, prefix=ppfx, separator=psep, padding=ppad)
+                if p_serial is None:
+                    example = serial_text(1, prefix=ppfx, separator=psep, padding=ppad)
+                    errors.append({"field": "serial", "message": f"{typed_serial} is not a valid parchment series/number (e.g. {example} or P-101)."})
                 else:
-                    seen_serials[key] = index
-                if tank and serial in tanks_taken:
-                    errors.append({"field": "serial", "message": f"{serial} is already a glue tank in this plant this year."})
-                elif not tank and serial in serials_taken:
-                    errors.append({"field": "serial", "message": f"{serial} is already a reel in this plant this year."})
+                    serial = p_serial
+                    key = ("PARCHMENT", serial)
+                    if key in seen_serials:
+                        errors.append({"field": "serial", "message": f"{serial} is also on row {seen_serials[key]}."})
+                    else:
+                        seen_serials[key] = index
+                    if serial in parchments_taken:
+                        errors.append({"field": "serial", "message": f"{serial} is already a parchment lot in this plant this year."})
+            else:
+                pfx, sep, pad = (tpfx, tsep, tpad) if tank else (rpfx, rsep, rpad)
+                number = kept_serial_number(typed_serial, prefix=pfx)
+                if number is None:
+                    example = serial_text(546 if tank else 6243, prefix=pfx, separator=sep, padding=pad)
+                    errors.append({"field": "serial", "message": f"{typed_serial} is not an AIT number like {example}."})
+                else:
+                    serial = serial_text(number, prefix=pfx, separator=sep, padding=pad)
+                    key = ("TANK" if tank else "REEL", serial)
+                    if key in seen_serials:
+                        errors.append({"field": "serial", "message": f"{serial} is also on row {seen_serials[key]}."})
+                    else:
+                        seen_serials[key] = index
+                    if tank and serial in tanks_taken:
+                        errors.append({"field": "serial", "message": f"{serial} is already a glue tank in this plant this year."})
+                    elif not tank and serial in serials_taken:
+                        errors.append({"field": "serial", "message": f"{serial} is already a reel in this plant this year."})
         mark = _old_mark(line)
         if mark:
             key = mark.upper()
@@ -672,13 +708,18 @@ def post_batch(db: Session, plant_id: str, payload: Any, actor: str) -> dict[str
             ))
             response_lines.append({"item_code": item.item_code, "reel_code": serial["serial"], "qty": line.qty})
         else:
-            # A glue tank carries the plant's tank number: its own one kept, else the next (owner, 3 Nov 2026).
+            # Adhesive barrels and parchment lots carry their own plant serial (kept when entered, else next).
             tank = None
+            parch = None
             if tank_serial.is_tank_item(item):
                 tank = (tank_serial.keep_tank_serial(db, plant_id, go_live, line.serial) if getattr(line, "serial", None)
                         else tank_serial.next_tank_serial(db, plant_id, go_live))
                 meta = {**meta, **tank["metadata"], "tracking_unit": "BARREL", "issue_mode": "WHOLE_ONLY"}
-            batch_no = tank["batch_no"] if tank else _next_lot_no(db, plant_id, item, go_live)
+            elif parchment_serial.is_parchment_item(item):
+                parch = (parchment_serial.keep_parchment_serial(db, plant_id, go_live, line.serial) if getattr(line, "serial", None)
+                         else parchment_serial.next_parchment_serial(db, plant_id, go_live))
+                meta = {**meta, **parch["metadata"], "tracking_unit": "LOT", "issue_mode": "WEIGHT_DEDUCTION"}
+            batch_no = tank["batch_no"] if tank else (parch["batch_no"] if parch else _next_lot_no(db, plant_id, item, go_live))
             batch = StockBatch(
                 item_id=item.id, batch_no=batch_no, received_qty=line.qty,
                 unit_cost=unit_cost if unit_cost > 0 else None, cost_source=cost_source,
@@ -947,12 +988,21 @@ def overview(db: Session, plant_id: str, *, can_post: bool) -> dict[str, Any]:
             units[unit["uom"]] = round(units[unit["uom"]] + unit["qty"], 3)
     state = serialize_state(opening_state(db, plant_id))
     default = planned_default(db.query(InventoryLocation).filter(InventoryLocation.plant_id == str(plant_id)).all())
+    from . import reel_serial
+    rpfx, rsep, rpad = reel_serial.format_for_plant(db, plant_id)
+    tpfx, tsep, tpad = tank_serial.format_for_plant(db, plant_id)
+    ppfx, psep, ppad = parchment_serial.format_for_plant(db, plant_id)
     return {
         "plant_id": str(plant_id),
         "opening": state,
         "today": ist_today().isoformat(),
         "can_post": bool(can_post) and state["state"] != "CLOSED",
         "default_location": location_brief(default),
+        "serial_formats": {
+            "RAW_PAPER": {"prefix": rpfx, "separator": rsep, "padding": rpad, "example": reel_serial.serial_text(1, prefix=rpfx, separator=rsep, padding=rpad)},
+            "ADHESIVE": {"prefix": tpfx, "separator": tsep, "padding": tpad, "example": reel_serial.serial_text(1, prefix=tpfx, separator=tsep, padding=tpad)},
+            "PARCHMENT": {"prefix": ppfx, "separator": psep, "padding": ppad, "example": reel_serial.serial_text(1, prefix=ppfx, separator=psep, padding=ppad)},
+        },
         "batches": list(reversed(batches)),
         "totals": {
             "batches": len(batches),

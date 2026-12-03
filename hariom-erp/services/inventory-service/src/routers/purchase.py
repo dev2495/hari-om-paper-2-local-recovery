@@ -946,8 +946,8 @@ def _create_purchase_order(payload: PurchaseOrderCreate, db: Session, plant_id: 
         item = db.query(ItemMaster).filter(ItemMaster.id == line.item_id, ItemMaster.plant_id == plant_id).first()
         if not item:
             raise HTTPException(status_code=404, detail=f"Item not found for PO line {idx}")
-        if str(item.active).lower() != "true":
-            raise HTTPException(status_code=409, detail=f"PO line {idx}: {item.name} is disabled in masters and cannot be added to a new PO")
+        if str(getattr(item, "active", "true")).lower() != "true":
+            raise HTTPException(status_code=409, detail=f"PO line {idx}: {getattr(item, 'name', 'Material')} is disabled in masters and cannot be added to a new PO")
         if line.uom != str(getattr(item.uom, "value", item.uom)):
             raise HTTPException(422, f"PO line {idx} unit must match the material master")
         live_profile = dict(item.quality_profile) if isinstance(item.quality_profile, dict) else None
@@ -1135,8 +1135,8 @@ def create_purchase_order_revision(
             raise HTTPException(422, f"Revision line {index} unit must match the material master")
         logical_id = str(requested.logical_line_id) if requested.logical_line_id else ""
         line = existing_by_logical.get(logical_id)
-        if str(item.active).lower() != "true" and (line is None or line.item_id != requested.item_id):
-            raise HTTPException(status_code=409, detail=f"Revision line {index}: {item.name} is disabled in masters and cannot be selected")
+        if str(getattr(item, "active", "true")).lower() != "true" and (line is None or line.item_id != requested.item_id):
+            raise HTTPException(status_code=409, detail=f"Revision line {index}: {getattr(item, 'name', 'Material')} is disabled in masters and cannot be selected")
         if line:
             if line.item_id != requested.item_id and float(line.qty_received or 0) > 0:
                 raise HTTPException(status_code=409, detail=f"Received line {index} cannot change material")
