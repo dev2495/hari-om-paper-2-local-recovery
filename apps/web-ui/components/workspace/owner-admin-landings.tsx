@@ -1,6 +1,7 @@
 "use client"
 
 import { CommandCenter } from "@/components/workspace/command-center"
+import { OpeningSetupBanner } from "@/components/opening-stock/opening-setup-banner"
 
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -49,7 +50,12 @@ function safeSeries(raw: any[]) {
 }
 
 export function OwnerLandingPage() {
-  return <CommandCenter role="Owner" testId="landing-owner-page" />
+  return (
+    <div className="space-y-4">
+      <OpeningSetupBanner />
+      <CommandCenter role="Owner" testId="landing-owner-page" />
+    </div>
+  )
 }
 
 export function AdminLandingPage() {
@@ -93,6 +99,7 @@ export function AdminLandingPage() {
 
   return (
     <div className="space-y-5" data-testid="landing-admin-page">
+      <OpeningSetupBanner />
       <PageIntro
         eyebrow="Admin Landing"
         title="System health"

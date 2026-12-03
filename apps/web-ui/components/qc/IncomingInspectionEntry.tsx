@@ -9,6 +9,7 @@ import { DocumentThumb } from "@/components/documents/DocumentsPanel"
 import { ReasonPicker, filterReasons, reasonNeedsNote, useReasonChoice, useReasonList } from "@/components/reasons"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { useAuth } from "@/context/AuthContext"
+import { useQueryClient } from "@tanstack/react-query"
 import { useEntityDocuments } from "@/hooks/use-documents"
 import { useChangeIncomingDecision, useReweighIncomingLot, useSaveIncomingBillEntries } from "@/hooks/use-inventory"
 import { inventoryApi } from "@/lib/api"
@@ -22,12 +23,14 @@ import {
   cellVerdict,
   changeTargetsFor,
   findLotByCode,
+  isAdhesiveBarrelLot,
   isDecided,
   isRetest,
   lotRules,
   planRow,
   retestLockedFor,
   retestMissing,
+  rowActual,
   rowDiff,
   typoWarning,
   parseQty,
@@ -184,12 +187,16 @@ export function IncomingInspectionEntry({ bill, canInspect, onSaved, onOpenBill,
 }) {
   const lots: BillLot[] = useMemo(() => (Array.isArray(bill?.lots) ? bill.lots : []), [bill?.lots])
   const plantId = bill?.plant_id || undefined
+  const queryClient = useQueryClient()
   const { user, activeRole } = useAuth()
   const roleSet = new Set([user?.role, activeRole, ...(user?.roles || [])].filter(Boolean) as string[])
   // A saved decision is locked; QC, the plant head and the owner may change it with a reason (29 Nov 2026).
   const canChange = DECISION_CHANGE_ROLES.some((role) => roleSet.has(role))
   const targetsOf = (lot: BillLot) => (canChange ? changeTargetsFor(lot, roleSet) : [])
   const [changing, setChanging] = useState<BillLot | null>(null)
+  const [quickEmptyBarrel, setQuickEmptyBarrel] = useState<BillLot | null>(null)
+  const anyBarrel = lots.some(isAdhesiveBarrelLot)
+  const missingBarrelTareLots = lots.filter((lot) => isAdhesiveBarrelLot(lot) && lot.actual_qty == null && lot.barrel?.empty_weight_source !== "CURRENT_MONTH")
   const rules = useMemo(() => billRules(lots), [lots])
   const save = useSaveIncomingBillEntries()
   const reasonRows = filterReasons(useReasonList("INCOMING_QC", plantId, canInspect).data, "")
@@ -381,6 +388,24 @@ export function IncomingInspectionEntry({ bill, canInspect, onSaved, onOpenBill,
           ) : null}
         </div>
       ) : null}
+      {missingBarrelTareLots.length > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-signal-amber-line bg-signal-amber-soft px-4 py-3 text-[13px] text-signal-amber-ink" data-testid="bill-missing-barrel-tare">
+          <div className="min-w-0">
+            <p className="font-semibold flex items-center gap-1.5">
+              <TriangleAlert className="h-4 w-4 shrink-0" />
+              Monthly empty barrel weight not entered for {missingBarrelTareLots[0]?.barrel?.container_label || "this vendor's barrel size"} ({missingBarrelTareLots[0]?.barrel?.month || "this month"})
+            </p>
+            <p className="mt-0.5 text-[12px]">
+              Record this month&apos;s average empty barrel weight so gross scale readings automatically calculate actual net kg for the weight check.
+            </p>
+          </div>
+          {canInspect ? (
+            <button type="button" className="erp-btn-primary !h-9 shrink-0" onClick={() => setQuickEmptyBarrel(missingBarrelTareLots[0])}>
+              <Scale className="h-4 w-4" /> Enter empty barrel weight
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {scanNote ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-signal-amber-line bg-signal-amber-soft px-3 py-2 text-[12.5px] font-semibold text-signal-amber-ink" data-testid="bill-scan-note">
           <span>{scanNote.text}</span>
@@ -397,7 +422,7 @@ export function IncomingInspectionEntry({ bill, canInspect, onSaved, onOpenBill,
               <th className="px-2 py-2 font-semibold">Vendor reel</th>
               <th className="px-2 py-2 font-semibold">Item</th>
               <th className="px-2 py-2 text-right font-semibold">Bill {unitWord(uom)}</th>
-              <th className="px-2 py-2 font-semibold">Actual {unitWord(uom)}<span className="text-signal-rose-ink" aria-hidden="true"> *</span></th>
+              <th className="px-2 py-2 font-semibold">{anyBarrel ? "Scale / Actual" : `Actual ${unitWord(uom)}`}<span className="text-signal-rose-ink" aria-hidden="true"> *</span></th>
               <th className="px-2 py-2 text-right font-semibold">Diff</th>
               {showChecks ? rules.map((rule) => (
                 <th key={rule.code} className="px-1.5 py-2 align-bottom font-semibold" title={formatAllowedRange(rule)}>
@@ -425,21 +450,54 @@ export function IncomingInspectionEntry({ bill, canInspect, onSaved, onOpenBill,
                     {lot.last_inspection?.failures?.length ? <p className="text-[11px] text-signal-amber-ink">{lot.last_inspection.failures.join(", ")}</p> : null}
                   </td>
                   <td className="whitespace-nowrap px-2 py-2 text-muted-foreground">{lot.vendor_ref || "—"}</td>
-                  <td className="min-w-[150px] max-w-[220px] px-2 py-2"><span className="block text-[12.5px] leading-5">{lot.item_name || "—"}</span>{lot.nominal?.width_mm ? <span className="block whitespace-nowrap text-[11px] text-muted-foreground">{lot.nominal.width_mm} mm wide</span> : null}</td>
+                  <td className="min-w-[150px] max-w-[220px] px-2 py-2">
+                    <span className="block text-[12.5px] leading-5">{lot.item_name || "—"}</span>
+                    {lot.nominal?.width_mm ? <span className="block whitespace-nowrap text-[11px] text-muted-foreground">{lot.nominal.width_mm} mm wide</span> : null}
+                    {lot.barrel?.is_barrel ? (
+                      <span className="block text-[11px] text-muted-foreground">
+                        {lot.barrel.container_label || "Barrel"}{lot.barrel.barrel_index && lot.barrel.barrel_count ? ` · ${lot.barrel.barrel_index}/${lot.barrel.barrel_count}` : ""}
+                        {lot.barrel.empty_weight_kg != null ? ` · empty ${lot.barrel.empty_weight_kg} kg (${lot.barrel.month})` : ""}
+                      </span>
+                    ) : null}
+                  </td>
                   <td className="px-2 py-2 text-right font-semibold tabular-nums">{lot.bill_qty != null ? Number(lot.bill_qty).toLocaleString("en-IN") : "—"}</td>
                   <td className="px-2 py-1.5">
                     {lot.actual_qty != null ? (
-                      <div className="flex items-center gap-1">
-                        <span className="font-semibold tabular-nums" data-testid={`bill-actual-${index}`}>{Number(lot.actual_qty).toLocaleString("en-IN")}</span>
-                        {canInspect && !lot.reweigh_blocked ? <button type="button" title="Re-weigh (fix a typo)" aria-label={`Re-weigh ${lot.code}`} className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => setReweighing(lot)}><Pencil className="h-3.5 w-3.5" /></button> : null}
+                      <div>
+                        <div className="flex items-center gap-1">
+                          <span className="font-semibold tabular-nums" data-testid={`bill-actual-${index}`}>{Number(lot.actual_qty).toLocaleString("en-IN")}</span>
+                          {canInspect && !lot.reweigh_blocked ? <button type="button" title="Re-weigh (fix a typo)" aria-label={`Re-weigh ${lot.code}`} className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => setReweighing(lot)}><Pencil className="h-3.5 w-3.5" /></button> : null}
+                        </div>
+                        {lot.barrel?.gross_weight_kg != null && lot.barrel?.recorded_empty_weight_kg != null ? (
+                          <span className="block text-[11px] tabular-nums text-muted-foreground">
+                            Gross {lot.barrel.gross_weight_kg} − {lot.barrel.recorded_empty_weight_kg} kg
+                          </span>
+                        ) : null}
                       </div>
                     ) : editable && lot.can_weigh ? (
-                      <div>
-                        <input data-col="actual" data-row={index} aria-label={`${lot.code} actual weight`} type="text" inputMode="decimal" autoComplete="off" value={entry.actual}
-                          onChange={(event) => update(lot, { actual: event.target.value, confirmFar: false })} onKeyDown={(event) => moveOnEnter(event, "actual", index)}
-                          placeholder="weigh" className={cn("h-9 w-24 rounded-lg border px-2.5 text-[13px] font-semibold tabular-nums outline-none focus:ring-2 focus:ring-ring/30", plan.typo ? "border-signal-amber-line bg-signal-amber-soft/50" : "border-input bg-card")} />
-                        {typoConfirm(lot, entry, typed != null ? plan.typo : null)}
-                      </div>
+                      isAdhesiveBarrelLot(lot) ? (
+                        <div>
+                          <input data-col="actual" data-row={index} aria-label={`${lot.code} barrel gross weight`} type="text" inputMode="decimal" autoComplete="off" value={entry.gross || ""}
+                            disabled={lot.barrel?.empty_weight_kg == null}
+                            onChange={(event) => update(lot, { gross: event.target.value, confirmFar: false })} onKeyDown={(event) => moveOnEnter(event, "actual", index)}
+                            placeholder={lot.barrel?.empty_weight_kg != null ? "gross kg" : "set tare"} className={cn("h-9 w-24 rounded-lg border px-2.5 text-[13px] font-semibold tabular-nums outline-none focus:ring-2 focus:ring-ring/30 disabled:bg-muted", plan.typo ? "border-signal-amber-line bg-signal-amber-soft/50" : "border-input bg-card")} />
+                          {lot.barrel?.empty_weight_kg != null ? (
+                            <span className="mt-0.5 block text-[11px] tabular-nums text-muted-foreground">
+                              {rowActual(lot, entry) != null ? `Net ${Number(rowActual(lot, entry)).toLocaleString("en-IN")} kg (− ${lot.barrel.empty_weight_kg})` : `Tare − ${lot.barrel.empty_weight_kg} kg`}
+                            </span>
+                          ) : (
+                            <button type="button" onClick={() => setQuickEmptyBarrel(lot)} className="mt-0.5 block text-[11px] font-semibold text-signal-amber-ink underline">Set empty kg</button>
+                          )}
+                          {typoConfirm(lot, entry, rowActual(lot, entry) != null ? plan.typo : null)}
+                        </div>
+                      ) : (
+                        <div>
+                          <input data-col="actual" data-row={index} aria-label={`${lot.code} actual weight`} type="text" inputMode="decimal" autoComplete="off" value={entry.actual}
+                            onChange={(event) => update(lot, { actual: event.target.value, confirmFar: false })} onKeyDown={(event) => moveOnEnter(event, "actual", index)}
+                            placeholder="weigh" className={cn("h-9 w-24 rounded-lg border px-2.5 text-[13px] font-semibold tabular-nums outline-none focus:ring-2 focus:ring-ring/30", plan.typo ? "border-signal-amber-line bg-signal-amber-soft/50" : "border-input bg-card")} />
+                          {typoConfirm(lot, entry, typed != null ? plan.typo : null)}
+                        </div>
+                      )
                     ) : <span className="text-muted-foreground">—</span>}
                   </td>
                   <td className={cn("px-2 py-2 text-right font-semibold tabular-nums", diff == null ? "text-muted-foreground" : diff < 0 ? "text-signal-rose-ink" : "text-muted-foreground")}>{diff == null ? "—" : signedQty(diff, lot.uom).replace(` ${unitWord(lot.uom)}`, "")}</td>
@@ -514,13 +572,28 @@ export function IncomingInspectionEntry({ bill, canInspect, onSaved, onOpenBill,
                   {canInspect && !lot.reweigh_blocked ? <button type="button" className="erp-btn-secondary !h-11" onClick={() => setReweighing(lot)}><Pencil className="h-4 w-4" /> Re-weigh</button> : null}
                 </div>
               ) : editable && lot.can_weigh ? (
-                <label className="mt-3 block">
-                  <span className="text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">Actual {unitWord(lot.uom)} <span className="text-signal-rose-ink">*</span></span>
-                  <input data-col="actual" data-row={index} aria-label={`${lot.code} actual weight`} type="text" inputMode="decimal" autoComplete="off" value={entry.actual}
-                    onChange={(event) => update(lot, { actual: event.target.value, confirmFar: false })} onKeyDown={(event) => moveOnEnter(event, "actual", index)} placeholder="Weigh and type"
-                    className={cn("mt-1 h-14 w-full rounded-xl border px-4 text-[22px] font-semibold tabular-nums outline-none focus:ring-2 focus:ring-ring/30", plan.typo ? "border-signal-amber-line bg-signal-amber-soft/50" : "border-input bg-card")} />
-                  {typoConfirm(lot, entry, typed != null ? plan.typo : null)}
-                </label>
+                isAdhesiveBarrelLot(lot) ? (
+                  <label className="mt-3 block">
+                    <span className="text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      Barrel gross scale kg <span className="text-signal-rose-ink">*</span>
+                      {lot.barrel?.empty_weight_kg != null ? ` (tare − ${lot.barrel.empty_weight_kg} kg)` : ""}
+                    </span>
+                    <input data-col="actual" data-row={index} aria-label={`${lot.code} barrel gross weight`} type="text" inputMode="decimal" autoComplete="off" value={entry.gross || ""}
+                      disabled={lot.barrel?.empty_weight_kg == null}
+                      onChange={(event) => update(lot, { gross: event.target.value, confirmFar: false })} onKeyDown={(event) => moveOnEnter(event, "actual", index)} placeholder="Weigh full barrel (kg)"
+                      className={cn("mt-1 h-14 w-full rounded-xl border px-4 text-[22px] font-semibold tabular-nums outline-none focus:ring-2 focus:ring-ring/30 disabled:bg-muted", plan.typo ? "border-signal-amber-line bg-signal-amber-soft/50" : "border-input bg-card")} />
+                    {rowActual(lot, entry) != null ? <span className="mt-1 block text-[12.5px] font-semibold text-foreground">Actual net: {Number(rowActual(lot, entry)).toLocaleString("en-IN")} kg</span> : null}
+                    {typoConfirm(lot, entry, rowActual(lot, entry) != null ? plan.typo : null)}
+                  </label>
+                ) : (
+                  <label className="mt-3 block">
+                    <span className="text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">Actual {unitWord(lot.uom)} <span className="text-signal-rose-ink">*</span></span>
+                    <input data-col="actual" data-row={index} aria-label={`${lot.code} actual weight`} type="text" inputMode="decimal" autoComplete="off" value={entry.actual}
+                      onChange={(event) => update(lot, { actual: event.target.value, confirmFar: false })} onKeyDown={(event) => moveOnEnter(event, "actual", index)} placeholder="Weigh and type"
+                      className={cn("mt-1 h-14 w-full rounded-xl border px-4 text-[22px] font-semibold tabular-nums outline-none focus:ring-2 focus:ring-ring/30", plan.typo ? "border-signal-amber-line bg-signal-amber-soft/50" : "border-input bg-card")} />
+                    {typoConfirm(lot, entry, typed != null ? plan.typo : null)}
+                  </label>
+                )
               ) : null}
               {decided ? (
                 <div className="mt-3 space-y-3">
@@ -596,6 +669,17 @@ export function IncomingInspectionEntry({ bill, canInspect, onSaved, onOpenBill,
 
       <ChangeDecisionDialog lot={changing} targets={changing ? targetsOf(changing) : []} billKey={bill?.key} plantId={plantId} onClose={() => setChanging(null)} onDone={(text) => { setChanging(null); onSaved?.(text, "success") }} />
       <ReweighDialog lot={reweighing} plantId={plantId} onClose={() => setReweighing(null)} onDone={(text) => { setReweighing(null); onSaved?.(text, "success") }} />
+      <QuickEmptyBarrelWeightDialog
+        lot={quickEmptyBarrel}
+        plantId={plantId}
+        onClose={() => setQuickEmptyBarrel(null)}
+        onDone={(text) => {
+          setQuickEmptyBarrel(null)
+          void queryClient.invalidateQueries({ queryKey: ["incoming-bills"] })
+          void queryClient.invalidateQueries({ queryKey: ["incoming-bill"] })
+          onSaved?.(text, "success")
+        }}
+      />
     </div>
   )
 }
@@ -683,16 +767,20 @@ function ReweighDialog({ lot, plantId, onClose, onDone }: { lot: any | null; pla
   const requestId = useRef("")
   useEffect(() => { setValue(""); setConfirmFar(false); setError(""); reason.reset(); requestId.current = typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : String(Date.now()) }, [lot?.key]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!lot) return null
-  const actual = parseQty(value)
+  const isBarrel = isAdhesiveBarrelLot(lot) && lot.barrel?.empty_weight_kg != null
+  const rawInput = parseQty(value)
+  const actual = isBarrel ? (rawInput != null ? Math.round((rawInput - Number(lot.barrel!.empty_weight_kg)) * 1000) / 1000 : null) : rawInput
   const typo = typoWarning(actual, lot.bill_qty, lot.uom)
   async function submit() {
     setError("")
-    if (actual == null || actual <= 0) return setError("Type the corrected weight.")
+    if (rawInput == null || rawInput <= 0 || actual == null || actual <= 0) return setError(isBarrel ? `Gross weight must exceed empty barrel weight (${lot.barrel?.empty_weight_kg} kg).` : "Type the corrected weight.")
     if (!reason.validate()) return setError("Choose why the weight is corrected.")
     if (typo && !confirmFar) return setError(`${typo}. Tick to confirm.`)
     try {
       await reweigh.mutateAsync({ entityType: lot.entity_type, entityId: lot.entity_id, plantId, data: {
-        request_id: requestId.current, actual_qty: actual, expected_actual_qty: lot.actual_qty, confirm_far: confirmFar, ...reason.payload(null),
+        request_id: requestId.current,
+        ...(isBarrel ? { gross_weight_kg: rawInput, barrel_type_id: lot.barrel?.barrel_type_id || undefined } : { actual_qty: actual }),
+        expected_actual_qty: lot.actual_qty, confirm_far: confirmFar, ...reason.payload(null),
       } })
       onDone(`${lot.code} re-weighed: ${qtyText(actual, lot.uom)}. The weight check of the bill is updated.`)
     } catch (err) {
@@ -705,10 +793,14 @@ function ReweighDialog({ lot, plantId, onClose, onDone }: { lot: any | null; pla
         <DialogTitle className="flex items-center gap-2"><Scale className="h-4 w-4" /> Re-weigh {lot.code}</DialogTitle>
         <DialogDescription>Saved {qtyText(lot.actual_qty, lot.uom)} by {lot.weighed_by ? who(lot.weighed_by) : "QC"} · bill {qtyText(lot.bill_qty, lot.uom)}. Stock stays on the bill weight.</DialogDescription>
         <div className="space-y-3 pt-2">
-          <label className="block text-[12.5px] font-semibold">Corrected weight ({unitWord(lot.uom)})
+          <label className="block text-[12.5px] font-semibold">
+            {isBarrel ? `Corrected barrel gross scale weight (kg · tare − ${lot.barrel?.empty_weight_kg} kg)` : `Corrected weight (${unitWord(lot.uom)})`}
             <input autoFocus type="text" inputMode="decimal" value={value} onChange={(event) => { setValue(event.target.value); setConfirmFar(false) }}
               className="mt-1 h-12 w-full rounded-lg border border-input bg-card px-3 text-[18px] font-semibold tabular-nums" data-testid="reweigh-value" />
           </label>
+          {isBarrel && actual != null && actual > 0 ? (
+            <p className="text-[12.5px] font-semibold text-foreground">Calculated net: {actual.toLocaleString("en-IN")} kg</p>
+          ) : null}
           {typo ? <label className="flex items-center gap-2 text-[12.5px] font-semibold text-signal-amber-ink"><input type="checkbox" className="h-4 w-4" checked={confirmFar} onChange={(event) => setConfirmFar(event.target.checked)} />{typo}: it is right</label> : null}
           <ReasonPicker category="WEIGH_CORRECTION" plantId={plantId} label="Why it is corrected" value={reason.value} onChange={reason.setValue} showErrors={reason.touched} compact testIdPrefix="reweigh-reason" />
           {error ? <p className="flex items-start gap-1.5 rounded-lg border border-signal-rose-line bg-signal-rose-soft px-3 py-2 text-[12.5px] font-semibold text-signal-rose-ink"><TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />{error}</p> : null}
@@ -747,5 +839,104 @@ function BillPhotos({ receiptId, grnNo }: { receiptId: string; grnNo?: string | 
       </div>
       <DocumentDrawer documentId={open} onClose={() => setOpen(null)} />
     </div>
+  )
+}
+
+function QuickEmptyBarrelWeightDialog({ lot, plantId, onClose, onDone }: { lot: BillLot | null; plantId?: string; onClose: () => void; onDone: (text: string) => void }) {
+  const [samples, setSamples] = useState("")
+  const [containerLabel, setContainerLabel] = useState("")
+  const [nominalNet, setNominalNet] = useState("")
+  const [notes, setNotes] = useState("")
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState("")
+
+  useEffect(() => {
+    setSamples("")
+    setContainerLabel("")
+    setNominalNet(lot?.bill_qty ? String(lot.bill_qty) : "")
+    setNotes("")
+    setError("")
+  }, [lot?.key]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!lot || !lot.barrel) return null
+  const barrel = lot.barrel
+  const needsType = barrel.empty_weight_source === "NO_BARREL_TYPE" || !barrel.barrel_type_id
+  const parsed = samples.split(/[\s,;]+/).map((s) => Number(s.trim())).filter((n) => Number.isFinite(n) && n > 0)
+  const avg = parsed.length ? parsed.reduce((a, b) => a + b, 0) / parsed.length : null
+
+  async function submit() {
+    setError("")
+    if (!parsed.length) return setError("Enter at least one empty barrel weight in kg (e.g. 9.2, 9.4).")
+    setSaving(true)
+    try {
+      let barrelTypeId = barrel.barrel_type_id
+      if (needsType) {
+        if (!barrel.supplier_id) throw new Error("Vendor is missing on this receipt; configure the barrel size under Masters › Adhesives.")
+        if (!containerLabel.trim()) throw new Error("Enter the barrel / container size label (e.g. 200 kg HDPE Drum).")
+        const created = (await inventoryApi.createAdhesiveBarrelType({
+          supplier_id: barrel.supplier_id,
+          supplier_name: barrel.supplier_name || "Vendor",
+          container_label: containerLabel.trim(),
+          nominal_net_kg: nominalNet ? Number(nominalNet) : undefined,
+          default_empty_weight_kg: avg || undefined,
+        }, plantId)).data
+        barrelTypeId = created.id
+      }
+      await inventoryApi.upsertAdhesiveEmptyWeight({
+        barrel_type_id: barrelTypeId,
+        month: barrel.month || undefined,
+        sample_weights: parsed,
+        notes: notes.trim() || undefined,
+      }, plantId)
+      onDone(`Saved ${barrel.month || "monthly"} avg empty barrel weight (${avg?.toFixed(3)} kg). You can now enter gross scale weights.`)
+    } catch (err) {
+      setError(errorText(err, "Could not save empty barrel weight."))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
+      <DialogContent className="max-w-md">
+        <DialogTitle className="flex items-center gap-2"><Scale className="h-4 w-4" /> Monthly empty barrel weight</DialogTitle>
+        <DialogDescription>
+          {barrel.supplier_name || "Vendor"}{barrel.container_label ? ` · ${barrel.container_label}` : ""} · {barrel.month || "Current month"}
+        </DialogDescription>
+        <div className="space-y-3 pt-1">
+          {needsType ? (
+            <>
+              <label className="block text-[12.5px] font-semibold">Barrel / container size label *
+                <input value={containerLabel} onChange={(e) => setContainerLabel(e.target.value)} placeholder="e.g. 200 kg HDPE Drum"
+                  className="mt-1 h-10 w-full rounded-lg border border-input bg-card px-3 text-sm" />
+              </label>
+              <label className="block text-[12.5px] font-semibold">Typical net adhesive kg (optional)
+                <input type="number" step="0.001" value={nominalNet} onChange={(e) => setNominalNet(e.target.value)} placeholder="e.g. 200"
+                  className="mt-1 h-10 w-full rounded-lg border border-input bg-card px-3 text-sm" />
+              </label>
+            </>
+          ) : null}
+          <label className="block text-[12.5px] font-semibold">Empty barrel sample weights in kg (comma or space separated) *
+            <textarea rows={2} value={samples} onChange={(e) => setSamples(e.target.value)} placeholder="e.g. 9.2, 9.4, 9.1"
+              className="mt-1 w-full rounded-lg border border-input bg-card px-3 py-2 font-mono text-sm" />
+          </label>
+          <div className="flex items-center justify-between rounded-lg border border-border bg-muted/50 px-3 py-2 text-xs">
+            <span>Calculated monthly average ({parsed.length} sample{parsed.length === 1 ? "" : "s"})</span>
+            <strong className="font-mono text-sm">{avg != null ? `${avg.toFixed(3)} kg` : "—"}</strong>
+          </div>
+          <label className="block text-[12.5px] font-semibold">Notes (optional)
+            <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional note"
+              className="mt-1 h-10 w-full rounded-lg border border-input bg-card px-3 text-sm" />
+          </label>
+          {error ? <p className="rounded-lg border border-signal-rose-line bg-signal-rose-soft px-3 py-2 text-xs font-semibold text-signal-rose-ink">{error}</p> : null}
+          <div className="flex justify-end gap-2 pt-1">
+            <button type="button" className="erp-btn-secondary !h-9" onClick={onClose}>Cancel</button>
+            <button type="button" className="erp-btn-primary !h-9" disabled={saving || avg == null} onClick={() => void submit()}>
+              {saving ? "Saving…" : "Save empty weight"}
+            </button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
   )
 }

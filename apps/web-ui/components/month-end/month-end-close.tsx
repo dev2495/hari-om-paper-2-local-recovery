@@ -172,6 +172,14 @@ function ThisMonth({ view, plantId, monthHref }: { view: MonthEndOverview; plant
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/50 px-4 py-2.5 text-xs dark:border-emerald-900/50 dark:bg-emerald-950/25">
+        <span className="text-emerald-950 dark:text-emerald-100">
+          <strong className="font-semibold">Finished Goods (FG) Box Audit:</strong> Verify packed FG boxes by QR scan &amp; reconcile any dispatch discrepancies in the separate FG Audit Ledger before closing {view.month_label}.
+        </span>
+        <Link href="/logistics/dispatch/fg-audit" className="font-semibold text-emerald-800 underline underline-offset-4 hover:text-emerald-950 dark:text-emerald-300">
+          Open FG Audit &amp; Ledger →
+        </Link>
+      </div>
       {closed ? (
         <div className="flex flex-col gap-2 rounded-xl border border-signal-emerald-line bg-signal-emerald-soft px-4 py-3 sm:flex-row sm:items-center sm:justify-between" data-testid="month-end-closed-banner">
           <p className="flex items-start gap-2 text-[13px] leading-5 text-signal-emerald-ink">

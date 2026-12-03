@@ -37,6 +37,7 @@ from ..utils.people import actor_name, people_names, person_name
 from ..schema_incoming_bill import relax_profile
 from .books import IST
 from .procurement import canonical_hash
+from . import adhesive_barrels as barrels_svc
 from . import weight_variance as wv
 
 ENTRY_STATES = {"QC_HOLD", "BLOCKED", "UNRESTRICTED"}
@@ -332,12 +333,39 @@ def lot_payload(db: Session, lot: wv.LotFact, frozen: Optional[str]) -> dict[str
     conceded = decided is not None and decided["kind"] == "ACCEPT" and concession_of(db, lot)
     if conceded:
         decided = {**decided, "words": "Accepted on concession"}
+    barrel_info = None
+    if lot.entity_type == "BATCH" and barrels_svc.is_adhesive_item(item):
+        receipt_day = lot.receipt.received_date if lot.receipt is not None else None
+        plant_key = str(lot.receipt.plant_id) if lot.receipt is not None else str(entity.plant_id)
+        supplier_id = (lot.receipt.supplier_id if lot.receipt is not None and lot.receipt.supplier_id else getattr(entity, "supplier_id", None))
+        picked_type = meta.get("barrel_type_id") or (getattr(lot.line, "barrel_type_id", None) if lot.line is not None else None)
+        # No barrel size picked at inward = a tank / bulk lot: weighed as plain net kg (owner, 3 Dec 2026),
+        # so the vendor's only barrel size is not assumed for it.
+        lookup = barrels_svc.lookup_empty_barrel_weight(
+            db,
+            plant_key,
+            barrel_type_id=picked_type,
+            supplier_id=supplier_id if picked_type else None,
+            on_date=receipt_day,
+        )
+        barrel_info = {
+            "is_barrel": True,
+            "supplier_id": str(supplier_id) if supplier_id else None,
+            "supplier_name": (lot.receipt.supplier_name_snapshot if lot.receipt is not None else None) or getattr(entity, "supplier_name_snapshot", None),
+            "barrel_index": meta.get("barrel_index"),
+            "barrel_count": meta.get("barrel_count"),
+            "gross_weight_kg": meta.get("qc_gross_weight_kg"),
+            "recorded_empty_weight_kg": meta.get("qc_empty_barrel_weight_kg"),
+            "recorded_empty_weight_month": meta.get("qc_empty_weight_month"),
+            **lookup,
+        }
     return {
         "key": lot.key, "entity_type": lot.entity_type, "entity_id": str(lot.entity_id), "code": lot.code,
         "unit_label": lot.code, "label": f"{lot.code} · {getattr(item, 'name', None) or 'material'}",
         "unit_ref": lot.vendor_ref, "vendor_ref": lot.vendor_ref,
         "item_id": str(item.id) if item is not None else None, "item_code": getattr(item, "item_code", None),
         "item_name": getattr(item, "name", None), "material_type": material_type(item), "nominal": nominal,
+        "barrel": barrel_info,
         "uom": lot.uom, "is_kg": lot.kg,
         "bill_qty": _f(lot.bill_qty), "actual_qty": _f(lot.actual_qty), "diff_qty": _f(diff),
         "weighed_by": entity.weighed_by, "weighed_at": _iso(entity.weighed_at), "weigh_note": entity.weigh_note,
@@ -705,6 +733,60 @@ def save_entries(db: Session, plant_id: str, key: str, rows: list[dict[str, Any]
             "variance_error": variance_error, "bill": detail}
 
 
+def _resolve_barrel_gross_to_net(
+    db: Session,
+    plant_id: str,
+    lot: wv.LotFact,
+    row: dict[str, Any],
+) -> tuple[Optional[Decimal], Optional[dict[str, Any]]]:
+    """For adhesive barrels weighed by gross scale weight, subtract the vendor+barrel-size monthly avg empty weight."""
+    gross_raw = row.get("gross_weight_kg")
+    if gross_raw is None:
+        return None, None
+    gross = wv.dec(gross_raw)
+    if gross is None or gross <= 0 or gross > MAX_QTY:
+        raise HTTPException(status_code=422, detail="Enter the barrel gross scale weight as a number above zero.")
+    gross = wv.q3(gross)
+    meta = dict(lot.entity.inward_metadata or {})
+    chosen_bt_id = row.get("barrel_type_id") or meta.get("barrel_type_id") or (getattr(lot.line, "barrel_type_id", None) if lot.line is not None else None)
+    supplier_id = (lot.receipt.supplier_id if lot.receipt is not None and lot.receipt.supplier_id else getattr(lot.entity, "supplier_id", None))
+    receipt_day = lot.receipt.received_date if lot.receipt is not None else None
+    lookup = barrels_svc.lookup_empty_barrel_weight(
+        db,
+        plant_id,
+        barrel_type_id=chosen_bt_id,
+        supplier_id=supplier_id,
+        on_date=receipt_day,
+    )
+    if lookup["empty_weight_source"] == "NO_BARREL_TYPE":
+        raise HTTPException(
+            status_code=422,
+            detail=f"{lot.code}: Choose the vendor barrel size and record this month's avg empty barrel weight before weighing.",
+        )
+    if lookup["empty_weight_kg"] is None:
+        label = lookup.get("container_label") or "this barrel size"
+        raise HTTPException(
+            status_code=422,
+            detail=f"{lot.code}: Monthly avg empty barrel weight for {label} ({lookup['month']}) is not entered yet. Enter it first so net weight can be checked.",
+        )
+    empty_wt = wv.q3(wv.dec(lookup["empty_weight_kg"]))
+    net = wv.q3(gross - empty_wt)
+    if net <= 0:
+        raise HTTPException(
+            status_code=422,
+            detail=f"{lot.code}: Gross scale weight ({float(gross):g} kg) must be greater than the empty barrel weight ({float(empty_wt):g} kg).",
+        )
+    return net, {
+        "barrel_type_id": lookup["barrel_type_id"],
+        "container_code": lookup.get("container_code"),
+        "container_label": lookup.get("container_label"),
+        "qc_gross_weight_kg": float(gross),
+        "qc_empty_barrel_weight_kg": float(empty_wt),
+        "qc_empty_weight_month": lookup["month"],
+        "actual_net_kg": float(net),
+    }
+
+
 def _save_row(db, plant_id, key, receipts, row, entity_type, entity_id, current_user, actor, QualityInspectionCreate,
               record_quality_inspection, refresh_receipt_stock) -> dict[str, Any]:
     _, lots = load_bill(db, [plant_id], key)
@@ -718,7 +800,8 @@ def _save_row(db, plant_id, key, receipts, row, entity_type, entity_id, current_
         raise HTTPException(status_code=409, detail=(
             f"{lot.code}: Change decision moves a lot only to Hold or Reject. "
             + ("To release a held lot, re-test it on the sheet; the readings decide." if can_retest(lot) else "")).strip())
-    actual = row.get("actual_qty")
+    barrel_net, barrel_weight_meta = _resolve_barrel_gross_to_net(db, plant_id, lot, row)
+    actual = barrel_net if barrel_net is not None else row.get("actual_qty")
     actual = wv.dec(actual) if actual is not None else None
     if actual is not None and (actual <= 0 or actual > MAX_QTY):
         raise HTTPException(status_code=422, detail="Enter the actual weight as a number above zero.")
@@ -798,6 +881,9 @@ def _save_row(db, plant_id, key, receipts, row, entity_type, entity_id, current_
         lot.entity.weighed_at = datetime.utcnow()
         lot.entity.weighed_by = actor
         lot.entity.weigh_note = (str(row.get("note") or "").strip() or None) if decision == "NONE" else lot.entity.weigh_note
+        if barrel_weight_meta:
+            lot.entity.inward_metadata = {**(lot.entity.inward_metadata or {}), **barrel_weight_meta}
+            flag_modified(lot.entity, "inward_metadata")
     outcome: dict[str, Any] = {"actual_qty": float(actual if actual is not None else lot.actual_qty) if (actual is not None or lot.actual_qty is not None) else None,
                                "weighed": new_weight}
     if decision != "NONE":
@@ -891,7 +977,8 @@ def reweigh(db: Session, plant_id: str, entity_type: str, entity_id: uuid.UUID, 
     expected = wv.dec(body.get("expected_actual_qty")) if body.get("expected_actual_qty") is not None else None
     if expected is not None and wv.q3(expected) != lot.actual_qty:
         raise HTTPException(status_code=409, detail=f"The weight changed to {_qty_text(lot.actual_qty, lot.uom)} since you opened it. Refresh the bill.")
-    actual = wv.dec(body.get("actual_qty"))
+    barrel_net, barrel_weight_meta = _resolve_barrel_gross_to_net(db, plant_id, lot, body)
+    actual = barrel_net if barrel_net is not None else wv.dec(body.get("actual_qty"))
     if actual is None or actual <= 0 or actual > MAX_QTY:
         raise HTTPException(status_code=422, detail="Enter the corrected weight as a number above zero.")
     actual = wv.q3(actual)
@@ -916,6 +1003,8 @@ def reweigh(db: Session, plant_id: str, entity_type: str, entity_id: uuid.UUID, 
                             plant_id=plant_id, token=token_of(current_user), what="the weight correction")
     entity = lot.entity
     meta = dict(entity.inward_metadata or {})
+    if barrel_weight_meta:
+        meta.update(barrel_weight_meta)
     meta["weigh_history"] = [*(meta.get("weigh_history") or []), {
         "from": str(lot.actual_qty), "to": str(actual), "by": actor, "by_name": actor_name(current_user), "at": datetime.utcnow().isoformat(),
         "previous_by": entity.weighed_by, "previous_at": _iso(entity.weighed_at),

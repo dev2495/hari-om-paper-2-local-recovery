@@ -135,6 +135,86 @@ class ToolUsage(BaseModel):
 
 class ToolAction(BaseModel):
     notes: Optional[str] = None
+    vendor_name: Optional[str] = Field(default=None, max_length=200)
+    challan_ref: Optional[str] = Field(default=None, max_length=120)
+
+
+def register_tool_assets_from_grn(
+    db: Session,
+    *,
+    plant_id: str,
+    item: Any,
+    qty_pcs: int,
+    receipt_no: str,
+    receipt_date: date,
+    location_id: Optional[uuid.UUID],
+    supplier_name: Optional[str],
+    po_reference: Optional[str],
+    invoice_reference: Optional[str],
+    current_user: dict,
+) -> list[ToolAsset]:
+    """Automatically register physical QR-tracked ToolAsset records when a TOOL item arrives via GRN."""
+    count = int(round(float(qty_pcs or 0)))
+    if count <= 0 or count > 500 or location_id is None:
+        return []
+    raw_cat = str(getattr(item, "material_group", None) or "").strip().upper().replace(" ", "_")
+    category = raw_cat if raw_cat in CANONICAL_TOOL_CATEGORIES else "BLADE"
+    nominals = getattr(item, "qc_nominals", None) if isinstance(getattr(item, "qc_nominals", None), dict) else {}
+    tool_def_raw = nominals.get("tool_definition_id")
+    try:
+        tool_def_id = uuid.UUID(str(tool_def_raw)) if tool_def_raw else item.id
+    except (ValueError, TypeError):
+        tool_def_id = item.id
+
+    tgrn_no = f"GRN-{receipt_no}"[:80]
+    receipt = (
+        db.query(ToolReceipt)
+        .filter(ToolReceipt.plant_id == str(plant_id), ToolReceipt.receipt_no == tgrn_no)
+        .first()
+    )
+    if receipt is None:
+        receipt = ToolReceipt(
+            receipt_no=tgrn_no,
+            receipt_date=receipt_date,
+            supplier_name=supplier_name,
+            po_reference=po_reference,
+            invoice_reference=invoice_reference,
+            location_id=location_id,
+            notes=f"Auto-registered from Goods Inward {receipt_no}",
+            plant_id=str(plant_id),
+            created_by=_actor(current_user),
+        )
+        db.add(receipt)
+        db.flush()
+
+    created: list[ToolAsset] = []
+    for _ in range(count):
+        asset_no = f"TA-{receipt_date:%y%m%d}-{uuid.uuid4().hex[:8].upper()}"
+        asset = ToolAsset(
+            asset_no=asset_no,
+            qr_value=f"hariom://tool/{asset_no}",
+            tool_definition_id=tool_def_id,
+            category=category,
+            definition_name=str(getattr(item, "name", "") or getattr(item, "item_code", "Tool"))[:200],
+            attribute_snapshot={"item_code": getattr(item, "item_code", None), "grn_no": receipt_no},
+            status="AVAILABLE",
+            location_id=location_id,
+            receipt_id=receipt.id,
+            plant_id=str(plant_id),
+        )
+        db.add(asset)
+        db.flush()
+        _event(
+            db,
+            asset,
+            "INWARD",
+            current_user,
+            to_status="AVAILABLE",
+            source_id=str(receipt.id),
+            metadata={"receipt_no": tgrn_no, "grn_no": receipt_no, "po_reference": po_reference},
+        )
+        created.append(asset)
+    return created
 
 
 def _asset_payload(row: ToolAsset) -> dict[str, Any]:
@@ -417,34 +497,60 @@ def return_tool(asset_id: str, payload: ToolAction, db: Session = Depends(get_db
 
 
 @router.post("/{asset_id}/grinding-out")
-def grinding_out(asset_id: str, payload: ToolAction, db: Session = Depends(get_db), plant_id: str = Depends(get_current_plant), current_user: dict = Depends(require_role(["Admin", "Owner", "Store"]))):
+def grinding_out(asset_id: str, payload: ToolAction, db: Session = Depends(get_db), plant_id: str = Depends(get_current_plant), current_user: dict = Depends(require_role(["Admin", "Owner", "Store", "PlantManager"]))):
+    """Send any physical tool (Blade, Notch, Holder, V-Flat, Punch) out for vendor grinding / resharpening / rework."""
     asset = _asset(db, asset_id, plant_id)
-    if asset.category != "BLADE":
-        raise HTTPException(status_code=400, detail="Grinding lifecycle is available only for Blade assets")
-    if asset.status != "AVAILABLE":
-        raise HTTPException(status_code=409, detail="Blade must be AVAILABLE before sending it for grinding")
+    if asset.status not in {"AVAILABLE", "MAINTENANCE"}:
+        raise HTTPException(status_code=409, detail="Tool must be AVAILABLE or in MAINTENANCE before sending it for rework / grinding")
     old_status = asset.status
     asset.status = "GRINDING_OUT"
-    _event(db, asset, "GRINDING_OUT", current_user, from_status=old_status, to_status=asset.status, metadata={"notes": payload.notes, "grind_version": asset.grind_version})
+    _event(
+        db,
+        asset,
+        "GRINDING_OUT",
+        current_user,
+        from_status=old_status,
+        to_status=asset.status,
+        metadata={
+            "notes": payload.notes,
+            "vendor_name": payload.vendor_name,
+            "challan_ref": payload.challan_ref,
+            "grind_version": asset.grind_version,
+        },
+    )
     db.commit()
     return _asset_payload(asset)
 
 
 @router.post("/{asset_id}/grinding-return")
-def grinding_return(asset_id: str, payload: ToolAction, db: Session = Depends(get_db), plant_id: str = Depends(get_current_plant), current_user: dict = Depends(require_role(["Admin", "Owner", "Store"]))):
+def grinding_return(asset_id: str, payload: ToolAction, db: Session = Depends(get_db), plant_id: str = Depends(get_current_plant), current_user: dict = Depends(require_role(["Admin", "Owner", "Store", "PlantManager"]))):
+    """Receive any physical tool back from vendor grinding / resharpening / rework, bumping its rework cycle."""
     asset = _asset(db, asset_id, plant_id)
-    if asset.category != "BLADE" or asset.status != "GRINDING_OUT":
-        raise HTTPException(status_code=409, detail="Only a Blade sent for grinding can be inwarded from grinding")
+    if asset.status != "GRINDING_OUT":
+        raise HTTPException(status_code=409, detail="Only a tool sent out for rework / grinding can be inwarded back")
     old_version = asset.grind_version
     asset.grind_version += 1
     asset.status = "AVAILABLE"
-    _event(db, asset, "GRINDING_RETURN", current_user, from_status="GRINDING_OUT", to_status="AVAILABLE", metadata={"notes": payload.notes, "previous_grind_version": old_version})
+    _event(
+        db,
+        asset,
+        "GRINDING_RETURN",
+        current_user,
+        from_status="GRINDING_OUT",
+        to_status="AVAILABLE",
+        metadata={
+            "notes": payload.notes,
+            "vendor_name": payload.vendor_name,
+            "challan_ref": payload.challan_ref,
+            "previous_grind_version": old_version,
+        },
+    )
     db.commit()
     return _asset_payload(asset)
 
 
 @router.post("/{asset_id}/maintenance")
-def maintain_tool(asset_id: str, payload: ToolAction, db: Session = Depends(get_db), plant_id: str = Depends(get_current_plant), current_user: dict = Depends(require_role(["Admin", "Owner", "Store"]))):
+def maintain_tool(asset_id: str, payload: ToolAction, db: Session = Depends(get_db), plant_id: str = Depends(get_current_plant), current_user: dict = Depends(require_role(["Admin", "Owner", "Store", "PlantManager"]))):
     asset = _asset(db, asset_id, plant_id)
     if asset.status in {"ISSUED", "GRINDING_OUT", "SCRAP"}:
         raise HTTPException(status_code=409, detail="This tool cannot be moved to maintenance from its current lifecycle state")
@@ -456,7 +562,7 @@ def maintain_tool(asset_id: str, payload: ToolAction, db: Session = Depends(get_
 
 
 @router.post("/{asset_id}/maintenance-complete")
-def complete_maintenance(asset_id: str, payload: ToolAction, db: Session = Depends(get_db), plant_id: str = Depends(get_current_plant), current_user: dict = Depends(require_role(["Admin", "Owner", "Store"]))):
+def complete_maintenance(asset_id: str, payload: ToolAction, db: Session = Depends(get_db), plant_id: str = Depends(get_current_plant), current_user: dict = Depends(require_role(["Admin", "Owner", "Store", "PlantManager"]))):
     asset = _asset(db, asset_id, plant_id)
     if asset.status != "MAINTENANCE":
         raise HTTPException(status_code=409, detail="Tool is not in maintenance")

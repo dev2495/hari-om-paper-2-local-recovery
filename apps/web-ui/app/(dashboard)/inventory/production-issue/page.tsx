@@ -3,7 +3,7 @@
 import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import { FormEvent, Suspense, useDeferredValue, useEffect, useMemo, useRef, useState } from "react"
-import { useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { ArrowUpRight, Barcode, Clock3, History, MapPin, PackageCheck, Search } from "lucide-react"
 
 import { QrScanner } from "@/components/common/qr-scanner"
@@ -34,6 +34,7 @@ const errorText = (error: any) => {
   return error?.message || "Issue failed"
 }
 const isParchment = (item: any) => String(item?.type || "").toUpperCase() === "PARCHMENT"
+const isAdhesiveItem = (item: any) => String(item?.type || "").toUpperCase() === "ADHESIVE"
 // Issued here: bulk materials, plus parchment colours (stored as coils, issued by kg). Paper goes by reel, tubes by dispatch.
 const isFinishedGood = (item: any) => String(item?.type || "").toUpperCase() === "FINISHED_GOOD"
 const isReelPaper = (item: any) => String(item?.tracking_mode || "").toUpperCase() === "REEL" && !isParchment(item)
@@ -86,6 +87,10 @@ function MaterialFloorIssuePage() {
   const linkedDone = useRef("")
   const { data: items = [], isLoading: itemsLoading } = useInventoryItems()
   const balancesQuery = useInventoryBalances()
+  // Packing auto-consumption ON (System › Plants): packed boxes take their packing, so it is not issued here.
+  const packingSettings = useQuery({ queryKey: ["packing-settings", activePlant || "current"], queryFn: async () => (await inventoryApi.getPackingSettings()).data, staleTime: 60_000 })
+  const packingAuto = Boolean(packingSettings.data?.packing_auto_consume)
+  const [showEmpty, setShowEmpty] = useState(false)
   const plantsQuery = usePlants()
   const createIssue = useCreateTransaction()
   const issueParchment = useIssueParchmentByWeight()
@@ -133,13 +138,15 @@ function MaterialFloorIssuePage() {
     const needle = itemSearch.trim().toLowerCase()
     return allItems
       .filter(issuableHere)
+      .filter((item: any) => !(packingAuto && kindOf(item) === "PACKING"))
       .filter((item: any) => !needle || `${item.item_code} ${item.name} ${item.type}`.toLowerCase().includes(needle))
-  }, [allItems, itemSearch])
+  }, [allItems, itemSearch, packingAuto])
   const manyPlants = new Set(allItems.map((item: any) => String(item.plant_id || ""))).size > 1
   const itemFor = (id: string) => allItems.find((row: any) => String(row.id) === String(id))
   const itemName = (id: string) => { const item = itemFor(id); return item ? `${item.item_code} · ${item.name}` : "Material" }
   const selectedItem = materials.find((item: any) => String(item.id) === form.item_id)
-  const parchment = isParchment(selectedItem)
+  const parchment = isParchment(selectedItem) && String(selectedItem?.tracking_mode || "").toUpperCase() === "REEL"
+  const adhesiveWholeBarrel = isAdhesiveItem(selectedItem)
   const allBatches: any[] = useMemo(() => (Array.isArray(balance.data?.batches) ? balance.data.batches : []), [balance.data])
   // Cleared lots with stock, oldest first: the order issue takes them in when no lot is picked (FIFO).
   const batches = useMemo(() => allBatches
@@ -193,8 +200,9 @@ function MaterialFloorIssuePage() {
     setPendingBatch(null)
     const matched = batches.find(lotMatches(pendingBatch.key))
     if (matched) {
-      setForm((current) => ({ ...current, batch_id: matched.batch_id }))
-      setNotice({ tone: "info", text: `Lot ${lotName(matched)} selected: ${qtyText(lotQty(matched), selectedItem?.uom)} on hand.${pendingBatch.note ? ` ${pendingBatch.note}` : ""}` })
+      const matchedQty = lotQty(matched)
+      setForm((current) => ({ ...current, batch_id: matched.batch_id, ...(isAdhesiveItem(selectedItem) ? { qty: String(matchedQty) } : {}) }))
+      setNotice({ tone: "info", text: `${isAdhesiveItem(selectedItem) ? "Barrel" : "Lot"} ${lotName(matched)} selected: ${qtyText(matchedQty, selectedItem?.uom)} on hand.${isAdhesiveItem(selectedItem) ? " Issued whole (no partial / no return)." : ""}${pendingBatch.note ? ` ${pendingBatch.note}` : ""}` })
       showForm()
     } else {
       // Checked before the material was picked, so this only happens when stock moved in between.
@@ -247,7 +255,7 @@ function MaterialFloorIssuePage() {
     if (isReelPaper(item)) return setNotice({ tone: "error", text: `Lot ${lot} is paper, issued by reel or coil.`, action: { label: "Open Reel & coil issue", href: `/inventory/reels/issue?scan=${encodeURIComponent(raw)}` } })
     const status = String(label.stock_status || "").toUpperCase()
     if (!USABLE.includes(status)) return setNotice(await heldNotice(lot, id, status))
-    if (isParchment(item)) return pickScanned(item, `Parchment is issued by colour and kg, oldest coil first. ${item.name} selected.`)
+    if (isParchment(item) && String(item.tracking_mode || "").toUpperCase() === "REEL") return pickScanned(item, `Parchment is issued by colour and kg, oldest coil first. ${item.name} selected.`)
     let stock: any
     try {
       const fresh = (await inventoryApi.getItemBalance(item.id)).data
@@ -369,9 +377,11 @@ function MaterialFloorIssuePage() {
     event.preventDefault()
     const qty = Number(form.qty)
     if (!selectedItem) return setNotice({ tone: "error", text: parchment ? "Choose the parchment colour." : "Choose the material." })
-    if (!(qty > 0)) return setNotice({ tone: "error", text: `Enter the ${isPieces(selectedItem) ? "number of pieces" : "quantity"} going to the floor.` })
-    if (isPieces(selectedItem) && !Number.isInteger(qty)) return setNotice({ tone: "error", text: `${selectedItem.name} is counted in pieces. Enter a whole number.` })
-    if (qty > available + 1e-9) return setNotice({ tone: "error", text: `Only ${qtyText(available, selectedItem.uom)} of ${selectedItem.name} is in stock and cleared for issue${selectedBatch ? " in this lot" : ""}. You asked for ${qtyText(qty, selectedItem.uom)}.` })
+    if (adhesiveWholeBarrel && !selectedBatch) return setNotice({ tone: "error", text: "Scan or choose the adhesive barrel / container to issue — adhesive is issued whole barrel only." })
+    const effectiveQty = adhesiveWholeBarrel && selectedBatch ? lotQty(selectedBatch) : qty
+    if (!(effectiveQty > 0)) return setNotice({ tone: "error", text: `Enter the ${isPieces(selectedItem) ? "number of pieces" : "quantity"} going to the floor.` })
+    if (isPieces(selectedItem) && !Number.isInteger(effectiveQty)) return setNotice({ tone: "error", text: `${selectedItem.name} is counted in pieces. Enter a whole number.` })
+    if (effectiveQty > available + 1e-9) return setNotice({ tone: "error", text: `Only ${qtyText(available, selectedItem.uom)} of ${selectedItem.name} is in stock and cleared for issue${selectedBatch ? " in this lot" : ""}. You asked for ${qtyText(effectiveQty, selectedItem.uom)}.` })
     const before = itemOnHand
     const dating = issuedOnState(issuedFor, canGoFurther)
     if (dating.error) return setNotice({ tone: "error", text: dating.error })
@@ -387,14 +397,14 @@ function MaterialFloorIssuePage() {
         const { data } = await issueParchment.mutateAsync({ plantId: selectedItem.plant_id || undefined, item_id: form.item_id, qty_kg: qty, notes, request_id: key, ...issuedForBody })
         setNotice({ tone: "success", text: `${data?.message || `${qtyText(qty, "KG")} of ${selectedItem.name} issued to the floor · ${whenText}.`}${data?.backdated ? " Back-dated." : ""}`, action: historyLink })
       } else {
-        const key = keyFor({ kind: "LOT", item: form.item_id, batch: form.batch_id, qty, notes, ...issuedForBody })
+        const key = keyFor({ kind: "LOT", item: form.item_id, batch: form.batch_id, qty: effectiveQty, notes, ...issuedForBody })
         const { data } = await createIssue.mutateAsync({
           plantId: selectedItem.plant_id || undefined,
-          item_id: form.item_id, batch_id: form.batch_id || undefined, qty, reason_code: "FLOOR_ISSUE", notes,
+          item_id: form.item_id, batch_id: form.batch_id || undefined, qty: effectiveQty, reason_code: "FLOOR_ISSUE", notes,
           external_ref: `FLOOR:${key}`, ...issuedForBody,
         })
         const when = `${data?.shift_label || dating.label}${data?.backdated ? " (back-dated)" : ""}`
-        setNotice({ tone: "success", text: data?.idempotent ? data.message : `${qtyText(qty, selectedItem.uom)} of ${selectedItem.name} issued to the floor · ${when}. ${qtyText(Math.max(0, before - qty), selectedItem.uom)} left in stock.`, action: historyLink })
+        setNotice({ tone: "success", text: data?.idempotent ? data.message : `${qtyText(effectiveQty, selectedItem.uom)} of ${selectedItem.name} issued to the floor · ${when}. ${qtyText(Math.max(0, before - effectiveQty), selectedItem.uom)} left in stock.`, action: historyLink })
       }
       requestKey.current = { body: "", id: "" }
       setForm((current) => ({ ...current, batch_id: "", qty: "", notes: "" }))
@@ -409,9 +419,12 @@ function MaterialFloorIssuePage() {
     for (const item of materials) out[kindOf(item)] = (out[kindOf(item)] || 0) + 1
     return out
   }, [materials])
-  const shownMaterials = useMemo(() => materials
-    .filter((item: any) => kind === "ALL" || kindOf(item) === kind)
-    .sort((a: any, b: any) => KIND_ORDER.indexOf(kindOf(a)) - KIND_ORDER.indexOf(kindOf(b)) || Number((onHand[String(b.id)] || 0) > 0) - Number((onHand[String(a.id)] || 0) > 0) || String(a.name).localeCompare(String(b.name))), [materials, kind, onHand])
+  const searching = Boolean(itemSearch.trim())
+  const kindMaterials = useMemo(() => materials.filter((item: any) => kind === "ALL" || kindOf(item) === kind), [materials, kind])
+  const emptyInKind = kindMaterials.filter((item: any) => Number(onHand[String(item.id)] || 0) <= 0).length
+  const shownMaterials = useMemo(() => kindMaterials
+    .filter((item: any) => showEmpty || searching || Number(onHand[String(item.id)] || 0) > 0 || String(item.id) === form.item_id)
+    .sort((a: any, b: any) => KIND_ORDER.indexOf(kindOf(a)) - KIND_ORDER.indexOf(kindOf(b)) || Number((onHand[String(b.id)] || 0) > 0) - Number((onHand[String(a.id)] || 0) > 0) || String(a.name).localeCompare(String(b.name))), [kindMaterials, onHand, showEmpty, searching, form.item_id])
   const inStock = materials.filter((item: any) => Number(onHand[String(item.id)] || 0) > 0).length
   const todayByItem = useMemo(() => {
     const map = new Map<string, { name: string; uom?: string; shifts: Record<string, number>; total: number; count: number }>()
@@ -427,13 +440,13 @@ function MaterialFloorIssuePage() {
   }, [issuedToday])
   // Shift A and B; "General" only for older issues written before the shift came from the clock.
   const shiftColumns = issuedToday.some((row) => String(row.shift || "").toUpperCase() === "GENERAL") ? ["A", "B", "GENERAL"] : ["A", "B"]
-  const qtyNumber = Number(form.qty)
+  const qtyNumber = adhesiveWholeBarrel ? (selectedBatch ? lotQty(selectedBatch) : 0) : Number(form.qty)
   const quick = selectedItem ? (isPieces(selectedItem) ? [10, 25, 50, 100] : [5, 10, 25, 50]).filter((value) => value <= available) : []
   const pick = (id: string) => { setForm((current) => ({ ...current, item_id: id, qty: "" })); setNotice(null); setChoices(null) }
 
   return (
     <RoleGate allow={["Store", "PlantManager", "RMIssue"]}>
-      <ProcurementShell eyebrow="Stores" title="Material issue to floor" description="Adhesive, parchment and packing go to the floor — not to a job card or machine. Issued on starts at the running shift; if the material went out earlier, pick that date and shift once for everything you issue now. What goes to the floor is consumed in full. Parchment is issued by colour and kg, plastic in kg, boxes in pieces." actions={<IssueDeskTabs />} allPlants>
+      <ProcurementShell eyebrow="Stores" title="Material issue to floor" description="Adhesive, parchment and packing go to the floor by shift and are consumed in full. Adhesive goes as a whole barrel or tank, parchment by colour and kg, plastic in kg, boxes in pieces." actions={<IssueDeskTabs />} allPlants>
         {notice ? (
           <MessageBar tone={notice.tone}>
             <span data-testid="material-issue-notice">{notice.text}</span>
@@ -446,16 +459,17 @@ function MaterialFloorIssuePage() {
             ) : null}
           </MessageBar>
         ) : null}
-        <div className="grid gap-3 sm:grid-cols-3" data-testid="material-issue-stats">
-          <StatTile label="Materials in stock" value={String(inStock)} hint={`of ${materials.length} adhesive, parchment and packing items`} />
-          <StatTile label={`Issued · ${issuedOn.label.replace(/^Shift [AB] · /, "")}`} value={String(issuedToday.length)} hint={todayByItem.length ? `${todayByItem.length} material${todayByItem.length === 1 ? "" : "s"}` : "nothing yet"} />
-          <StatTile label="Out of stock" value={String(materials.length - inStock)} hint="inward or pass incoming QC to issue" tone={materials.length - inStock ? "amber" : undefined} />
+        <div className="flex flex-wrap items-center gap-2 text-[12.5px]" data-testid="material-issue-stats">
+          <span className="rounded-full border border-border bg-card px-3 py-1"><b className="tabular-nums">{inStock}</b> <span className="text-muted-foreground">in stock</span></span>
+          <span className={cn("rounded-full border px-3 py-1", materials.length - inStock ? "border-signal-amber-line bg-signal-amber-soft text-signal-amber-ink" : "border-border bg-card")}><b className="tabular-nums">{materials.length - inStock}</b> out of stock</span>
+          <span className="rounded-full border border-border bg-card px-3 py-1"><b className="tabular-nums">{issuedToday.length}</b> <span className="text-muted-foreground">issued · {issuedOn.label.replace(/^Shift [AB] · /, "")}</span></span>
+          {packingAuto ? <span className="rounded-full border border-signal-teal-line bg-signal-teal-soft px-3 py-1 text-signal-teal-ink" data-testid="material-issue-packing-auto">Packing is taken automatically when boxes are packed</span> : null}
         </div>
 
         <IssuedOnPicker value={issuedFor} onChange={setIssuedFor} canGoFurther={canGoFurther} noun="material" now={tick} />
 
         <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(360px,0.75fr)]">
-          <WorkPanel title="1 · Pick the material" description="Tap a material, or scan the lot label or type its lot / Amigo inward number: the material and the lot are picked for you. Only stock that passed incoming QC is counted.">
+          <WorkPanel title="1 · Pick the material" description="Tap a material or scan its lot label. Only stock that passed incoming QC shows.">
             <div className="flex flex-wrap gap-2">
               <label className="flex min-w-[220px] flex-1 items-center gap-2 rounded-lg border border-input px-3"><Barcode className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" /><input aria-label="Scan lot label" className="h-11 w-full bg-transparent text-[13px] outline-none" value={scan} placeholder="Scan lot QR or type the lot / Amigo inward no." onChange={(e) => setScan(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void resolveScan() } }} /></label>
               <button type="button" className={secondaryButton} onClick={() => void resolveScan()}><PackageCheck className="h-4 w-4" />Find lot</button>
@@ -472,7 +486,7 @@ function MaterialFloorIssuePage() {
                 ))}
               </div>
             </div>
-            <div className="mt-3 grid gap-2 sm:grid-cols-2 2xl:grid-cols-3" role="radiogroup" aria-label="Material" data-testid="floor-issue-material">
+            <div className="mt-3 grid max-h-[56vh] gap-2 overflow-y-auto overscroll-contain pr-1 sm:grid-cols-2 2xl:grid-cols-3" role="radiogroup" aria-label="Material" data-testid="floor-issue-material">
               {shownMaterials.map((item: any) => {
                 const stock = Number(onHand[String(item.id)] || 0)
                 const chosen = String(item.id) === form.item_id
@@ -486,7 +500,7 @@ function MaterialFloorIssuePage() {
                     onClick={() => pick(String(item.id))}
                     data-testid={`floor-issue-material-${item.item_code}`}
                     className={cn(
-                      "flex min-h-[76px] flex-col justify-between rounded-xl border p-3 text-left transition",
+                      "flex min-h-[60px] flex-col justify-between rounded-xl border px-3 py-2 text-left transition",
                       chosen ? "border-primary bg-primary/[.06] ring-2 ring-primary/25" : "border-border bg-card hover:border-foreground/25 hover:bg-muted/40",
                       stock <= 0 && "cursor-not-allowed opacity-55 hover:border-border hover:bg-card",
                     )}
@@ -498,15 +512,20 @@ function MaterialFloorIssuePage() {
                       </span>
                       <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ring-1 ring-inset", KIND_TONE[kindOf(item)])}>{KIND_LABEL[kindOf(item)]}</span>
                     </span>
-                    <span className="mt-2 flex items-baseline justify-between gap-2">
+                    <span className="mt-1 flex items-baseline justify-between gap-2">
                       <span className={cn("text-[15px] font-semibold tabular-nums", stock > 0 ? "text-foreground" : "text-signal-amber-ink")}>{stock > 0 ? qtyText(stock, item.uom) : "None in stock"}</span>
                       <span className="text-[11px] text-muted-foreground">{isParchment(item) ? "by colour · kg" : isPieces(item) ? "pieces" : unitText(item.uom)}</span>
                     </span>
                   </button>
                 )
               })}
-              {!shownMaterials.length ? <p className="rounded-xl border border-dashed border-border p-4 text-[13px] text-muted-foreground sm:col-span-2">No material matches. Clear the search or pick another kind.</p> : null}
+              {!shownMaterials.length ? <p className="rounded-xl border border-dashed border-border p-4 text-[13px] text-muted-foreground sm:col-span-2 2xl:col-span-3">{searching ? "No material matches. Clear the search or pick another kind." : "Nothing of this kind is in stock. Inward it or pass incoming QC first."}</p> : null}
             </div>
+            {!searching && emptyInKind ? (
+              <button type="button" className="mt-2 inline-flex min-h-11 items-center text-[12.5px] font-semibold text-primary hover:underline sm:min-h-8" onClick={() => setShowEmpty((value) => !value)} data-testid="floor-issue-toggle-empty">
+                {showEmpty ? "Hide out-of-stock materials" : `Show ${emptyInKind} out-of-stock material${emptyInKind === 1 ? "" : "s"}`}
+              </button>
+            ) : null}
           </WorkPanel>
 
           <div ref={formPanel} className="scroll-mt-24 xl:sticky xl:top-4">
@@ -522,16 +541,24 @@ function MaterialFloorIssuePage() {
                     <ParchmentPickFrom itemId={String(selectedItem.id)} qtyKg={Number(form.qty) || undefined} />
                   ) : (
                     <div className="grid gap-1.5">
-                      <div className="grid gap-1.5" role="radiogroup" aria-label="Lot" data-testid="floor-issue-lots">
-                        <p className="text-[12.5px] font-semibold text-foreground">Lot (Amigo inward no.) <span className="font-normal text-muted-foreground">· optional: oldest cleared lot goes first</span></p>
-                        <button type="button" role="radio" aria-checked={!form.batch_id} data-testid="floor-issue-lot-oldest" onClick={() => setForm({ ...form, batch_id: "" })} className={cn(lotChoice, !form.batch_id ? lotOn : lotOff)}>
-                          <span className="min-w-0"><span className="block text-[13px] font-semibold">Oldest first (FIFO)</span><span className="block truncate text-[12px] text-muted-foreground">{batches.length ? `starts with ${lotName(batches[0])}` : "no cleared lot yet"}</span></span>
-                          <span className="shrink-0 text-[12.5px] font-semibold tabular-nums">{qtyText(itemOnHand, selectedItem.uom)}</span>
-                        </button>
+                      <div className="grid gap-1.5" role="radiogroup" aria-label={adhesiveWholeBarrel ? "Adhesive barrel" : "Lot"} data-testid="floor-issue-lots">
+                        <p className="text-[12.5px] font-semibold text-foreground">
+                          {adhesiveWholeBarrel ? (
+                            <>Adhesive barrel / tank (AIT serial) <span className="font-normal text-signal-amber-ink">· required: issued whole, no partial or return</span></>
+                          ) : (
+                            <>Lot (Amigo inward no.) <span className="font-normal text-muted-foreground">· optional: oldest cleared lot goes first</span></>
+                          )}
+                        </p>
+                        {!adhesiveWholeBarrel ? (
+                          <button type="button" role="radio" aria-checked={!form.batch_id} data-testid="floor-issue-lot-oldest" onClick={() => setForm({ ...form, batch_id: "" })} className={cn(lotChoice, !form.batch_id ? lotOn : lotOff)}>
+                            <span className="min-w-0"><span className="block text-[13px] font-semibold">Oldest first (FIFO)</span><span className="block truncate text-[12px] text-muted-foreground">{batches.length ? `starts with ${lotName(batches[0])}` : "no cleared lot yet"}</span></span>
+                            <span className="shrink-0 text-[12.5px] font-semibold tabular-nums">{qtyText(itemOnHand, selectedItem.uom)}</span>
+                          </button>
+                        ) : null}
                         {shownLots.map((batch: any) => {
                           const on = String(batch.batch_id) === form.batch_id
                           return (
-                            <button key={batch.batch_id} type="button" role="radio" aria-checked={on} data-testid={`floor-issue-lot-${lotName(batch)}`} onClick={() => setForm({ ...form, batch_id: String(batch.batch_id) })} className={cn(lotChoice, on ? lotOn : lotOff)}>
+                            <button key={batch.batch_id} type="button" role="radio" aria-checked={on} data-testid={`floor-issue-lot-${lotName(batch)}`} onClick={() => setForm({ ...form, batch_id: String(batch.batch_id), ...(adhesiveWholeBarrel ? { qty: String(lotQty(batch)) } : {}) })} className={cn(lotChoice, on ? lotOn : lotOff)}>
                               <span className="min-w-0">
                                 <span className="flex flex-wrap items-center gap-x-1.5 text-[13px] font-semibold">{lotName(batch)}{batch === batches[0] ? <span className="rounded-full bg-signal-teal-soft px-1.5 py-px text-[10.5px] font-semibold text-signal-teal-ink ring-1 ring-inset ring-signal-teal-line">oldest · goes first</span> : null}</span>
                                 <span className="block truncate text-[12px] text-muted-foreground">{pickFrom(batch).replace(/^Pick from /, "")}{batch.received_on ? ` · in ${dayOf(batch.received_on)}` : batch.created_at ? ` · in ${istDay(batch.created_at)}` : ""}</span>
@@ -540,7 +567,7 @@ function MaterialFloorIssuePage() {
                             </button>
                           )
                         })}
-                        {batches.length > shownLots.length ? <button type="button" className="inline-flex min-h-11 items-center self-start px-1 text-[12.5px] font-semibold text-primary hover:underline sm:min-h-8" onClick={() => setAllLots(true)}>Show all {batches.length} lots</button> : null}
+                        {batches.length > shownLots.length ? <button type="button" className="inline-flex min-h-11 items-center self-start px-1 text-[12.5px] font-semibold text-primary hover:underline sm:min-h-8" onClick={() => setAllLots(true)}>Show all {batches.length} {adhesiveWholeBarrel ? "barrels" : "lots"}</button> : null}
                       </div>
                       {pickBatch ? (
                         <p className={cn("flex items-start gap-2 rounded-xl border px-3 py-2 text-[13px] leading-5", pickBatch.location_id ? "border-border bg-muted/50 text-foreground" : "border-signal-amber-line bg-signal-amber-soft text-signal-amber-ink")} data-testid="floor-issue-pick-from">
@@ -550,10 +577,10 @@ function MaterialFloorIssuePage() {
                       ) : null}
                     </div>
                   )}
-                  <Field label={`Quantity · ${isPieces(selectedItem) ? "pieces" : unitText(selectedItem.uom)}`} hint={`${qtyText(available, selectedItem.uom)} available`}>
-                    <input aria-label="Quantity" data-testid="floor-issue-qty" className={cn(fieldClass, "max-sm:h-11 sm:h-11 text-[16px] font-semibold tabular-nums")} type="number" min={isPieces(selectedItem) ? "1" : "0.001"} step={isPieces(selectedItem) ? "1" : "0.001"} inputMode={isPieces(selectedItem) ? "numeric" : "decimal"} value={form.qty} placeholder="0" onChange={(e) => setForm({ ...form, qty: e.target.value })} />
+                  <Field label={adhesiveWholeBarrel ? "Whole barrel / tank weight · kg (locked)" : `Quantity · ${isPieces(selectedItem) ? "pieces" : unitText(selectedItem.uom)}`} hint={adhesiveWholeBarrel ? (selectedBatch ? "Issued in full — no partial issue, no floor return" : "Select or scan a barrel or tank above") : `${qtyText(available, selectedItem.uom)} available`}>
+                    <input aria-label="Quantity" data-testid="floor-issue-qty" readOnly={adhesiveWholeBarrel} className={cn(fieldClass, "max-sm:h-11 sm:h-11 text-[16px] font-semibold tabular-nums", adhesiveWholeBarrel && "bg-muted text-foreground")} type="number" min={isPieces(selectedItem) ? "1" : "0.001"} step={isPieces(selectedItem) ? "1" : "0.001"} inputMode={isPieces(selectedItem) ? "numeric" : "decimal"} value={adhesiveWholeBarrel ? (selectedBatch ? String(lotQty(selectedBatch)) : "") : form.qty} placeholder={adhesiveWholeBarrel ? "Pick a barrel or tank" : "0"} onChange={(e) => { if (!adhesiveWholeBarrel) setForm({ ...form, qty: e.target.value }) }} />
                   </Field>
-                  {quick.length ? (
+                  {!adhesiveWholeBarrel && quick.length ? (
                     <div className="-mt-1 flex flex-wrap gap-1.5" aria-label="Quick quantity">
                       {quick.map((value) => <button key={value} type="button" onClick={() => setForm({ ...form, qty: String(value) })} className={cn("h-11 rounded-full border px-3 text-[12px] font-semibold tabular-nums sm:h-8", qtyNumber === value ? "border-primary bg-primary/10 text-primary" : "border-border text-muted-foreground hover:text-foreground")}>{qtyText(value, selectedItem.uom)}</button>)}
                     </div>
@@ -615,16 +642,6 @@ function MaterialFloorIssuePage() {
         </WorkPanel>
       </ProcurementShell>
     </RoleGate>
-  )
-}
-
-function StatTile({ label, value, hint, tone }: { label: string; value: string; hint: string; tone?: "amber" }) {
-  return (
-    <div className={cn("rounded-xl border bg-card px-4 py-3", tone === "amber" ? "border-signal-amber-line" : "border-border")}>
-      <p className="text-[12px] font-medium text-muted-foreground">{label}</p>
-      <p className={cn("text-[22px] font-semibold tabular-nums", tone === "amber" ? "text-signal-amber-ink" : "text-foreground")}>{value}</p>
-      <p className="truncate text-[11.5px] text-muted-foreground">{hint}</p>
-    </div>
   )
 }
 

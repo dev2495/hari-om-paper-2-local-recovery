@@ -190,7 +190,21 @@ def new_token() -> str:
 
 # ── Numbers: GE-YYMM-NNN and V-YYMM-NNN (the document_series pattern) ───────────────────────────
 def next_series_no(db: Session, plant_id: str, document_type: str, prefix: str, model, column, now: Optional[datetime] = None) -> str:
+    from ..number_series import allocate_series_no
+
     local = local_now(now)
+    series_key = {"GATE_ENTRY": "GATE_ENTRY", "GATE_VISIT": "GATE_VISIT"}.get(str(document_type or "").upper())
+    if series_key:
+        return allocate_series_no(
+            db,
+            str(plant_id),
+            series_key,
+            on_date=local.date(),
+            exists_fn=lambda cand: db.query(model.id)
+            .filter(model.plant_id == str(plant_id), column == cand)
+            .first()
+            is not None,
+        )
     category = f"{prefix}-{local:%y%m}"
     db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": f"doc-series:{plant_id}:{document_type}:{category}"})
     counter = db.query(DocumentSeries).filter(

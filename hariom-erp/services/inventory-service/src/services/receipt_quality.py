@@ -28,10 +28,25 @@ def awaits_actual_weight(db, entity_type, entity):
     return entity is not None and getattr(entity, "actual_qty", None) is None and is_purchase_lot(db, entity_type, entity.id)
 
 
+def item_requires_incoming_qc(item) -> bool:
+    """Spares/consumables (OTHER) and physical tools (TOOL) are exempt from incoming QC by default,
+    unless toggled ON in Masters (`item.qc_required = True`). Core RM/PM items require QC unless
+    explicitly toggled off or exempted by a scoped exemption."""
+    if item is None:
+        return True
+    explicit = getattr(item, "qc_required", None)
+    if explicit is not None:
+        return bool(explicit)
+    raw_type = getattr(item, "type", None)
+    type_str = str(getattr(raw_type, "value", raw_type) or "").strip().upper()
+    return type_str not in {"TOOL", "OTHER"}
+
+
 def initial_quality(item, plant_id, received_date, metadata=None):
     metadata = pin_quality_profile_metadata(metadata, getattr(item, "quality_profile", None))
-    exempt = exemption_scope_applies(metadata["quality_profile"], plant_id=plant_id,
-        as_of=received_date, item_id=item.id)
+    exempt = (not item_requires_incoming_qc(item)) or exemption_scope_applies(
+        metadata["quality_profile"], plant_id=plant_id, as_of=received_date, item_id=item.id
+    )
     status = "NOT_REQUIRED" if exempt else "PENDING"
     metadata["incoming_qc_task"] = {"status": status}
     return metadata, status
@@ -64,8 +79,11 @@ def refresh_receipt_stock(db, line):
         inspection = db.query(InventoryQualityInspection).filter_by(entity_type=entity_type,
             entity_id=entity_id).order_by(InventoryQualityInspection.created_at.desc(), InventoryQualityInspection.id.desc()).first()
         pinned = (entity.inward_metadata or {}).get("quality_profile")
-        exempt = exemption_scope_applies(pinned, plant_id=line.receipt.plant_id,
-            as_of=line.receipt.received_date, item_id=line.item_id)
+        from ..models import ItemMaster
+        line_item = getattr(line, "item", None) or db.get(ItemMaster, line.item_id)
+        exempt = (line_item is not None and not item_requires_incoming_qc(line_item)) or exemption_scope_applies(
+            pinned, plant_id=line.receipt.plant_id, as_of=line.receipt.received_date, item_id=line.item_id
+        )
         verdict = inspection.status if inspection else ("NOT_REQUIRED" if exempt else "PENDING")
         outcomes.append(verdict)
         if entity.stock_status == "RETURNED" or (inspection is not None and inspection.disposition in {"REJECT", "BLOCK", "SCRAP"}):

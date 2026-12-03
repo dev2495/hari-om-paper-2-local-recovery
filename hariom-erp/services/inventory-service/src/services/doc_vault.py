@@ -272,27 +272,21 @@ def _store(plant_id: str, doc_id: uuid.UUID, page_no: int, prepared: PreparedFil
 
 # ── Numbers ────────────────────────────────────────────────────────────────────────────────────
 def next_doc_no(db: Session, plant_id: str, on: Optional[datetime] = None) -> str:
-    """DV-YYMM-NNNN, one series per plant and month (the document_series pattern)."""
+    """Editable DOC_VAULT series (defaults to DV-YY-MM-NNNN per plant and month)."""
+    from ..number_series import allocate_series_no
+
     zone = ZoneInfo(os.getenv("PLANT_TIMEZONE", "Asia/Kolkata") or "Asia/Kolkata")
     local = (on.replace(tzinfo=timezone.utc) if on else datetime.now(timezone.utc)).astimezone(zone)
-    category = f"DV-{local:%y%m}"
-    db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": f"doc-series:{plant_id}:{category}"})
-    counter = db.query(DocumentSeries).filter(
-        DocumentSeries.plant_id == str(plant_id), DocumentSeries.document_type == "DOC_VAULT",
-        DocumentSeries.category == category,
-    ).with_for_update().first()
-    if not counter:
-        counter = DocumentSeries(plant_id=str(plant_id), document_type="DOC_VAULT", category=category, prefix="DV", next_value=1)
-        db.add(counter)
-        db.flush()
-    sequence = int(counter.next_value or 1)
-    candidate = f"DV-{local:%y%m}-{sequence:04d}"
-    while db.query(Document.id).filter(Document.plant_id == str(plant_id), Document.doc_no == candidate).first():
-        sequence += 1
-        candidate = f"DV-{local:%y%m}-{sequence:04d}"
-    counter.next_value = sequence + 1
-    counter.version = int(counter.version or 1) + 1
-    return candidate
+    return allocate_series_no(
+        db,
+        str(plant_id),
+        "DOC_VAULT",
+        on_date=local.date(),
+        exists_fn=lambda cand: db.query(Document.id)
+        .filter(Document.plant_id == str(plant_id), Document.doc_no == cand)
+        .first()
+        is not None,
+    )
 
 
 # ── Link targets ───────────────────────────────────────────────────────────────────────────────

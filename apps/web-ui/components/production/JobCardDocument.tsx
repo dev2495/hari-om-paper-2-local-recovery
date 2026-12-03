@@ -4061,6 +4061,7 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
           </ol>
           <div className="jc-toolbar-actions">
             <DenierEditor jobCardId={String(card?.id || jobCardId || "")} value={String(header.denier || "")} canEdit={canEditDenier} onSaved={() => jobCardQuery.refetch()} />
+            <RemarkEditor jobCardId={String(card?.id || jobCardId || "")} value={String(header.release_remark || (facts as any)?.remark || (printFactsQuery.data as any)?.header?.remark || "")} canEdit={canEditDenier} onSaved={() => { void jobCardQuery.refetch(); void printFactsQuery.refetch() }} />
             <span>A4 portrait · two-sided, flip on long edge · scale 100%</span>
             <button type="button" onClick={() => window.print()} className="jc-print-btn" disabled={printFactsQuery.isLoading}>
               <Printer className="h-4 w-4" />
@@ -4083,8 +4084,18 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
                   <img src="/amigo-hariom-logo.svg" alt={header.company_name || "Amigo | Hariom"} className="jc-logo" />
                   {plantLabel ? <div className="jc-brand-sub">{plantLabel}</div> : null}
                 </td>
-                <td colSpan={5} className="jc-heading">
-                  <div className="jc-heading-title">Job Card {hindi ? <span className="jc-hi">जॉब कार्ड</span> : null}</div>
+                <td colSpan={2} className="jc-heading">
+                  <div className="jc-heading-title">Job Card</div>
+                  {hindi ? <div className="jc-heading-hi">जॉब कार्ड</div> : null}
+                </td>
+                <td colSpan={3} className="jc-remark-box" data-testid="print-remark-box">
+                  <div className="jc-remark-label">
+                    REMARK{hindi ? <span className="jc-hi"> रिमार्क</span> : null}
+                  </div>
+                  {String(header.release_remark || (facts as any)?.remark || (printFactsQuery.data as any)?.header?.remark || "").trim() ? (
+                    <div className="jc-remark-text">{String(header.release_remark || (facts as any)?.remark || (printFactsQuery.data as any)?.header?.remark || "").trim()}</div>
+                  ) : null}
+                  <div className="jc-remark-write-space" aria-hidden="true" />
                 </td>
                 <td className="jc-qr">
                   {/* About 18 mm printed with white all round, level M: reads first time from a creased or smudged print. */}
@@ -4815,16 +4826,50 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
             vertical-align: middle !important;
           }
           .jc-heading-title {
-            font-size: 18pt;
+            font-size: 14.5pt;
             font-weight: 900;
-            letter-spacing: 0.18em;
+            letter-spacing: 0.12em;
             text-transform: uppercase;
+            line-height: 1.1;
           }
-          .jc-heading-title .jc-hi {
-            margin-left: 2mm;
-            font-size: 12pt;
+          .jc-heading-hi {
+            margin-top: 0.8mm;
+            font-size: 10pt;
+            font-weight: 700;
             letter-spacing: 0;
+            color: var(--jc-ink);
+          }
+          .jc-remark-box {
+            vertical-align: top !important;
+            text-align: left !important;
+            padding: 1mm 1.8mm !important;
+          }
+          .jc-remark-label {
+            font-size: 6.5pt;
+            font-weight: 800;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--jc-muted);
+            line-height: 1.1;
+          }
+          .jc-remark-label .jc-hi {
+            font-size: 6.5pt;
+            font-weight: 600;
             text-transform: none;
+            letter-spacing: 0;
+          }
+          .jc-remark-text {
+            margin-top: 0.6mm;
+            font-size: 7.5pt;
+            font-weight: 700;
+            line-height: 1.2;
+            color: var(--jc-ink);
+            max-height: 7.5mm;
+            overflow: hidden;
+            word-break: break-word;
+          }
+          .jc-remark-write-space {
+            min-height: 7mm;
           }
           .jc-heading-refs {
             display: flex;
@@ -5295,6 +5340,48 @@ function DenierEditor({ jobCardId, value, canEdit, onSaved }: { jobCardId: strin
         <input value={text} maxLength={40} autoFocus onChange={(event) => setText(event.target.value)} placeholder="e.g. 75D/36F" className="h-11 w-36 rounded-xl border border-border bg-card px-3 text-sm font-semibold text-foreground sm:h-9" data-testid="print-denier-input" />
       </label>
       <button type="button" className="erp-btn-primary !h-11 sm:!h-9" disabled={saving} onClick={save} data-testid="print-denier-save">{saving ? "Saving…" : "Save"}</button>
+      <button type="button" className="erp-btn-secondary !h-11 sm:!h-9" disabled={saving} onClick={() => { setEditing(false); setError("") }}>Cancel</button>
+      {error ? <span className="text-signal-rose-ink">{error}</span> : null}
+    </span>
+  )
+}
+
+/** The card's release remark on the print toolbar (never printed itself): editable pre-print. */
+function RemarkEditor({ jobCardId, value, canEdit, onSaved }: { jobCardId: string; value: string; canEdit: boolean; onSaved: () => void }) {
+  const [editing, setEditing] = useState(false)
+  const [text, setText] = useState(value)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState("")
+  useEffect(() => { if (!editing) setText(value) }, [value, editing])
+  if (!jobCardId) return null
+  const save = async () => {
+    setSaving(true)
+    setError("")
+    try {
+      await api.put(`/api/production/job-cards/${jobCardId}/remark`, { release_remark: text.trim() })
+      setEditing(false)
+      onSaved()
+    } catch (err: any) {
+      setError(describeApiError(err, "Remark was not saved."))
+    } finally {
+      setSaving(false)
+    }
+  }
+  if (!editing) {
+    return (
+      <span className="inline-flex min-h-11 items-center gap-2" data-testid="print-remark">
+        <span>Remark <strong className="text-foreground">{value ? (value.length > 28 ? `${value.slice(0, 28)}…` : value) : "empty"}</strong></span>
+        {canEdit ? <button type="button" className="font-semibold text-primary hover:underline" onClick={() => setEditing(true)} data-testid="print-remark-edit">{value ? "Edit" : "Add"}</button> : null}
+      </span>
+    )
+  }
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      <label className="inline-flex items-center gap-2">
+        <span>Remark</span>
+        <input value={text} maxLength={200} autoFocus onChange={(event) => setText(event.target.value)} placeholder="Optional remark" className="h-11 w-56 rounded-xl border border-border bg-card px-3 text-sm font-semibold text-foreground sm:h-9" data-testid="print-remark-input" />
+      </label>
+      <button type="button" className="erp-btn-primary !h-11 sm:!h-9" disabled={saving} onClick={save} data-testid="print-remark-save">{saving ? "Saving…" : "Save"}</button>
       <button type="button" className="erp-btn-secondary !h-11 sm:!h-9" disabled={saving} onClick={() => { setEditing(false); setError("") }}>Cancel</button>
       {error ? <span className="text-signal-rose-ink">{error}</span> : null}
     </span>

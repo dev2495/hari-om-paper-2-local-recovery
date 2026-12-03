@@ -13,7 +13,9 @@ from .procurement import (
     router, GovernedReceiptCreate, GovernedReceiptLineInput, _validate_receipt,
     _enum, _plant_uuid, _receipt_payload, _refresh_receipt_line_stock,
     _challan_key, _challan_warnings, _mill_name, _next_grn_no, _next_receipt_reel_code,
+    _resolved_adhesive_barrels,
 )
+from ..services.adhesive_barrels import is_adhesive_item
 from .purchase import _actor
 from ..database import get_db
 from ..reasons import reason_input, resolve_reason, token_of
@@ -75,7 +77,15 @@ def _manual_checks(payload, db, plant_id):
         if _enum(item.type) in {"TOOL", "OTHER"}:
             raise HTTPException(422, "Tools and other purchases require an approved requisition and linked PO receipt")
         is_reel = _enum(item.tracking_mode) == "REEL"
-        qty = sum((Decimal(str(lot.net_weight_kg)) for lot in requested.lots), Decimal(0)) if is_reel else Decimal(str(requested.quantity or 0))
+        is_adhesive = is_adhesive_item(item)
+        barrel_specs = []
+        resolved_bt_id = None
+        if is_reel:
+            qty = sum((Decimal(str(lot.net_weight_kg)) for lot in requested.lots), Decimal(0))
+        elif is_adhesive:
+            barrel_specs, qty, resolved_bt_id = _resolved_adhesive_barrels(db, plant_id, payload.supplier_id, item, requested)
+        else:
+            qty = Decimal(str(requested.quantity or 0))
         if qty <= 0 or (is_reel != bool(requested.lots)):
             raise HTTPException(422, f"Line {index}: physical lots must match material tracking mode")
         if not payload.invoice_pending and requested.invoice_rate is None:
@@ -85,15 +95,13 @@ def _manual_checks(payload, db, plant_id):
             if not source or source in seen:
                 raise HTTPException(422, f"Duplicate or blank vendor reel number: {source}")
             seen.add(source)
-            if _enum(item.type) == "PARCHMENT" and lot.physical_form != "COIL":
-                raise HTTPException(422, "Parchment must be inwarded as coils")
             if not lot.physical_form:
                 raise HTTPException(422, f"Select reel or coil for vendor lot {source}")
             if lot.gross_weight_kg is not None and lot.tare_weight_kg is not None and abs(Decimal(str(lot.gross_weight_kg)) - Decimal(str(lot.tare_weight_kg)) - Decimal(str(lot.net_weight_kg))) > Decimal("0.001"):
                 raise HTTPException(422, f"Gross minus tare must equal net kg for {source}")
             if db.query(PaperReel.id).filter(PaperReel.plant_id == _plant_uuid(plant_id), PaperReel.supplier_id == payload.supplier_id, PaperReel.source_reel_no == source).first():
                 raise HTTPException(409, f"Vendor reel {source} is already inwarded")
-        rows.append((requested, item, qty, is_reel))
+        rows.append((requested, item, qty, is_reel, is_adhesive, barrel_specs, resolved_bt_id))
     return rows
 
 
@@ -104,8 +112,8 @@ def preview_manual_receipt(payload: ManualReceiptCreate, db: Session = Depends(g
     _manual_reason(payload, plant_id, current_user)
     return {"receipt_kind": "MANUAL", "commercial_status": "INVOICE_PENDING" if payload.invoice_pending else "MANUAL_REVIEW",
             "warnings": _challan_warnings(db, plant_id, payload.supplier_id, payload.supplier_challan_no),
-            "lines": [{"item_code": item.item_code, "uom": _enum(item.uom), "quantity_kg": float(qty), "physical_unit_count": len(requested.lots), "invoice_rate": requested.invoice_rate} for requested, item, qty, _ in rows],
-            "totals": {"quantity_kg": float(sum(row[2] for row in rows)), "physical_unit_count": sum(len(row[0].lots) for row in rows)}}
+            "lines": [{"item_code": item.item_code, "uom": _enum(item.uom), "quantity_kg": float(qty), "physical_unit_count": len(requested.lots) if is_reel else (len(barrel_specs) if is_adhesive else 1), "invoice_rate": requested.invoice_rate} for requested, item, qty, is_reel, is_adhesive, barrel_specs, _ in rows],
+            "totals": {"quantity_kg": float(sum(row[2] for row in rows)), "physical_unit_count": sum(len(row[0].lots) if row[3] else (len(row[5]) if row[4] else 1) for row in rows)}}
 
 
 def _queue_qc_task(db: Session, lot, *, plant_id: str, receipt: PurchaseReceipt, **lot_ref) -> None:
@@ -144,7 +152,7 @@ def post_manual_receipt(payload: ManualReceiptCreate, db: Session = Depends(get_
     state = "INVOICE_PENDING" if payload.invoice_pending else "MANUAL_REVIEW"
     warnings = _challan_warnings(db, plant_id, payload.supplier_id, payload.supplier_challan_no)
     # Same inward series as PO receipts (P / A / IN per financial year from April, client 2026-10-27).
-    grn_no = _next_grn_no(db, plant_id, [item.type for _, item, _, _ in rows], payload.received_date)
+    grn_no = _next_grn_no(db, plant_id, [item.type for _, item, _, _, _, _, _ in rows], payload.received_date)
     receipt = PurchaseReceipt(plant_id=plant_id, receipt_kind="MANUAL", supplier_id=payload.supplier_id,
         supplier_name_snapshot=payload.supplier_name.strip(), manual_reason=choice.text, request_id=payload.request_id,
         request_fingerprint=fingerprint, supplier_invoice_id=invoice.id if invoice else None, invoice_pending=payload.invoice_pending,
@@ -158,12 +166,13 @@ def post_manual_receipt(payload: ManualReceiptCreate, db: Session = Depends(get_
     # A line or reel with no location goes to the plant's receiving default, the RM store (spec 2.7).
     default_location_id = default_receiving_location(db, plant_id, actor=_actor(current_user)).id
     qc_statuses: list[str] = []
-    for index, (requested, item, qty, is_reel) in enumerate(rows, 1):
+    created_batches: list[tuple[StockBatch, ItemMaster]] = []
+    for index, (requested, item, qty, is_reel, is_adhesive, barrel_specs, resolved_bt_id) in enumerate(rows, 1):
         metadata, qc_status = initial_quality(item, plant_id, payload.received_date)
         qc_statuses.append(qc_status)
         lot_status = inward_stock_status(qc_status)
         rate = requested.invoice_rate or 0
-        line = PurchaseReceiptLine(receipt_id=receipt.id, item_id=item.id, qty_received=float(qty), unit_cost=rate,
+        line = PurchaseReceiptLine(receipt_id=receipt.id, item_id=item.id, barrel_type_id=resolved_bt_id, qty_received=float(qty), unit_cost=rate,
             invoice_rate=requested.invoice_rate, tracking_mode="REEL" if is_reel else "BULK", commercial_status=state,
             qc_status=qc_status)
         db.add(line)
@@ -195,15 +204,57 @@ def post_manual_receipt(payload: ManualReceiptCreate, db: Session = Depends(get_
                 db.add(ReceiptStockAllocation(receipt_line_id=line.id, reel_id=reel.id, allocated_qty=lot.net_weight_kg))
                 db.add(LotLabelRecord(plant_id=plant_id, reel_id=reel.id, label_code=at_no, content_snapshot=reel_label_payload(reel, item)))
                 db.add(ReelScanEvent(plant_id=_plant_uuid(plant_id), reel_id=reel.id, event_type=ReelScanEventType.INWARD_SCAN, source=ReelScanSource.INVENTORY, event_metadata=metadata))
+        elif is_adhesive:
+            total_barrels = len(barrel_specs)
+            for b_spec in barrel_specs:
+                tank = next_tank_serial(db, plant_id, payload.received_date)
+                b_qty = b_spec["net_weight_kg"]
+                b_bt = b_spec["barrel_type"]
+                typed_batch_no = b_spec["vendor_batch_no"]
+                b_meta = {
+                    **metadata,
+                    "tracking_unit": "BARREL",
+                    "issue_mode": "WHOLE_ONLY",
+                    "barrel_index": b_spec["index"],
+                    "barrel_count": total_barrels,
+                    "billed_net_kg": float(b_qty),
+                    **({"barrel_type_id": str(b_bt.id), "container_code": b_bt.container_code, "container_label": b_bt.container_label} if b_bt else {}),
+                    **({"inward_gross_weight_kg": float(b_spec["gross_weight_kg"])} if b_spec.get("gross_weight_kg") is not None else {}),
+                    **tank["metadata"],
+                    **({"vendor_batch_no": typed_batch_no} if typed_batch_no else {}),
+                }
+                batch = StockBatch(plant_id=plant_id, item_id=item.id, batch_no=tank["batch_no"],
+                    received_qty=float(b_qty), billed_qty=b_qty, stock_status=lot_status, unit_cost=rate, cost_source="SUPPLIER",
+                    supplier_id=payload.supplier_id, supplier_name_snapshot=payload.supplier_name,
+                    location_id=b_spec["location_id"] or default_location_id, inward_metadata=b_meta)
+                db.add(batch)
+                db.flush()
+                if line.batch_id is None:
+                    line.batch_id = batch.id
+                if qc_status == "PENDING":
+                    _queue_qc_task(db, batch, plant_id=plant_id, receipt=receipt, batch_id=str(batch.id))
+                db.add(ReceiptStockAllocation(receipt_line_id=line.id, batch_id=batch.id, allocated_qty=b_qty))
+                db.add(StockTransaction(plant_id=plant_id, item_id=item.id, batch_id=batch.id, transaction_type=TransactionType.INWARD,
+                    qty_change=float(b_qty), reference_type=ReferenceType.PURCHASE, reference_id=receipt.id, effective_date=payload.received_date,
+                    location_id=batch.location_id, stock_status=lot_status, external_ref=f"MGRN:{receipt.id}:{index}:B{b_spec['index']}",
+                    movement_metadata={**metadata, "barrel_index": b_spec["index"], "barrel_count": total_barrels}))
+                created_batches.append((batch, item))
         else:
-            # A glue tank gets the plant's tank number (owner, 3 Nov 2026); a typed number is kept beside it.
-            tank = next_tank_serial(db, plant_id, payload.received_date) if is_tank_item(item) else None
             typed_batch_no = (requested.batch_no or "").strip().upper() or None
-            batch = StockBatch(plant_id=plant_id, item_id=item.id, batch_no=tank["batch_no"] if tank else (typed_batch_no or f"{receipt.grn_no}-{index}"),
-                received_qty=float(qty), stock_status=lot_status, unit_cost=rate, cost_source="SUPPLIER", supplier_id=payload.supplier_id,
+            extra_bulk_meta = {}
+            if requested.coil_count is not None:
+                extra_bulk_meta["coil_count"] = int(requested.coil_count)
+            if requested.width_mm is not None:
+                extra_bulk_meta["width_mm"] = float(requested.width_mm)
+            if requested.inward_qty is not None:
+                extra_bulk_meta["inward_qty"] = float(requested.inward_qty)
+            if requested.inward_uom:
+                extra_bulk_meta["inward_uom"] = str(requested.inward_uom).strip().upper()
+                extra_bulk_meta["inward_to_base_factor"] = float(getattr(item, "inward_to_base_factor", 1.0) or 1.0)
+            batch = StockBatch(plant_id=plant_id, item_id=item.id, batch_no=typed_batch_no or f"{receipt.grn_no}-{index}",
+                received_qty=float(qty), billed_qty=qty, stock_status=lot_status, unit_cost=rate, cost_source="SUPPLIER", supplier_id=payload.supplier_id,
                 supplier_name_snapshot=payload.supplier_name, location_id=requested.location_id or default_location_id,
-                inward_metadata={**metadata, **(tank["metadata"] if tank else {}),
-                                 **({"vendor_batch_no": typed_batch_no} if tank and typed_batch_no else {})})
+                inward_metadata={**metadata, **extra_bulk_meta})
             db.add(batch)
             db.flush()
             line.batch_id = batch.id
@@ -213,6 +264,28 @@ def post_manual_receipt(payload: ManualReceiptCreate, db: Session = Depends(get_
             db.add(StockTransaction(plant_id=plant_id, item_id=item.id, batch_id=batch.id, transaction_type=TransactionType.INWARD,
                 qty_change=float(qty), reference_type=ReferenceType.PURCHASE, reference_id=receipt.id, effective_date=payload.received_date,
                 location_id=batch.location_id, stock_status=lot_status, external_ref=f"MGRN:{receipt.id}:{index}", movement_metadata=metadata))
+            if str(getattr(item.type, "value", item.type)).upper() == "TOOL":
+                from .tool_assets import register_tool_assets_from_grn
+
+                created_tools = register_tool_assets_from_grn(
+                    db,
+                    plant_id=plant_id,
+                    item=item,
+                    qty_pcs=int(round(float(qty))),
+                    receipt_no=receipt.grn_no,
+                    receipt_date=payload.received_date,
+                    location_id=batch.location_id,
+                    supplier_name=payload.supplier_name,
+                    po_reference=None,
+                    invoice_reference=payload.invoice_no or payload.supplier_challan_no,
+                    current_user=current_user,
+                )
+                if created_tools:
+                    batch.inward_metadata = {
+                        **(batch.inward_metadata or {}),
+                        "tool_asset_nos": [t.asset_no for t in created_tools],
+                    }
+            created_batches.append((batch, item))
         if invoice:
             invoice_qty = Decimal(str(requested.invoice_quantity)) if requested.invoice_quantity is not None else qty
             invoice_line = SupplierInvoiceLine(invoice_id=invoice.id, item_id=item.id, qty=invoice_qty, rate=rate, uom=_enum(item.uom), tax_amount=requested.tax_amount, charge_amount=requested.charge_amount)
@@ -229,11 +302,9 @@ def post_manual_receipt(payload: ManualReceiptCreate, db: Session = Depends(get_
     # (Neither header is moved on later QC; screens read each lot's own QC status.)
     receipt.status = "QC_PENDING" if "PENDING" in qc_statuses else "POSTED"
     try:
-        for receipt_line in receipt.lines:
-            if receipt_line.batch_id:
-                batch = db.get(StockBatch, receipt_line.batch_id)
-                batch.inward_metadata = {**(batch.inward_metadata or {}), "bill_no": payload.invoice_no}
-                batch.inward_metadata = {**batch.inward_metadata, "saved_label": batch_label_payload(batch, inward_date=payload.received_date)}
+        for batch, batch_item in created_batches:
+            batch.inward_metadata = {**(batch.inward_metadata or {}), "bill_no": payload.invoice_no}
+            batch.inward_metadata = {**batch.inward_metadata, "saved_label": batch_label_payload(batch, batch_item, inward_date=payload.received_date)}
         if payload.gate_entry_id:
             from ..services import gate as gate_service
             gate_service.link_on_grn_post(db, plant_id, payload.gate_entry_id, receipt, _actor(current_user))

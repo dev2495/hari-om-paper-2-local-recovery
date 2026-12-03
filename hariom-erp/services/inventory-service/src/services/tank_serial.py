@@ -83,8 +83,32 @@ def _batch_no_for(db: Session, plant_id: Any, fy: int, serial: str) -> str:
     return f"{serial}/{fy % 100:02d}-{(fy + 1) % 100:02d}"
 
 
+def _configured_tank_format(db: Session, plant_id: Any) -> tuple[str, str, int]:
+    try:
+        from ..number_series import NumberSeriesConfig
+
+        cfg = (
+            db.query(NumberSeriesConfig)
+            .filter(
+                NumberSeriesConfig.plant_id == _plant_key(plant_id),
+                NumberSeriesConfig.series_key == "TANK_SERIAL",
+            )
+            .first()
+        )
+        if cfg is not None:
+            return (
+                (cfg.prefix or PREFIX).strip().upper() or PREFIX,
+                cfg.separator if cfg.separator is not None else " ",
+                max(1, min(6, int(cfg.padding or 5))),
+            )
+    except Exception:
+        pass
+    return (PREFIX, " ", 5)
+
+
 def _given(db: Session, plant_id: Any, fy: int, number: int, *, kept: bool) -> dict[str, Any]:
-    serial = serial_text(number)
+    pfx, sep, pad = _configured_tank_format(db, plant_id)
+    serial = serial_text(number, prefix=pfx, separator=sep, padding=pad)
     metadata = {"amigo_no": serial, "serial_no": number, "serial_fy": fy, "serial_kind": KIND}
     if kept:
         metadata["serial_kept"] = True
@@ -100,12 +124,13 @@ def next_tank_serial(db: Session, plant_id: Any, on_date: date) -> dict[str, Any
     """
     fy = financial_year(on_date)
     _lock(db, plant_id, fy)
+    pfx, sep, pad = _configured_tank_format(db, plant_id)
     counter = _counter(db, plant_id, fy, create=True)
     number = max(int(counter.next_value or 1), 1)
-    while number <= MAX_NUMBER and _number_used(db, plant_id, fy, serial_text(number)):
+    while number <= MAX_NUMBER and _number_used(db, plant_id, fy, serial_text(number, prefix=pfx, separator=sep, padding=pad)):
         number += 1
     if number > MAX_NUMBER:
-        raise HTTPException(status_code=409, detail=f"The glue tank number series of {year_label(fy)} is full (AIT 99999)")
+        raise HTTPException(status_code=409, detail=f"The glue tank number series of {year_label(fy)} is full ({pfx} 99999)")
     counter.next_value = number + 1
     counter.version = int(counter.version or 1) + 1
     return _given(db, plant_id, fy, number, kept=False)

@@ -39,6 +39,14 @@ class PlantSetting(Base):
     po_terms = Column(JSON, nullable=True)
     po_letterhead = Column(JSON, nullable=True)
     purchase_settings_version = Column(Integer, nullable=False, default=0, server_default="0")
+    opening_setup_finalized = Column(Boolean, nullable=False, default=False, server_default="false")
+    opening_setup_finalized_by = Column(String(200), nullable=True)
+    opening_setup_finalized_at = Column(DateTime, nullable=True)
+    # Packing auto-consumption (3 Dec 2026): ON = each packed box takes its box / plastic / fadda out of stock
+    # and the store cannot issue packing by hand; OFF (default) = the store issues packing and theory meets it.
+    packing_auto_consume = Column(Boolean, nullable=False, default=False, server_default="false")
+    packing_auto_consume_by = Column(String(200), nullable=True)
+    packing_auto_consume_at = Column(DateTime, nullable=True)
     version = Column(Integer, nullable=False, default=1, server_default="1")
     updated_by = Column(String(200), nullable=True)
     updated_at = Column(DateTime, nullable=True)

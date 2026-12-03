@@ -20,6 +20,7 @@ from ..models import (
     TransactionType,
 )
 from ..services.books import assert_books_open, ist_today
+from ..services.adhesive_barrels import is_adhesive_item, is_whole_barrel_batch
 from ..services.issue_backdate import IssuedFor, batch_inward_day, check_batch_ready, ready_by, resolve_issue_moment
 from ..services.shift_rule import floor_shift_now
 from ..services import (
@@ -34,6 +35,10 @@ from ..utils.auth import require_role, get_current_plant
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/issue", tags=["issue"])
+
+
+def _enum_value(value) -> str:
+    return str(getattr(value, "value", value) or "").upper()
 MANUAL_REASON_CODES = {
     "FLOOR_ISSUE",
     "NON_RECIPE_CONSUMABLE",
@@ -201,6 +206,19 @@ def create_issue(
             status_code=400,
             detail="Use reel/coil issue so physical identities and mandatory slitting are preserved.",
         )
+    if _enum_value(item.type) == "PACKAGING":
+        from ..services.packing_settings import packing_auto_consume_on
+
+        if packing_auto_consume_on(db, plant_id):
+            raise HTTPException(
+                status_code=422,
+                detail="Packing is taken out of stock automatically when boxes are packed (System › Plants › Packing auto-consumption is ON), so it is not issued by hand.",
+            )
+    if is_adhesive_item(item) and not issue.batch_id:
+        raise HTTPException(
+            status_code=422,
+            detail="Scan or choose the adhesive barrel / container QR to issue — adhesive is issued whole barrel only.",
+        )
 
     uom = item.uom.value
     external_ref = (issue.external_ref or "").strip() or None
@@ -254,12 +272,23 @@ def create_issue(
         )
         check_batch_ready(db, batch, moment)
         batch_left = get_batch_balance(str(selected_batch_id), db)
+        if batch_left <= 1e-9:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Lot {(batch.inward_metadata or {}).get('amigo_no') or batch.batch_no} is already empty / issued.",
+            )
+        if is_whole_barrel_batch(batch, item) and abs(float(issue.qty) - batch_left) > 1e-3:
+            barrel_code = (batch.inward_metadata or {}).get("amigo_no") or batch.batch_no
+            raise HTTPException(
+                status_code=422,
+                detail=f"Adhesive barrel {barrel_code} must be issued whole ({_qty_text(batch_left, uom)}). Partial barrel issue is not allowed, and opened barrels cannot be returned.",
+            )
         if float(issue.qty) > batch_left + 1e-9:
             raise HTTPException(
                 status_code=400,
                 detail=f"Only {_qty_text(batch_left, uom)} is left in lot {batch.batch_no}. Choose another lot or issue less.",
             )
-        allocations = [(batch, float(issue.qty))]
+        allocations = [(batch, batch_left if is_whole_barrel_batch(batch, item) else float(issue.qty))]
     else:
         left = float(issue.qty)
         for candidate, balance in cleared:

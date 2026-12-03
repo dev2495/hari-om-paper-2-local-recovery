@@ -336,6 +336,7 @@ def build_print_facts(
         "date": _date_only(header.get("date")),
         "customer": _text(header.get("customer_name")),
         "denier": _text(header.get("denier")),
+        "remark": _text(header.get("release_remark") or snap.get("release_remark")),
         "vendor": vendor["name"],
         "vendor_source": vendor["source"],
         "mandrel": mandrel_info["text"],

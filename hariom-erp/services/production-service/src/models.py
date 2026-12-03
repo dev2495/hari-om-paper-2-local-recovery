@@ -168,7 +168,7 @@ class JobCardNumberCounter(Base):
 
     __tablename__ = "job_card_number_counters"
 
-    month_key = Column(String(4), primary_key=True)  # YYMM
+    month_key = Column(String(64), primary_key=True)  # YYMM or plant-scoped period key
     last_seq = Column(Integer, nullable=False, default=0)
 
 

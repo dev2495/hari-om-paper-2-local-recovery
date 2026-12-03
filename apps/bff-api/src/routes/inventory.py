@@ -337,6 +337,11 @@ async def get_opening_stock(request: Request, token: str = Depends(get_token)):
     return await proxy_to_service(INVENTORY_SERVICE_URL, "/inventory/stock-control/opening-stock", request, token)
 
 
+@router.api_route("/stock-control/opening-setup-status", methods=["GET", "PUT"])
+async def opening_setup_status(request: Request, token: str = Depends(get_token)):
+    return await proxy_to_service(INVENTORY_SERVICE_URL, "/inventory/stock-control/opening-setup-status", request, token)
+
+
 @router.post("/stock-control/opening-loads/preview")
 async def preview_opening_load(request: Request, token: str = Depends(get_token)):
     return await proxy_to_service(INVENTORY_SERVICE_URL, "/inventory/stock-control/opening-loads/preview", request, token)
@@ -1581,3 +1586,14 @@ async def reel_serial_setting(request: Request, token: str = Depends(get_token))
 @router.api_route("/tank-serial", methods=["GET", "PUT"])
 async def tank_serial_setting(request: Request, token: str = Depends(get_token)):
     return await proxy_to_service(INVENTORY_SERVICE_URL, "/inventory/tank-serial", request, token)
+
+
+@router.api_route("/adhesive-barrels/{path:path}", methods=["GET", "POST", "PUT", "DELETE"])
+async def adhesive_barrels_proxy(path: str, request: Request, token: str = Depends(get_token)):
+    return await proxy_to_service(INVENTORY_SERVICE_URL, f"/inventory/adhesive-barrels/{path}", request, token)
+
+
+# Packing auto-consumption switch per plant (3 Dec 2026): GET for everyone, PUT Owner/Admin.
+@router.api_route("/packing-settings", methods=["GET", "PUT"])
+async def packing_settings_proxy(request: Request, token: str = Depends(get_token)):
+    return await proxy_to_service(INVENTORY_SERVICE_URL, "/inventory/packing-settings", request, token)

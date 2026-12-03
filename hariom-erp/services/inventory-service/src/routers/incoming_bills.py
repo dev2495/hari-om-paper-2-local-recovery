@@ -66,6 +66,9 @@ class BillEntryRow(BaseModel):
     entity_type: str = Field(pattern="^(REEL|BATCH)$")
     entity_id: uuid.UUID
     actual_qty: Optional[Decimal] = Field(default=None, gt=0, le=10_000_000)
+    # Adhesive barrel weigh-in: QC enters gross scale weight; server subtracts vendor+barrel-size monthly avg empty weight.
+    gross_weight_kg: Optional[Decimal] = Field(default=None, gt=0, le=10_000_000)
+    barrel_type_id: Optional[uuid.UUID] = None
     readings: dict[str, Any] = Field(default_factory=dict)
     # ACCEPT (by the readings; needs the actual weight), HOLD, REJECT, or NONE (weight only).
     decision: str = Field(default="ACCEPT", pattern="^(ACCEPT|HOLD|REJECT|NONE)$")
@@ -161,7 +164,9 @@ def change_incoming_decision(
 class ReweighRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     request_id: uuid.UUID
-    actual_qty: Decimal = Field(gt=0, le=10_000_000)
+    actual_qty: Optional[Decimal] = Field(default=None, gt=0, le=10_000_000)
+    gross_weight_kg: Optional[Decimal] = Field(default=None, gt=0, le=10_000_000)
+    barrel_type_id: Optional[uuid.UUID] = None
     expected_actual_qty: Optional[Decimal] = Field(default=None, gt=0)
     reason_code: str = Field(min_length=1, max_length=80)
     reason_note: Optional[str] = Field(default=None, max_length=1000)

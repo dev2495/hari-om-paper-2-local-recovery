@@ -590,8 +590,26 @@ def _job_card_produced_qty_for_theory(job_card: JobCard) -> float:
 
 
 def _parchment_item_code(color: str) -> str:
-    """Stock code of a parchment colour (same rule the masters sync uses)."""
+    """Older colour-only stock code (PARCHMENT-<COLOUR>); kept for colours without a vendor."""
     return ("PARCHMENT-" + re.sub(r"[^A-Z0-9]+", "-", color.strip().upper()).strip("-"))[:50]
+
+
+def _parchment_stock_code(color: str, vendor_name: str = "", vendor_id: str = "") -> str:
+    """PARCH-<COLOUR>-<VENDOR>: the same rule as the BFF masters sync (apps/bff-api master_items.parchment_item_code)."""
+    import hashlib
+
+    def slug(value: str) -> str:
+        return re.sub(r"[^A-Z0-9]+", "-", str(value or "").strip().upper()).strip("-")
+
+    color_slug = slug(color) or "COLOR"
+    vendor_slug = slug(vendor_name) or (slug(str(vendor_id)[:8]) if vendor_id else "")
+    if not vendor_slug:
+        return f"PARCHMENT-{color_slug}"[:50]
+    candidate = f"PARCH-{color_slug}-{vendor_slug}"
+    if len(candidate) <= 50:
+        return candidate
+    suffix = hashlib.sha1(f"{color_slug}|{vendor_slug}|{vendor_id}".encode()).hexdigest()[:6].upper()
+    return f"PARCH-{color_slug[:22].rstrip('-')}-{vendor_slug[:12].rstrip('-')}-{suffix}"[:50]
 
 
 def _packaging_theory_rows(
@@ -826,9 +844,27 @@ def _build_provisional_material_rows_for_job_card(
         # Parchment is stocked per colour (PARCHMENT-<COLOUR>, as the masters create it), so the
         # month-end stock count of that colour meets this theory; older plants with one generic
         # PARCHMENT item keep posting to it.
-        colour_code = _parchment_item_code(color) if color else ""
-        colour_item = next((row for row in inventory_items if str(row.get("item_code") or "").strip().upper() == colour_code), None) if colour_code else None
-        item_code = colour_code if colour_item or (colour_code and not any(str(row.get("item_code") or "").strip().upper() == "PARCHMENT" for row in inventory_items)) else "PARCHMENT"
+        # Since 3 Dec 2026 parchment is stocked per colour + vendor (PARCH-<COLOUR>-<VENDOR>): the card
+        # records the code at release; a card without it uses the only active item of that colour.
+        def _code_of(row: dict[str, Any]) -> str:
+            return str(row.get("item_code") or "").strip().upper()
+
+        bare_colour = color.split(" / ")[0].strip() if color else ""
+        stock_code = str((dict(getattr(job_card, "spec_snapshot", {}) or {})).get("parchment_stock_code") or "").strip().upper()
+        colour_item = next((row for row in inventory_items if stock_code and _code_of(row) == stock_code), None)
+        if colour_item is None and bare_colour:
+            group = bare_colour.upper()
+            same_colour = [
+                row for row in inventory_items
+                if str(row.get("type") or "").upper() == "PARCHMENT" and str(row.get("active", "true")).lower() != "false"
+                and (str(row.get("material_group") or "").strip().upper() == group or _code_of(row).startswith(_parchment_stock_code(bare_colour, "X")[:-1]))
+            ]
+            if len(same_colour) == 1:
+                colour_item = same_colour[0]
+        colour_code = _code_of(colour_item) if colour_item else (stock_code or (_parchment_item_code(bare_colour) if bare_colour else ""))
+        if colour_item is None and colour_code:
+            colour_item = next((row for row in inventory_items if _code_of(row) == colour_code), None)
+        item_code = colour_code if colour_item or (colour_code and not any(_code_of(row) == "PARCHMENT" for row in inventory_items)) else "PARCHMENT"
         inventory_match = colour_item or inventory_match
         item_name = str((inventory_match or {}).get("name") or (f"Parchment · {color}" if color else "Parchment")).strip() or None
         accumulate(
@@ -1136,6 +1172,27 @@ def _apply_release_denier(db: Session, job_card: JobCard, denier: Any, current_u
         db=db, plant_id=plant_uuid, entity_type="job_card", entity_id=job_card.id, action="denier_set",
         actor_id=current_user.get("sub"), actor_role=",".join(current_user.get("roles", [])), job_card_id=job_card.id,
         payload={"denier": text, "source": "release"}, before_payload={"denier": before or None},
+    )
+
+
+def _clean_remark(value: Any) -> str:
+    """Release remark printed in the Job Card REMARK box: single spaces, at most 200 characters."""
+    return re.sub(r"\s+", " ", str(value or "")).strip()[:200]
+
+
+def _apply_release_remark(db: Session, job_card: JobCard, remark: Any, current_user: dict, plant_uuid: uuid.UUID) -> None:
+    text = _clean_remark(remark)
+    snapshot = dict(job_card.spec_snapshot or {})
+    before = str(snapshot.get("release_remark") or "")
+    if not text or text == before:
+        return
+    snapshot["release_remark"] = text
+    job_card.spec_snapshot = snapshot
+    db.flush()
+    _record_audit_event(
+        db=db, plant_id=plant_uuid, entity_type="job_card", entity_id=job_card.id, action="remark_set",
+        actor_id=current_user.get("sub"), actor_role=",".join(current_user.get("roles", [])), job_card_id=job_card.id,
+        payload={"release_remark": text, "source": "release"}, before_payload={"release_remark": before or None},
     )
 
 
@@ -2924,6 +2981,7 @@ def _build_document_snapshot(
             "pcs_per_bamboo": pcs_per_bamboo,
             "parchment_paper": exact_parchment or "WITHOUT PARCHMENT",
             "denier": str(spec_snapshot.get("denier") or ""),
+            "release_remark": str(spec_snapshot.get("release_remark") or ""),
             "target_bamboo_count": material_plan_snapshot.get("target_bamboo_count") or target_bamboo_count,
             "selected_bamboo_length_mm": selected_bamboo_length,
             "usable_length_mm": usable_length,
@@ -4050,14 +4108,16 @@ def _legacy_lot_colour_message(line: dict[str, Any]) -> str:
     )
 
 
-def _check_parchment_master(colour: str, colour_id: Any, token: str, plant_id: str, line: dict[str, Any]) -> None:
+def _check_parchment_master(colour: str, colour_id: Any, token: str, plant_id: str, line: dict[str, Any]) -> Optional[str]:
     """The card's colour must be an active parchment master colour (client 2026-10-28, checker 30 Oct).
 
     Matched by master id when the lot carries one, otherwise by "Colour / Vendor" or the colour name.
     Direct calls without a sign-in (unit tests) skip the lookup; the placeholder check still applies.
+    Returns the colour + vendor stock code (PARCH-<COLOUR>-<VENDOR>, the rule the masters sync uses)
+    so the card's parchment theory meets the same stock item the store issues and counts.
     """
     if not token:
-        return
+        return None
     headers = {"Authorization": f"Bearer {token}", "X-Plant-ID": plant_id}
     unavailable = HTTPException(
         status_code=503,
@@ -4084,7 +4144,7 @@ def _check_parchment_master(colour: str, colour_id: Any, token: str, plant_id: s
         vendor = vendor_names.get(str(row.get("vendor_id")), "")
         label = f"{name} / {vendor}" if vendor else name
         if (wanted_id and str(row.get("id") or "").lower() == wanted_id) or wanted in {name.lower(), label.lower()}:
-            return
+            return _parchment_stock_code(name, vendor, str(row.get("vendor_id") or ""))
     raise HTTPException(
         status_code=400,
         detail=(
@@ -4214,7 +4274,7 @@ def _create_or_sync_job_card_for_line(
             status_code=400,
             detail=f"“{lot_color}” is not a parchment colour. Every job card needs a parchment colour — pick one from the parchment colour list on the order.",
         )
-    _check_parchment_master(lot_color, recorded_lot.get("parchment_color_id"), token, plant_id, line)
+    parchment_stock_code = _check_parchment_master(lot_color, recorded_lot.get("parchment_color_id"), token, plant_id, line)
 
     sales_order = _sync_local_sales_order(
         db=db,
@@ -4301,6 +4361,8 @@ def _create_or_sync_job_card_for_line(
     # An existing job for this release lot is handled above as an idempotent
     # no-op (identical replay) or a structured conflict (changed identity), so
     # reaching this point always means a brand-new job card is being created.
+    if parchment_stock_code:
+        spec_snapshot = {**(spec_snapshot or {}), "parchment_stock_code": parchment_stock_code}
     job_card = JobCard(
         plant_id=plant_uuid,
         sales_order_id=sales_order.id,
@@ -4318,7 +4380,7 @@ def _create_or_sync_job_card_for_line(
         current_stage=first_stage,
         requires_slitting=requires_slitting,
         parchment_color=lot_color,
-        job_card_no=allocate_job_card_no(db),
+        job_card_no=allocate_job_card_no(db, plant_id=str(plant_uuid)),
     )
     db.add(job_card)
     db.flush()
@@ -6477,6 +6539,11 @@ def sync_released_sales_order(
                 parchment_color=requested_row.parchment_color,
             )
             _apply_release_denier(db, job_card, requested_row.denier, current_user, plant_uuid)
+            lot_remark = requested_row.release_remark
+            if not (lot_remark or "").strip():
+                lot_row = next((r for r in (line.get("release_lots") or []) if str(r.get("id") or r.get("release_lot_id")) == str(requested_row.release_lot_id)), None)
+                lot_remark = (lot_row or {}).get("release_remark")
+            _apply_release_remark(db, job_card, lot_remark, current_user, plant_uuid)
             line_results.append(
                 ReleaseSyncLineResult(
                     sales_order_line_id=job_card.sales_order_line_id,

@@ -63,7 +63,9 @@ function StockHub() {
     if (next.month) query.set("month", next.month)
     router.replace(`${pathname}?${query.toString()}`, { scroll: false })
   }
-  const openCounts = (counts.data?.items || []).filter((row) => row.status === "DRAFT" || row.status === "SUBMITTED").length
+  const openCountRows = (counts.data?.items || []).filter((row) => row.status === "DRAFT" || row.status === "SUBMITTED")
+  const openCounts = openCountRows.length
+  const firstOpenCount = openCountRows[0] || null
   const waiting = corrections.data?.waiting_count || 0
 
   return (
@@ -73,6 +75,12 @@ function StockHub() {
         title="Stock counts & book"
         description="Count racks, correct stock with the Owner's approval, and read the stock book month by month."
         actions={<>
+          {single && firstOpenCount ? (
+            <Link href={`/inventory/counts/${firstOpenCount.id}/wip`} className="erp-btn-secondary !h-11 border-sky-300 bg-sky-50/70 text-sky-900 hover:bg-sky-100/80 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-100" data-testid="hub-wip-snapshot">
+              <PackageOpen className="h-4 w-4" aria-hidden="true" />Floor WIP (₹ &amp; kg)
+            </Link>
+          ) : null}
+          <Link href="/inventory/fg-audit" className="erp-btn-secondary !h-11" data-testid="hub-fg-audit"><ShieldCheck className="h-4 w-4" aria-hidden="true" />FG Audit &amp; Ledger</Link>
           <Link href="/inventory/locations" className="erp-btn-secondary !h-11" data-testid="hub-locations"><MapPin className="h-4 w-4" aria-hidden="true" />Locations</Link>
           {/* Every issue to the floor behind the book's Issued column (client 2026-10-30). */}
           <Link href="/inventory/issue-history" className="erp-btn-secondary !h-11" data-testid="hub-issue-history"><History className="h-4 w-4" aria-hidden="true" />Issue history</Link>

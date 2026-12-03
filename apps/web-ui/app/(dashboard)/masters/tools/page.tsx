@@ -35,6 +35,7 @@ import {
   useCompleteToolMaintenance,
   useGrindingOutToolAsset,
   useGrindingReturnToolAsset,
+  useInventoryItems,
   useInventoryLocations,
   useIssueToolAsset,
   useMoveToolAsset,
@@ -45,6 +46,7 @@ import {
   useToolAssets,
   useToolAsset,
   useToolAssetReport,
+  useUpdateItem,
 } from "@/hooks/use-inventory"
 import { usePlanningJobCards } from "@/hooks/use-production"
 import { TOOL_CATEGORY_LABELS, formatToolMasterSpecText } from "@/lib/spec-sheet"
@@ -130,6 +132,12 @@ export default function ToolsPage() {
   const { data: logs = [] } = useToolLogs({ limit: 30 })
   const { data: options = [] } = useToolOptions({ include_inactive: true })
   const { data: locations = [] } = useInventoryLocations()
+  const { data: allInventoryItems = [] } = useInventoryItems()
+  const toolStockItems = useMemo(
+    () => (Array.isArray(allInventoryItems) ? allInventoryItems : []).filter((it: any) => String(it.type) === "TOOL"),
+    [allInventoryItems],
+  )
+  const updateToolStockItem = useUpdateItem()
   const assetsQuery = useToolAssets({ search: toolSearchText(assetSearch) || undefined })
   const assets = useMemo(() => (Array.isArray(assetsQuery.data) ? assetsQuery.data : []), [assetsQuery.data])
   const assetFilter = useColumnFilters(assets as any[], ASSET_COLUMNS)
@@ -547,6 +555,84 @@ export default function ToolsPage() {
       </section>
 
       <section className="rounded-[1.7rem] border border-border bg-card p-5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-[11.5px] font-semibold text-muted-foreground">PO, GRN, UOM &amp; Incoming QC</p>
+            <h2 className="mt-1 text-lg font-semibold tracking-tight text-foreground">Tool stock items &amp; QC exemption</h2>
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              Synced tool items can be purchased via PO (OT) &amp; received via GRN (auto-registering QR tool assets). Tools are exempt from Incoming QC by default — toggle ON for any tool that needs inspection.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button asChild variant="outline" size="sm">
+              <Link href="/masters/inward-qc?type=TOOL">QC Tolerances (Tools)</Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/quality/material-standards">QC Parameter Set</Link>
+            </Button>
+          </div>
+        </div>
+        {(toolStockItems as any[]).length > 0 ? (
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full min-w-[720px] text-left text-xs">
+              <thead className="border-b border-border text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                <tr>
+                  <th className="py-2 pr-3">Stock Code &amp; Name</th>
+                  <th className="py-2 pr-3">Category</th>
+                  <th className="py-2 pr-3">Base / Inward UOM</th>
+                  <th className="py-2 pr-3">Incoming QC</th>
+                  <th className="py-2 text-right">Tolerances</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {(toolStockItems as any[]).map((it: any) => {
+                  const qcOn = it.qc_required === true
+                  const inUom = it.inward_uom || it.uom || "PCS"
+                  const factor = Number(it.inward_to_base_factor || 1)
+                  return (
+                    <tr key={it.id}>
+                      <td className="py-2.5 pr-3">
+                        <p className="font-mono font-semibold text-foreground">{it.item_code}</p>
+                        <p className="text-muted-foreground">{it.name}</p>
+                      </td>
+                      <td className="py-2.5 pr-3 text-muted-foreground">{it.material_group || "TOOL"}</td>
+                      <td className="py-2.5 pr-3 font-mono">
+                        {it.uom || "PCS"}
+                        {inUom !== (it.uom || "PCS") ? ` (Inward: 1 ${inUom} = ${factor} ${it.uom})` : ""}
+                      </td>
+                      <td className="py-2.5 pr-3">
+                        <button
+                          type="button"
+                          disabled={writeBlocked || updateToolStockItem.isPending}
+                          onClick={() => updateToolStockItem.mutate({ id: it.id, data: { qc_required: !qcOn } })}
+                          className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                            qcOn
+                              ? "border-signal-amber-line bg-signal-amber-soft text-signal-amber-ink"
+                              : "border-signal-emerald-line bg-signal-emerald-soft text-signal-emerald-ink"
+                          }`}
+                        >
+                          {qcOn ? "QC Required (click to exempt)" : "QC Exempt (click to require)"}
+                        </button>
+                      </td>
+                      <td className="py-2.5 text-right">
+                        <Link href="/masters/inward-qc?type=TOOL" className="font-semibold text-primary hover:underline">
+                          Set tolerances →
+                        </Link>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="mt-3 text-xs text-muted-foreground">
+            Tool stock items sync automatically whenever you open Purchase or Goods Inward, or add them in Stores › Materials.
+          </p>
+        )}
+      </section>
+
+      <section className="rounded-[1.7rem] border border-border bg-card p-5 shadow-sm">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="text-[11.5px] font-semibold text-muted-foreground">Physical register</p>
@@ -568,7 +654,7 @@ export default function ToolsPage() {
         <div className="mt-4 overflow-x-auto">
           <table className="w-full min-w-[920px] text-sm">
             <thead><tr className="border-b border-border text-left text-[12px] font-semibold text-muted-foreground"><th scope="col" aria-sort={assetFilter.ariaSort("asset")} className="py-1 pr-2">{assetFilter.header("asset")}</th><th scope="col" aria-sort={assetFilter.ariaSort("definition")} className="py-1 pr-2">{assetFilter.header("definition")}</th><th scope="col" aria-sort={assetFilter.ariaSort("status")} className="py-1 pr-2">{assetFilter.header("status")}</th><th scope="col" aria-sort={assetFilter.ariaSort("location")} className="py-1 pr-2">{assetFilter.header("location")}</th><th scope="col" aria-sort={assetFilter.ariaSort("grinding")} className="py-1 pr-2">{assetFilter.header("grinding")}</th><th scope="col" aria-sort={assetFilter.ariaSort("produced")} className="py-1 pr-2">{assetFilter.header("produced")}</th><th className="py-2">Action</th></tr></thead>
-            <tbody>{assetFilter.rows.map((asset: any) => <tr key={asset.id} className="border-b border-border"><td className="py-3 pr-3"><p className="font-semibold text-foreground">{asset.asset_no}</p><p className="text-xs text-muted-foreground">{asset.qr_value}</p>{asset.current_job_card_id ? <p className="mt-1 text-xs font-medium text-signal-cyan-ink">{asset.current_job_card_id} · {asset.current_stage_type || "Assigned"}</p> : null}</td><td className="py-3 pr-3">{asset.definition_name}<p className="text-xs text-muted-foreground">{CATEGORY_LABELS[asset.category] || asset.category}</p></td><td className="py-3 pr-3"><span className={`rounded-full border px-2 py-1 text-[11px] font-semibold ${assetStatusClass(asset.status)}`}>{asset.status}</span></td><td className="py-3 pr-3 text-muted-foreground">{asset.location_label || "-"}</td><td className="py-3 pr-3 font-semibold">V{asset.grind_version || 0}</td><td className="py-3 pr-3">{Number(asset.produced_qty || 0).toLocaleString("en-IN")}</td><td className="py-3"><div className="flex flex-wrap gap-1.5"><Button size="sm" variant="ghost" onClick={() => setSelectedAssetId(asset.id)}><Eye className="mr-1 h-3.5 w-3.5" />Details / label</Button>{asset.status !== "SCRAP" ? <Button size="sm" variant="ghost" onClick={() => { setActionForm({ job_card_id: "", stage_type: "PROCESS", location_id: asset.location_id || "", value: "" }); setActionDialog({ kind: "move", asset }) }}><MapPin className="mr-1 h-3.5 w-3.5" />Move</Button> : null}{asset.status === "AVAILABLE" ? <><Button size="sm" variant="outline" onClick={() => { setActionForm({ job_card_id: "", stage_type: "PROCESS", location_id: "", value: "" }); setActionDialog({ kind: "issue", asset }) }}>Issue</Button><Button size="sm" variant="outline" onClick={() => action(maintainMutation, asset)}>Maintain</Button>{asset.category === "BLADE" ? <Button size="sm" variant="outline" onClick={() => action(grindingOutMutation, asset)}>Grinding out</Button> : null}<Button size="sm" variant="outline" onClick={() => action(scrapMutation, asset)}>Scrap</Button></> : null}{asset.status === "ISSUED" ? <Button size="sm" variant="outline" onClick={() => action(returnMutation, asset)}>Return</Button> : null}{asset.status === "MAINTENANCE" ? <Button size="sm" variant="outline" onClick={() => action(maintenanceCompleteMutation, asset)}>Complete maintenance</Button> : null}{asset.status === "GRINDING_OUT" ? <Button size="sm" variant="outline" onClick={() => action(grindingReturnMutation, asset)}>Grinding return</Button> : null}</div></td></tr>)}</tbody>
+            <tbody>{assetFilter.rows.map((asset: any) => <tr key={asset.id} className="border-b border-border"><td className="py-3 pr-3"><p className="font-semibold text-foreground">{asset.asset_no}</p><p className="text-xs text-muted-foreground">{asset.qr_value}</p>{asset.current_job_card_id ? <p className="mt-1 text-xs font-medium text-signal-cyan-ink">{asset.current_job_card_id} · {asset.current_stage_type || "Assigned"}</p> : null}</td><td className="py-3 pr-3">{asset.definition_name}<p className="text-xs text-muted-foreground">{CATEGORY_LABELS[asset.category] || asset.category}</p></td><td className="py-3 pr-3"><span className={`rounded-full border px-2 py-1 text-[11px] font-semibold ${assetStatusClass(asset.status)}`}>{asset.status}</span></td><td className="py-3 pr-3 text-muted-foreground">{asset.location_label || "-"}</td><td className="py-3 pr-3 font-semibold">V{asset.grind_version || 0}</td><td className="py-3 pr-3">{Number(asset.produced_qty || 0).toLocaleString("en-IN")}</td><td className="py-3"><div className="flex flex-wrap gap-1.5"><Button size="sm" variant="ghost" onClick={() => setSelectedAssetId(asset.id)}><Eye className="mr-1 h-3.5 w-3.5" />Details / label</Button>{asset.status !== "SCRAP" ? <Button size="sm" variant="ghost" onClick={() => { setActionForm({ job_card_id: "", stage_type: "PROCESS", location_id: asset.location_id || "", value: "" }); setActionDialog({ kind: "move", asset }) }}><MapPin className="mr-1 h-3.5 w-3.5" />Move</Button> : null}{asset.status === "AVAILABLE" ? <><Button size="sm" variant="outline" onClick={() => { setActionForm({ job_card_id: "", stage_type: "PROCESS", location_id: "", value: "" }); setActionDialog({ kind: "issue", asset }) }}>Issue</Button><Button size="sm" variant="outline" onClick={() => action(maintainMutation, asset)}>Maintain</Button><Button size="sm" variant="outline" onClick={() => action(grindingOutMutation, asset)}>Rework / Grinding out</Button><Button size="sm" variant="outline" onClick={() => action(scrapMutation, asset)}>Scrap</Button></> : null}{asset.status === "ISSUED" ? <Button size="sm" variant="outline" onClick={() => action(returnMutation, asset)}>Return</Button> : null}{asset.status === "MAINTENANCE" ? <><Button size="sm" variant="outline" onClick={() => action(maintenanceCompleteMutation, asset)}>Complete maintenance</Button><Button size="sm" variant="outline" onClick={() => action(grindingOutMutation, asset)}>Send for rework / grinding</Button></> : null}{asset.status === "GRINDING_OUT" ? <Button size="sm" variant="outline" onClick={() => action(grindingReturnMutation, asset)}>Return from rework</Button> : null}</div></td></tr>)}</tbody>
           </table>
         </div>
         <ColumnFilterSummary shown={assetFilter.rows.length} total={(assets as any[]).length} activeCount={assetFilter.activeCount} sorted={Boolean(assetFilter.sorted)} onClear={assetFilter.clearAll} />

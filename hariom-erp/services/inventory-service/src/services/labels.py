@@ -232,9 +232,11 @@ def batch_label_payload(batch: StockBatch, item: ItemMaster | None = None, *, in
     resolved_item = item or getattr(batch, "item", None)
     item_code = getattr(resolved_item, "item_code", None) or ""
     item_name = getattr(resolved_item, "name", None) or ""
+    item_type = _enum_value(getattr(resolved_item, "type", ""))
     uom = _enum_value(getattr(resolved_item, "uom", ""))
     metadata = getattr(batch, "inward_metadata", None) or {}
     amigo_no = str(metadata.get("amigo_no") or batch.batch_no or "").strip().upper()
+    is_barrel = item_type.upper() == "ADHESIVE" or str(metadata.get("tracking_unit") or "").upper() == "BARREL"
     qr_value = f"HARIOM|BATCH|{batch.plant_id}|{batch.id}|{amigo_no}"
     if inward_date is None:
         # A reprint (GET /labels/batches/{id}) passes no date: use the one saved at receipt, or the go-live
@@ -256,6 +258,12 @@ def batch_label_payload(batch: StockBatch, item: ItemMaster | None = None, *, in
         "item_id": str(batch.item_id),
         "item_code": item_code,
         "item_name": item_name,
+        "item_type": item_type,
+        "is_barrel": is_barrel,
+        "issue_mode": metadata.get("issue_mode") or ("WHOLE_ONLY" if is_barrel else "PARTIAL_OK"),
+        "container_label": metadata.get("container_label"),
+        "barrel_index": metadata.get("barrel_index"),
+        "barrel_count": metadata.get("barrel_count"),
         "uom": uom,
         "qty": round(float(batch.received_qty or 0.0), 3),
         "stock_status": batch.stock_status,

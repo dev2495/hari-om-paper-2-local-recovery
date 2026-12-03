@@ -112,7 +112,7 @@ def card_plan(db: Session, job: JobCard) -> dict[str, Any]:
             qty, kind = last, ("PART" if per_box and last < per_box else "FULL")
         else:
             qty, kind = None, "SPARE"
-        labels.append({"seq": seq, "box_code": box_rules.box_code_for(job, seq), "qty": qty, "kind": kind, "printed": counts.get(seq, 0),
+        labels.append({"seq": seq, "box_code": box_rules.box_code_for(job, seq, db=db), "qty": qty, "kind": kind, "printed": counts.get(seq, 0),
                        "box_status": box.status if box is not None else None})
     printed_serials = sum(1 for seq in range(1, numbers["labels_total"] + 1) if counts.get(seq))
     return {**_card_header(job), **numbers, "labels": labels, "printed_serials": printed_serials, "prints": [_print_dict(p) for p in prints],
@@ -244,6 +244,35 @@ def set_denier(card_id: uuid.UUID, payload: DenierIn, db: Session = Depends(get_
     )
     db.commit()
     return {"job_card_id": str(job.id), "denier": text, "changed": True}
+
+
+class RemarkIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    release_remark: str = Field(default="", max_length=200)
+
+
+@router.put("/job-cards/{card_id}/remark")
+def set_remark(card_id: uuid.UUID, payload: RemarkIn, db: Session = Depends(get_db), plant: str = Depends(get_current_plant),
+               user: dict = Depends(require_role(["Planner", "PlantManager", "Sales"]))):
+    """Set or clear the card's remark printed in the Job Card REMARK header box."""
+    job = _card(db, card_id, plant)
+    text = planning._clean_remark(payload.release_remark)
+    snapshot = dict(job.spec_snapshot or {})
+    before = str(snapshot.get("release_remark") or "")
+    if text == before:
+        return {"job_card_id": str(job.id), "release_remark": text, "changed": False}
+    if text:
+        snapshot["release_remark"] = text
+    else:
+        snapshot.pop("release_remark", None)
+    job.spec_snapshot = snapshot
+    planning._record_audit_event(
+        db=db, plant_id=job.plant_id, entity_type="job_card", entity_id=job.id, action="remark_set", actor_id=user.get("sub"),
+        actor_role=",".join(user.get("roles", [])), job_card_id=job.id, payload={"release_remark": text or None, "source": "card"},
+        before_payload={"release_remark": before or None},
+    )
+    db.commit()
+    return {"job_card_id": str(job.id), "release_remark": text, "changed": True}
 
 
 def _ranges(seqs: list[int]) -> str:

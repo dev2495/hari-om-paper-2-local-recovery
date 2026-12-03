@@ -5,6 +5,8 @@ from fastapi import FastAPI
 from sqlalchemy import text
 
 from .database import Base, engine
+from . import models_adhesive  # noqa: F401 - register adhesive barrel tables with Base.metadata
+from . import number_series  # noqa: F401 - register editable number series config table with Base.metadata
 from .quality_templates import QC_TEMPLATE_PRESETS
 from .routers import (
     balance,
@@ -82,6 +84,16 @@ def ensure_runtime_schema() -> None:
       # Band types "at least / at most the master value" (client QC sheet 2026-10-18).
       "ALTER TABLE IF EXISTS inventory_quality_tolerances DROP CONSTRAINT IF EXISTS ck_inventory_qc_tolerance_mode",
       "ALTER TABLE IF EXISTS inventory_quality_tolerances ADD CONSTRAINT ck_inventory_qc_tolerance_mode CHECK (mode IN ('RANGE','PLUS_MINUS','PERCENT','AT_LEAST','AT_MOST'))",
+      "ALTER TABLE IF EXISTS purchase_receipt_lines ADD COLUMN IF NOT EXISTS barrel_type_id UUID",
+      "ALTER TABLE IF EXISTS item_master ADD COLUMN IF NOT EXISTS inward_uom VARCHAR(20)",
+      "ALTER TABLE IF EXISTS item_master ADD COLUMN IF NOT EXISTS inward_to_base_factor DOUBLE PRECISION NOT NULL DEFAULT 1.0",
+      "ALTER TABLE IF EXISTS item_master ADD COLUMN IF NOT EXISTS qc_required BOOLEAN",
+      "ALTER TABLE IF EXISTS plant_settings ADD COLUMN IF NOT EXISTS opening_setup_finalized BOOLEAN NOT NULL DEFAULT FALSE",
+      "ALTER TABLE IF EXISTS plant_settings ADD COLUMN IF NOT EXISTS opening_setup_finalized_by VARCHAR(200)",
+      "ALTER TABLE IF EXISTS plant_settings ADD COLUMN IF NOT EXISTS opening_setup_finalized_at TIMESTAMP",
+      "ALTER TABLE IF EXISTS plant_settings ADD COLUMN IF NOT EXISTS packing_auto_consume BOOLEAN NOT NULL DEFAULT FALSE",
+      "ALTER TABLE IF EXISTS plant_settings ADD COLUMN IF NOT EXISTS packing_auto_consume_by VARCHAR(200)",
+      "ALTER TABLE IF EXISTS plant_settings ADD COLUMN IF NOT EXISTS packing_auto_consume_at TIMESTAMP",
     ):
       connection.execute(text(statement))
     connection.execute(
@@ -1337,6 +1349,11 @@ def health():
 
 from .routers import production_effects
 app.include_router(production_effects.router)
+from .routers import adhesive_barrels  # noqa: E402
+app.include_router(adhesive_barrels.router)
+from .routers import packing_settings as _packing_settings  # noqa: E402
+app.include_router(_packing_settings.router)
+app.include_router(number_series.router)
 
 # Inward QC by bill and the bill weight check (2026-11-06): bills, weigh-in rows, re-weigh, weight
 # differences, plant weight limits; and the 48 h Owner reminder sweep.

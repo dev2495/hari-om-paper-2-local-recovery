@@ -169,6 +169,65 @@ def deliver_one(effect_key=None):
                     db.flush()
                 # Only this box's own packing is added (issue #13); Process close re-posts the whole card.
                 planning._post_box_packaging_theory(db=db,job_card=job,box=box,token=actor["token"],plant_id=plant,current_user=actor)
+            elif effect.kind=="box_packaging_consume":
+                import uuid as _uuid
+                from . import boxes as box_rules
+                box=db.get(FgBox,_uuid.UUID(effect.payload["box_id"]))
+                if box is None or box.status=="VOID":
+                    effect.status="CANCELLED";db.commit();return True
+                masters=packaging_masters(actor,plant)
+                fresh=box_rules.box_packaging(job,masters)
+                part_note=[w for w in ((box.packaging or {}).get("warnings") or []) if "no qty per box" in w]
+                box.packaging={**fresh,"warnings":list(fresh.get("warnings") or [])+part_note}
+                db.flush()
+                consume_lines=[]
+                for line in fresh.get("lines") or []:
+                    code=str(line.get("code") or "").strip().upper()
+                    pcs=float(line.get("pcs") or 0)
+                    unit_wt=float(line.get("unit_weight_kg") or 0)
+                    kind=str(line.get("kind") or "").upper()
+                    if not code or pcs<=0:
+                        continue
+                    # Box is consumed in PCS (with total weight recorded); Plastic, Fadda and all other packing in KG via pcs * unit_weight_kg.
+                    in_kg=(kind!="BOX")
+                    qty=round(pcs*unit_wt,6) if (in_kg and unit_wt>0) else round(pcs,6)
+                    consume_lines.append({
+                        "kind":kind,"item_code":code,"uom":"KG" if (in_kg and unit_wt>0) else "PCS",
+                        "qty":qty,"pieces":pcs,"unit_weight_kg":unit_wt if unit_wt>0 else None,
+                        "total_weight_kg":round(pcs*unit_wt,6) if unit_wt>0 else None,
+                    })
+                if consume_lines:
+                    response=httpx.post(
+                        f"{planning.settings.INVENTORY_SERVICE_URL}/inventory/production-effects/consume-packaging",
+                        headers={"Authorization":f"Bearer {actor['token']}","X-Plant-ID":plant},
+                        json={
+                            "effect_key":effect.effect_key,
+                            "job_card_id":str(job.id),
+                            "job_card_no":job.job_card_no,
+                            "box_id":str(box.id),
+                            "box_code":box.box_code,
+                            "effective_date":box.business_date.isoformat() if box.business_date else None,
+                            "lines":consume_lines,
+                        },
+                        timeout=12,
+                    )
+                    if response.status_code>=400:
+                        raise ValueError(f"Inventory refused packing auto-consumption for box {box.box_code}: {response.text[:250]}")
+                    effect.payload={**effect.payload,"consumption_result":response.json()}
+            elif effect.kind=="box_packaging_reverse":
+                response=httpx.post(
+                    f"{planning.settings.INVENTORY_SERVICE_URL}/inventory/production-effects/reverse-packaging",
+                    headers={"Authorization":f"Bearer {actor['token']}","X-Plant-ID":plant},
+                    json={
+                        "job_card_id":str(job.id),
+                        "original_effect_key":effect.payload.get("original_effect_key"),
+                        "reversal_key":effect.effect_key,
+                        "reason":effect.payload.get("reason") or "Box voided / stage reopened",
+                    },
+                    timeout=12,
+                )
+                if response.status_code>=400:
+                    raise ValueError(f"Inventory refused packing reversal: {response.text[:250]}")
             elif effect.kind=="sales_return":
                 p=effect.payload
                 response=httpx.post(f"{planning.settings.SALES_SERVICE_URL}/sales-orders/release-lots/{p['release_lot_id']}/stage-returns",headers={"Authorization":f"Bearer {actor['token']}","X-Plant-ID":plant},json={"job_card_id":p["job_card_id"],"return_key":p["return_key"],"qty":p["qty"],"stage":p.get("stage"),"reason":p.get("reason"),"reason_code":p.get("reason_code"),"reason_label":p.get("reason_label"),"reason_note":p.get("reason_note")},timeout=10)

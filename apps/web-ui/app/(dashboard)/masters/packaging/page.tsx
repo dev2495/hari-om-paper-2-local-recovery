@@ -24,21 +24,21 @@ import {
 const PACKING_SECTIONS = [
   {
     key: "boxes",
-    label: "Boxes",
-    title: "Box masters",
-    subtitle: "Outer cartons and box dimensions that feed the packing handoff.",
+    label: "Boxes (PCS)",
+    title: "Box masters · stocked in PCS",
+    subtitle: "Outer cartons stocked in pieces (PCS) with per-box weight (kg) saved for spec sheets & auto-consumption.",
   },
   {
     key: "plastics",
-    label: "Plastic Sheets",
-    title: "Plastic sheet masters",
-    subtitle: "Plastic sleeves used by the spec and dispatch flows. Inward captures batch pricing.",
+    label: "Plastic Sheets (KG)",
+    title: "Plastic sheet masters · stocked in KG",
+    subtitle: "Stocked in kg and auto-consumed from pieces × per-piece weight (kg) at end of Process.",
   },
   {
     key: "fadda",
-    label: "Fadda",
-    title: "Fadda masters",
-    subtitle: "Fadda SKUs used during final packing and dispatch. Inward captures batch pricing.",
+    label: "Fadda (KG)",
+    title: "Fadda masters · stocked in KG",
+    subtitle: "Stocked in kg (all packing items except Box are in weight) and auto-consumed from pieces × per-piece weight (kg) at end of Process.",
   },
 ] as const
 
@@ -169,7 +169,7 @@ function PackagingMasterContent() {
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0">
             <h1 className="text-[22px] font-semibold tracking-tight text-foreground">Packaging</h1>
-            <p className="mt-1 max-w-3xl text-[13px] leading-5 text-muted-foreground">Boxes, plastic sheets and fadda used by the spec sheet, packing handoff and dispatch. Pick a kind to work on.</p>
+            <p className="mt-1 max-w-3xl text-[13px] leading-5 text-muted-foreground">Boxes are stocked in PCS; Plastic Sheets and Fadda are stocked in KG. Every packing item stores its per-piece weight (kg) so Process box packing automatically consumes exact stock.</p>
           </div>
           <div role="tablist" aria-label="Packing master" className="flex shrink-0 gap-1 rounded-lg bg-muted p-1">
             {PACKING_SECTIONS.map((item) => (
@@ -188,6 +188,16 @@ function PackagingMasterContent() {
             ))}
           </div>
         </div>
+        {(() => {
+          const rows = Array.isArray(sectionConfig.data) ? sectionConfig.data : []
+          const missing = rows.filter((row: any) => row?.active !== false && !(Number(row?.weight_kg) > 0))
+          if (!missing.length) return null
+          return (
+            <p className="mt-3 rounded-lg border border-signal-amber-line bg-signal-amber-soft px-3 py-2 text-xs font-medium text-signal-amber-ink">
+              {missing.length} active {kindLabel.toLowerCase()} record{missing.length === 1 ? "" : "s"} missing per-piece weight (kg): {missing.slice(0, 5).map((r: any) => r.code || r.sku).join(", ")}{missing.length > 5 ? "…" : ""}. Add exact per-piece weights so Process auto-consumption and spec sheets compute exact kg.
+            </p>
+          )
+        })()}
       </section>
 
       <CrudTable

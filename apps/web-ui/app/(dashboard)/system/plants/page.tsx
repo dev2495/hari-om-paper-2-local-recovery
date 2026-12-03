@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
-import { AlertTriangle, Building2, CheckCircle2, Copy, Factory, Pencil, Plus, Users2, Wrench } from "lucide-react"
+import { AlertTriangle, Building2, CheckCircle2, Copy, Factory, Hash, Pencil, Plus, Users2, Wrench } from "lucide-react"
 import { useCreatePlant, useDeletePlant, usePlants, useUpdatePlant } from "@/hooks/use-system"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { ReelSerialSetting, TankSerialSetting } from "@/components/inventory/reel-serial-setting"
 import { CopyCommonMasters } from "@/components/system/copy-common-masters"
 import { WeightLimitsSetting } from "@/components/system/weight-limits-setting"
+import { PackingAutoConsumeSetting } from "@/components/system/packing-auto-consume-setting"
 import { PurchasePrintSetting } from "@/components/system/purchase-print-setting"
 import { GateSettingsSetting } from "@/components/system/gate-settings-setting"
 import { useAuth } from "@/context/AuthContext"
@@ -22,6 +23,7 @@ function SystemSetupNav() {
     const items = [
         { href: "/system/users", label: "Users", icon: Users2 },
         { href: "/system/plants", label: "Plants", icon: Building2 },
+        { href: "/system/number-series", label: "Number series", icon: Hash },
         { href: "/system/machines", label: "Machines", icon: Factory },
         { href: "/system/scheduler", label: "Background jobs", icon: Wrench },
     ]
@@ -213,6 +215,7 @@ function PlantsBody() {
                             <ReelSerialSetting plantId={plant.id} />
                             <TankSerialSetting plantId={plant.id} />
                             <WeightLimitsSetting plantId={plant.id} />
+                            <PackingAutoConsumeSetting plantId={plant.id} />
                             <PurchasePrintSetting plantId={plant.id} />
                             <GateSettingsSetting plantId={plant.id} />
                             <div className="mt-auto flex flex-wrap justify-end gap-2 pt-3">

@@ -13,7 +13,7 @@ import { RoleGate } from "@/components/workspace/role-gate"
 import { useAuth } from "@/context/AuthContext"
 import { useInventoryItems, useInventoryLocations } from "@/hooks/use-inventory"
 import { useVendors } from "@/hooks/use-master-data"
-import { purchaseApi } from "@/lib/api"
+import { inventoryApi, purchaseApi } from "@/lib/api"
 import { ReasonPicker, reasonPayload, useReasonChoice } from "@/components/reasons"
 import { businessDate } from "@/lib/business-date"
 import { dayText, plural, unitWord } from "@/lib/stock-format"
@@ -27,14 +27,17 @@ import { useVendorMaterialScope } from "@/hooks/use-vendor-materials"
 
 // Net weight only (client 2026-10-26): no gross / tare and no vendor batch at inward.
 type Lot = { key: string; source_reel_no: string; net_weight_kg: string; width_mm: string; width_unit: "MM" | "CM"; physical_form: "REEL" | "COIL" }
-type Line = { key: string; item_id: string; po_line_id: string; quantity: string; invoice_quantity: string; invoice_rate: string; batch_no: string; lots: Lot[]; location_id: string }
+type BarrelRow = { key: string; net_weight_kg: string; vendor_batch_no: string; barrel_type_id: string }
+type Line = { key: string; item_id: string; po_line_id: string; quantity: string; inward_pack_qty: string; invoice_quantity: string; invoice_rate: string; batch_no: string; lots: Lot[]; barrel_type_id: string; barrel_gen_count: string; barrel_gen_weight: string; barrels: BarrelRow[]; coil_count: string; width_mm: string; location_id: string }
 /** The reel / coil grid opens with 10 empty rows; empty rows are ignored on save. */
 const LOT_ROWS = 10
 const newLot = (previous?: Lot): Lot => ({ key: crypto.randomUUID(), source_reel_no: "", net_weight_kg: "", width_mm: previous?.width_mm || "", width_unit: previous?.width_unit || "MM", physical_form: previous?.physical_form || "REEL" })
+const newBarrel = (netWeight = "", barrelTypeId = ""): BarrelRow => ({ key: crypto.randomUUID(), net_weight_kg: netWeight, vendor_batch_no: "", barrel_type_id: barrelTypeId })
 const blankLots = (count: number, previous?: Lot): Lot[] => { const out: Lot[] = []; for (let i = 0; i < count; i += 1) out.push(newLot(out.at(-1) || previous)); return out }
 const lotFilled = (lot: Lot) => Boolean(lot.source_reel_no.trim() || String(lot.net_weight_kg).trim())
 const filledLots = (line: Line) => line.lots.filter(lotFilled)
-const newLine = (): Line => ({ key: crypto.randomUUID(), item_id: "", po_line_id: "", quantity: "", invoice_quantity: "", invoice_rate: "", batch_no: "", lots: blankLots(LOT_ROWS), location_id: "" })
+const filledBarrels = (line: Line) => line.barrels.filter((b) => String(b.net_weight_kg || "").trim() !== "")
+const newLine = (): Line => ({ key: crypto.randomUUID(), item_id: "", po_line_id: "", quantity: "", inward_pack_qty: "", invoice_quantity: "", invoice_rate: "", batch_no: "", lots: blankLots(LOT_ROWS), barrel_type_id: "", barrel_gen_count: "1", barrel_gen_weight: "", barrels: [newBarrel()], coil_count: "", width_mm: "", location_id: "" })
 const errorText = (error: any) => typeof error?.response?.data?.detail === "string" ? error.response.data.detail : error.message || "Review the form and try again."
 
 /** What happens next and who acts (client 2026-10-18: "approval ke liye kiske pass jayega").
@@ -145,19 +148,47 @@ function PurchaseInwardPage() {
   const request = useRef<{ key: string; fingerprint: string } | null>(null)
   useEffect(() => { setPreview(null); setReviewedPayload(null) }, [mode, vendorId, poId, lines, invoice, overReason.value, manualReason.value])
   const vendor = vendors.find((row) => String(row.id) === vendorId)
+  const barrelTypesQuery = useQuery({
+    queryKey: ["adhesive-barrel-types", activePlant, vendorId],
+    enabled: Boolean(activePlant && activePlant !== "ALL" && vendorId),
+    queryFn: async () => (await inventoryApi.getAdhesiveBarrelTypes({ supplier_id: vendorId })).data,
+  })
+  const vendorBarrelTypes: any[] = Array.isArray(barrelTypesQuery.data?.items) ? barrelTypesQuery.data.items : []
   // Manual GRN: the picked vendor's materials and last rates (30 Nov 2026, plan section 3). Against a PO the
   // list is already the PO's lines, so nothing changes there.
   const materialScope = useVendorMaterialScope(mode === "MANUAL" ? vendorId || null : null)
   const poOptions = Array.from(new Map(available.filter((row) => row.supplier_id === vendorId).map((row) => [row.po_id, row])).values())
   const poLines = available.filter((row) => row.po_id === poId)
   const material = (line: Line) => mode === "PO" ? poLines.find((row) => row.po_line_id === line.po_line_id) : items.find((row) => String(row.id) === line.item_id)
+  const itemMeta = (line: Line) => {
+    const sel: any = material(line)
+    if (!sel) return null
+    return items.find((row) => String(row.id) === String(sel.item_id || sel.id)) || sel
+  }
   const isReel = (line: Line) => material(line)?.tracking_mode === "REEL"
-  const quantity = (line: Line) => isReel(line) ? filledLots(line).reduce((sum, lot) => sum + Number(lot.net_weight_kg || 0), 0) : Number(line.quantity || 0)
+  const isAdhesive = (line: Line) => String(itemMeta(line)?.type || "").toUpperCase() === "ADHESIVE"
+  const isParchment = (line: Line) => String(itemMeta(line)?.type || "").toUpperCase() === "PARCHMENT"
+  const quantity = (line: Line) => {
+    if (isReel(line)) return filledLots(line).reduce((sum, lot) => sum + Number(lot.net_weight_kg || 0), 0)
+    if (isAdhesive(line)) return filledBarrels(line).reduce((sum, b) => sum + Number(b.net_weight_kg || 0), 0)
+    return Number(line.quantity || 0)
+  }
   const total = lines.reduce((sum, line) => sum + quantity(line), 0)
   const quantitySummary = Object.entries(lines.reduce((totals, line) => { const uom = material(line)?.uom || "KG"; totals[uom] = (totals[uom] || 0) + quantity(line); return totals }, {} as Record<string, number>)).map(([uom, qty]) => unitQty(qty, uom)).join(" + ")
-  const lotCount = lines.reduce((sum, line) => sum + (isReel(line) ? filledLots(line).length : 0), 0)
+  const lotCount = lines.reduce((sum, line) => sum + (isReel(line) ? filledLots(line).length : isAdhesive(line) ? filledBarrels(line).length : 0), 0)
   const totalValue = lines.reduce((sum, line) => sum + quantity(line) * Number(line.invoice_rate || 0), 0)
   const updateLine = (key: string, patch: Partial<Line>) => { setLines((current) => current.map((line) => line.key === key ? { ...line, ...patch } : line)); setPreview(null) }
+  const updateBarrel = (line: Line, key: string, patch: Partial<BarrelRow>) => {
+    setLines((current) => current.map((row) => row.key === line.key ? { ...row, barrels: row.barrels.map((b) => b.key === key ? { ...b, ...patch } : b) } : row))
+    setPreview(null)
+  }
+  const generateBarrels = (line: Line) => {
+    const count = Math.max(1, Math.min(200, Math.floor(Number(line.barrel_gen_count || 1))))
+    const wt = line.barrel_gen_weight.trim()
+    const next: BarrelRow[] = []
+    for (let i = 0; i < count; i += 1) next.push(newBarrel(wt, line.barrel_type_id))
+    updateLine(line.key, { barrels: next })
+  }
   const reset = () => { setLines([newLine()]); setPreview(null); setPosted(null); overReason.reset(); request.current = null }
   const updateLot = (line: Line, key: string, patch: Partial<Lot>) => {
     setLines((current) => current.map((row) => row.key === line.key ? { ...row, lots: row.lots.map((lot) => lot.key === key ? { ...lot, ...patch } : lot) } : row))
@@ -204,14 +235,34 @@ function PurchaseInwardPage() {
         if (!identity || seen.has(identity) || Number(lot.net_weight_kg) <= 0 || Number(lot.width_mm) <= 0) throw new Error(`Material ${index + 1}: each filled row needs its own vendor reel number, net kg and width.`)
         seen.add(identity)
       })
+      if (isAdhesive(line)) {
+        const bRows = filledBarrels(line)
+        if (!bRows.length || bRows.some((b) => !(Number(b.net_weight_kg) > 0))) {
+          throw new Error(`Material ${index + 1}: enter net kg for each adhesive barrel / container.`)
+        }
+      }
       if (putIn.length && !lineLocation(line)) throw new Error(`Material ${index + 1}: choose where it is put (the RM store or a rack).`)
       return {
         ...(mode === "PO" ? { po_line_id: line.po_line_id } : { item_id: line.item_id, incoming_qc_required: true }),
         location_id: lineLocation(line) || undefined,
-        quantity: isReel(line) ? undefined : Number(line.quantity), invoice_quantity: invoice.pending ? undefined : Number(line.invoice_quantity || quantity(line)),
+        quantity: isReel(line) || isAdhesive(line) ? undefined : Number(line.quantity), invoice_quantity: invoice.pending ? undefined : Number(line.invoice_quantity || quantity(line)),
         // Invoice pending: the rate typed from the challan still goes with the GRN (client 2026-10-30).
         invoice_rate: invoice.pending && line.invoice_rate === "" ? undefined : Number(line.invoice_rate), batch_no: isReel(line) ? undefined : line.batch_no || undefined,
         lots: isReel(line) ? filledLots(line).map(({ key, width_unit, ...lot }) => ({ ...lot, source_reel_no: lot.source_reel_no.trim(), net_weight_kg: Number(lot.net_weight_kg), width_mm: Number(lot.width_mm) * (width_unit === "CM" ? 10 : 1) })) : [],
+        ...(isAdhesive(line) ? {
+          barrel_type_id: line.barrel_type_id || undefined,
+          barrels: filledBarrels(line).map((b) => ({
+            net_weight_kg: Number(b.net_weight_kg),
+            vendor_batch_no: b.vendor_batch_no.trim() || line.batch_no.trim() || undefined,
+            barrel_type_id: b.barrel_type_id || line.barrel_type_id || undefined,
+          })),
+        } : {}),
+        ...(isParchment(line) ? {
+          coil_count: line.coil_count ? Number(line.coil_count) : undefined,
+          width_mm: line.width_mm ? Number(line.width_mm) : undefined,
+          inward_qty: line.inward_pack_qty ? Number(line.inward_pack_qty) : undefined,
+          inward_uom: line.inward_pack_qty && (material(line) as any)?.inward_uom ? String((material(line) as any).inward_uom) : undefined,
+        } : {}),
       }
     })
     const body = { ...(mode === "PO" ? { purchase_order_id: poId } : { supplier_id: vendorId, supplier_name: vendor.name, ...manualReason.payload("reason") }), received_date: businessDate(), ...(vendor.short_name ? { mill_name: vendor.short_name } : {}), supplier_challan_no: invoice.challan_no.trim(), invoice_pending: invoice.pending, invoice_no: invoice.pending ? undefined : invoice.invoice_no, invoice_date: invoice.pending ? undefined : invoice.invoice_date, currency: "INR", ...(mode === "PO" && exceedsPo ? { over_receipt_reason_code: over.reason_code, over_receipt_reason_note: over.reason_note, over_receipt_reason: reasonPayload(overReason.rows, overReason.value).reason } : {}), ...(gateEntry ? { gate_entry_id: gateEntry.id } : {}), lines: receivedLines }
@@ -240,7 +291,7 @@ function PurchaseInwardPage() {
     </WorkPanel>
     <GrnOpenOrderActions mode={mode} vendorId={vendorId} poId={poId} poLines={poLines} onNotice={setNotice} />
     <WorkPanel title="Supplier challan & invoice"><div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4"><Field label="Supplier challan number *" hint="required"><input aria-label="Supplier challan number" data-testid="inward-challan-no" className={phoneField} value={invoice.challan_no} onChange={(event) => setInvoice({ ...invoice, challan_no: event.target.value })} placeholder="As printed on the delivery challan" /></Field><Field label="Invoice number"><input className={phoneField} disabled={invoice.pending} value={invoice.invoice_no} onChange={(event) => setInvoice({ ...invoice, invoice_no: event.target.value })} /></Field><Field label="Invoice date"><input className={phoneField} type="date" disabled={invoice.pending} aria-label={invoice.pending ? "Invoice date · pending" : "Invoice date"} value={invoice.pending ? "" : invoice.invoice_date} onChange={(event) => setInvoice({ ...invoice, invoice_date: event.target.value })} /></Field><label className="flex min-h-11 items-center gap-3 self-end text-sm"><input data-testid="inward-invoice-pending" className="h-5 w-5 shrink-0" type="checkbox" checked={invoice.pending} onChange={(event) => setInvoice({ ...invoice, pending: event.target.checked })} /> Challan received · invoice pending</label></div>{invoice.pending ? <p data-testid="inward-pending-help" className="mt-3 text-[12.5px] leading-5 text-muted-foreground">Invoice number and date are added later in the GRN register. You can still type each material&apos;s rate from the challan below; a rate different from the PO opens a review case now.</p> : null}</WorkPanel>
-    {lines.map((line, index) => { const selected: any = material(line); const reel = isReel(line); const qty = quantity(line); const delta = selected?.approved_rate != null && line.invoice_rate !== "" ? Number(line.invoice_rate) - selected.approved_rate : 0
+    {lines.map((line, index) => { const selected: any = material(line); const reel = isReel(line); const adhesive = isAdhesive(line); const parchment = isParchment(line); const qty = quantity(line); const delta = selected?.approved_rate != null && line.invoice_rate !== "" ? Number(line.invoice_rate) - selected.approved_rate : 0
       return <WorkPanel key={line.key} title={`Material ${index + 1}`} description={selected ? `${selected.item_code} · ${selected.item_name || selected.name}${mode === "PO" ? ` · ${unitQty(selected.open_qty, selected.uom)} open` : ""}` : "Choose the exact variety before entering physical units."} action={<button className={secondaryButton} disabled={lines.length === 1} onClick={() => setLines(lines.filter((row) => row.key !== line.key))}><Trash2 className="h-4 w-4" /> Remove material</button>}>
         {/* Six desk columns so both row shapes fill with no gaps: material + where it goes, then the rates. */}
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-6"><div className="min-w-0 xl:col-span-3"><Field label={mode === "PO" ? "PO material / variety" : "Material / variety"}>{String(mode) === "MANUAL"
@@ -260,7 +311,152 @@ function PurchaseInwardPage() {
             {reel ? <p>Reels / coils <strong>{countedBefore + nowCount}</strong>{expected != null ? <> of about {expected} expected</> : null} · {nowCount} in this receipt</p> : null}
           </div> })() : null}
         {delta !== 0 ? <p data-testid="inward-rate-delta" className="mt-3 rounded-lg border border-signal-amber-line bg-signal-amber-soft p-3 text-sm text-signal-amber-ink">{invoice.pending ? "Challan rate" : "Invoice rate"} is ₹{Math.abs(delta).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 4 })} per {unitWord(selected?.uom || "KG")} {delta < 0 ? "less" : "more"} than the PO{qty > 0 ? ` (₹${Math.abs(qty * delta).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${delta < 0 ? "less" : "more"} for this receipt)` : ""}. A review case opens automatically; the approved PO stays unchanged.{invoice.pending ? " The invoice number and date stay pending; add them in the GRN register when the invoice comes." : ""}</p> : null}
-        {selected && reel ? <div className="mt-5 space-y-3"><div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-muted-foreground"><strong className="text-foreground">{plural(filledLots(line).length, "reel / coil", "reels / coils")} entered · {qty.toLocaleString("en-IN")} kg net</strong> · empty rows are left out. Tab moves fields; Enter in the last field adds a row.</p><div className="flex flex-wrap gap-2"><button className={secondaryButton} onClick={() => addLot(line)}><Plus className="h-4 w-4" /> Add reel / coil</button><button data-testid="inward-add-ten" className={secondaryButton} onClick={() => addLot(line, LOT_ROWS)}><Plus className="h-4 w-4" /> Add 10 more</button></div></div><div className="overflow-x-auto rounded-lg border border-border"><table className="w-full min-w-[640px] text-sm"><thead className="bg-muted text-left text-xs text-muted-foreground"><tr>{["#", "Vendor reel / coil no.", "Net kg", "Width", "Unit", "Form", ""].map((head, i) => <th className="px-2 py-3 font-semibold" key={i}>{head}</th>)}</tr></thead><tbody onKeyDown={(event) => fastEntry(event, line)}>{line.lots.map((lot, lotIndex) => <tr key={lot.key} className="border-t border-border"><td className="px-2 tabular-nums text-muted-foreground">{lotIndex + 1}</td>{(["source_reel_no", "net_weight_kg", "width_mm"] as const).map((key) => <td className="p-1" key={key}><input id={key === "source_reel_no" ? `vendor-lot-${lot.key}` : undefined} aria-label={`Material ${index + 1} lot ${lotIndex + 1} ${key}`} className={`${phoneField} ${key === "source_reel_no" ? "min-w-40" : "min-w-24"}`} type={key === "source_reel_no" ? "text" : "number"} min="0.001" step="0.001" value={lot[key]} onChange={(event) => updateLot(line, lot.key, { [key]: event.target.value })} /></td>)}<td className="p-1"><select aria-label={`Lot ${lotIndex + 1} width unit`} className={phoneField} value={lot.width_unit} onChange={(event) => updateLot(line, lot.key, { width_unit: event.target.value as "MM" | "CM" })}><option value="MM">mm</option><option value="CM">cm</option></select></td><td className="p-1"><select aria-label={`Lot ${lotIndex + 1} form`} className={phoneField} value={lot.physical_form} onChange={(event) => updateLot(line, lot.key, { physical_form: event.target.value as Lot["physical_form"] })}><option value="REEL">Reel</option><option value="COIL">Coil</option></select></td><td className="p-1"><button aria-label={`Remove lot ${lotIndex + 1}`} className="flex h-11 w-11 items-center justify-center rounded-lg text-muted-foreground hover:bg-signal-rose-soft hover:text-signal-rose-ink disabled:opacity-30" disabled={line.lots.length === 1} onClick={() => updateLine(line.key, { lots: line.lots.filter((candidate) => candidate.key !== lot.key) })}><Trash2 className="h-4 w-4" /></button></td></tr>)}</tbody></table></div><details className="rounded-lg bg-muted p-3"><summary className="-my-1 cursor-pointer py-3 text-sm leading-5 font-medium text-signal-cyan-ink">Paste measured lot rows from Excel</summary><p className="my-2 text-xs text-muted-foreground">Columns: vendor reel number, net kg, width mm, REEL/COIL. Rows are added after the rows already filled.</p><textarea className={`${phoneField} h-24 py-2 font-mono text-xs`} value={paste[line.key] || ""} onChange={(event) => setPaste({ ...paste, [line.key]: event.target.value })} /><button className={`${secondaryButton} mt-2`} onClick={() => pasteLots(line)}>Append pasted lots</button></details></div> : selected ? <div className="mt-4 grid gap-3 md:grid-cols-2"><Field label={`Received quantity · ${unitWord(selected.uom || "KG")}`} hint={mode === "PO" ? `PO open ${unitQty(selected.open_qty, selected.uom || "KG")}` : undefined}><input className={phoneField} type="number" min="0.001" step={String(selected.uom).toUpperCase() === "PCS" ? "1" : "0.001"} value={line.quantity} onChange={(event) => updateLine(line.key, { quantity: event.target.value })} /></Field><Field label="Batch number · optional"><input className={phoneField} value={line.batch_no} onChange={(event) => updateLine(line.key, { batch_no: event.target.value })} /></Field></div> : null}
+        {selected && reel ? <div className="mt-5 space-y-3"><div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-muted-foreground"><strong className="text-foreground">{plural(filledLots(line).length, "reel / coil", "reels / coils")} entered · {qty.toLocaleString("en-IN")} kg net</strong> · empty rows are left out. Tab moves fields; Enter in the last field adds a row.</p><div className="flex flex-wrap gap-2"><button className={secondaryButton} onClick={() => addLot(line)}><Plus className="h-4 w-4" /> Add reel / coil</button><button data-testid="inward-add-ten" className={secondaryButton} onClick={() => addLot(line, LOT_ROWS)}><Plus className="h-4 w-4" /> Add 10 more</button></div></div><div className="overflow-x-auto rounded-lg border border-border"><table className="w-full min-w-[640px] text-sm"><thead className="bg-muted text-left text-xs text-muted-foreground"><tr>{["#", "Vendor reel / coil no.", "Net kg", "Width", "Unit", "Form", ""].map((head, i) => <th className="px-2 py-3 font-semibold" key={i}>{head}</th>)}</tr></thead><tbody onKeyDown={(event) => fastEntry(event, line)}>{line.lots.map((lot, lotIndex) => <tr key={lot.key} className="border-t border-border"><td className="px-2 tabular-nums text-muted-foreground">{lotIndex + 1}</td>{(["source_reel_no", "net_weight_kg", "width_mm"] as const).map((key) => <td className="p-1" key={key}><input id={key === "source_reel_no" ? `vendor-lot-${lot.key}` : undefined} aria-label={`Material ${index + 1} lot ${lotIndex + 1} ${key}`} className={`${phoneField} ${key === "source_reel_no" ? "min-w-40" : "min-w-24"}`} type={key === "source_reel_no" ? "text" : "number"} min="0.001" step="0.001" value={lot[key]} onChange={(event) => updateLot(line, lot.key, { [key]: event.target.value })} /></td>)}<td className="p-1"><select aria-label={`Lot ${lotIndex + 1} width unit`} className={phoneField} value={lot.width_unit} onChange={(event) => updateLot(line, lot.key, { width_unit: event.target.value as "MM" | "CM" })}><option value="MM">mm</option><option value="CM">cm</option></select></td><td className="p-1"><select aria-label={`Lot ${lotIndex + 1} form`} className={phoneField} value={lot.physical_form} onChange={(event) => updateLot(line, lot.key, { physical_form: event.target.value as Lot["physical_form"] })}><option value="REEL">Reel</option><option value="COIL">Coil</option></select></td><td className="p-1"><button aria-label={`Remove lot ${lotIndex + 1}`} className="flex h-11 w-11 items-center justify-center rounded-lg text-muted-foreground hover:bg-signal-rose-soft hover:text-signal-rose-ink disabled:opacity-30" disabled={line.lots.length === 1} onClick={() => updateLine(line.key, { lots: line.lots.filter((candidate) => candidate.key !== lot.key) })}><Trash2 className="h-4 w-4" /></button></td></tr>)}</tbody></table></div><details className="rounded-lg bg-muted p-3"><summary className="-my-1 cursor-pointer py-3 text-sm leading-5 font-medium text-signal-cyan-ink">Paste measured lot rows from Excel</summary><p className="my-2 text-xs text-muted-foreground">Columns: vendor reel number, net kg, width mm, REEL/COIL. Rows are added after the rows already filled.</p><textarea className={`${phoneField} h-24 py-2 font-mono text-xs`} value={paste[line.key] || ""} onChange={(event) => setPaste({ ...paste, [line.key]: event.target.value })} /><button className={`${secondaryButton} mt-2`} onClick={() => pasteLots(line)}>Append pasted lots</button></details></div>
+        : selected && adhesive ? (
+          <div className="mt-5 space-y-3" data-testid="inward-adhesive-barrels">
+            <div className="rounded-xl border border-border bg-muted/40 p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-sm font-semibold text-foreground">Adhesive barrels / containers · {plural(filledBarrels(line).length, "barrel")} · {qty.toLocaleString("en-IN")} kg billed net</p>
+                  <p className="text-xs text-muted-foreground">Each barrel gets its own AIT serial and QR sticker. Incoming QC weighs each barrel gross minus its monthly empty weight; a tank is weighed as net kg. Issued whole, never returned.</p>
+                </div>
+                <Link href="/masters/adhesives?tab=barrel-weights" className="text-xs font-semibold text-primary hover:underline">Manage empty barrel weights →</Link>
+              </div>
+              <div className="mt-3 grid gap-3 md:grid-cols-4">
+                <Field label="Barrel size or tank">
+                  <select className={phoneField} value={line.barrel_type_id} onChange={(event) => {
+                    const btId = event.target.value
+                    const bt = vendorBarrelTypes.find((row) => String(row.id) === btId)
+                    updateLine(line.key, {
+                      barrel_type_id: btId,
+                      barrel_gen_weight: bt?.nominal_net_kg != null ? String(bt.nominal_net_kg) : line.barrel_gen_weight,
+                    })
+                  }}>
+                    <option value="">Tank / no barrel size (QC weighs net kg)</option>
+                    {vendorBarrelTypes.map((bt) => (
+                      <option key={bt.id} value={bt.id}>{bt.container_label}{bt.nominal_net_kg ? ` (${bt.nominal_net_kg} kg)` : ""}</option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="No. of barrels">
+                  <input className={phoneField} type="number" min="1" max="200" step="1" value={line.barrel_gen_count} onChange={(e) => updateLine(line.key, { barrel_gen_count: e.target.value })} />
+                </Field>
+                <Field label="Billed net kg / barrel">
+                  <input className={phoneField} type="number" min="0.001" step="0.001" placeholder="e.g. 200" value={line.barrel_gen_weight} onChange={(e) => updateLine(line.key, { barrel_gen_weight: e.target.value })} />
+                </Field>
+                <div className="flex items-end">
+                  <button type="button" className={`${secondaryButton} w-full justify-center`} onClick={() => generateBarrels(line)}>Generate {line.barrel_gen_count || "1"} barrel row(s)</button>
+                </div>
+              </div>
+            </div>
+            <div className="overflow-x-auto rounded-lg border border-border">
+              <table className="w-full min-w-[540px] text-sm">
+                <thead className="bg-muted text-left text-xs text-muted-foreground">
+                  <tr>
+                    <th className="px-3 py-2.5 font-semibold">Barrel #</th>
+                    <th className="px-2 py-2.5 font-semibold">Billed net kg *</th>
+                    <th className="px-2 py-2.5 font-semibold">Container size (override)</th>
+                    <th className="px-2 py-2.5 font-semibold">Vendor batch / drum no. (optional)</th>
+                    <th className="px-2 py-2.5"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {line.barrels.map((barrel, bIdx) => (
+                    <tr key={barrel.key} className="border-t border-border">
+                      <td className="px-3 tabular-nums font-medium text-muted-foreground">#{bIdx + 1}</td>
+                      <td className="p-1.5">
+                        <input type="number" min="0.001" step="0.001" className={phoneField} placeholder="e.g. 200" value={barrel.net_weight_kg}
+                          onChange={(e) => updateBarrel(line, barrel.key, { net_weight_kg: e.target.value })} />
+                      </td>
+                      <td className="p-1.5">
+                        <select className={phoneField} value={barrel.barrel_type_id || line.barrel_type_id}
+                          onChange={(e) => updateBarrel(line, barrel.key, { barrel_type_id: e.target.value })}>
+                          <option value="">Use line barrel size</option>
+                          {vendorBarrelTypes.map((bt) => <option key={bt.id} value={bt.id}>{bt.container_label}</option>)}
+                        </select>
+                      </td>
+                      <td className="p-1.5">
+                        <input className={phoneField} placeholder="Optional drum / lot ref" value={barrel.vendor_batch_no}
+                          onChange={(e) => updateBarrel(line, barrel.key, { vendor_batch_no: e.target.value })} />
+                      </td>
+                      <td className="p-1.5">
+                        <button type="button" disabled={line.barrels.length === 1} onClick={() => updateLine(line.key, { barrels: line.barrels.filter((b) => b.key !== barrel.key) })}
+                          className="flex h-10 w-10 items-center justify-center rounded-lg text-muted-foreground hover:bg-signal-rose-soft hover:text-signal-rose-ink disabled:opacity-30">
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <button type="button" className={secondaryButton} onClick={() => updateLine(line.key, { barrels: [...line.barrels, newBarrel(line.barrels.at(-1)?.net_weight_kg || line.barrel_gen_weight, line.barrel_type_id)] })}>
+              <Plus className="h-4 w-4" /> Add another barrel
+            </button>
+          </div>
+        ) : selected ? (
+          <div className="mt-4 space-y-3">
+            {(() => {
+              const itemRec = items.find((it: any) => it.id === (selected.item_id || selected.id)) || selected
+              const itemType = String(itemRec?.type || selected?.item_type || "").toUpperCase()
+              const baseUom = String(itemRec?.uom || selected?.uom || "KG").toUpperCase()
+              const inwardUom = String(itemRec?.inward_uom || baseUom).toUpperCase()
+              const factor = Number(itemRec?.inward_to_base_factor || 1)
+              const hasPackConv = inwardUom !== baseUom && factor > 0
+              const qcExempt = itemRec?.qc_required === false || ((itemType === "TOOL" || itemType === "OTHER") && itemRec?.qc_required !== true)
+              return (
+                <>
+                  {(qcExempt || itemType === "TOOL") ? (
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      {qcExempt ? (
+                        <span className="inline-flex items-center rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 font-semibold text-emerald-900">
+                          QC Exempt · posts directly to usable stock
+                        </span>
+                      ) : null}
+                      {itemType === "TOOL" ? (
+                        <span className="inline-flex items-center rounded-full border border-sky-300 bg-sky-50 px-2.5 py-0.5 font-semibold text-sky-900">
+                          Physical Tool · auto-registers QR Tool Assets on GRN post
+                        </span>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+                    {hasPackConv ? (
+                      <Field label={`Inward pack qty · ${inwardUom}`} hint={`1 ${inwardUom} = ${factor} ${baseUom} (auto-converts)`}>
+                        <input
+                          className={phoneField}
+                          type="number"
+                          min="0.001"
+                          step="any"
+                          placeholder={`Qty in ${inwardUom}`}
+                          value={line.inward_pack_qty}
+                          onChange={(event) => {
+                            const raw = event.target.value
+                            const num = Number(raw)
+                            updateLine(line.key, {
+                              inward_pack_qty: raw,
+                              quantity: Number.isFinite(num) && num > 0 ? String(Math.round(num * factor * 1000) / 1000) : line.quantity,
+                            })
+                          }}
+                        />
+                      </Field>
+                    ) : null}
+                    <Field label={parchment ? "Total net weight · kg (for this colour & vendor)" : `Received quantity · ${unitWord(selected.uom || "KG")}`} hint={mode === "PO" ? `PO open ${unitQty(selected.open_qty, selected.uom || "KG")}` : parchment ? "One lot QR issued for total weight; partial kg issued against total" : undefined}>
+                      <input className={phoneField} type="number" min="0.001" step={String(selected.uom).toUpperCase() === "PCS" ? "1" : "0.001"} value={line.quantity} onChange={(event) => updateLine(line.key, { quantity: event.target.value })} />
+                    </Field>
+                    <Field label="Batch / lot ref · optional"><input className={phoneField} value={line.batch_no} onChange={(event) => updateLine(line.key, { batch_no: event.target.value })} /></Field>
+                    {parchment ? (
+                      <>
+                        <Field label="Coil count · optional reference"><input className={phoneField} type="number" min="1" step="1" placeholder="e.g. 24" value={line.coil_count} onChange={(event) => updateLine(line.key, { coil_count: event.target.value })} /></Field>
+                        <Field label="Width (mm) · optional reference"><input className={phoneField} type="number" min="1" step="0.1" placeholder="e.g. 110" value={line.width_mm} onChange={(event) => updateLine(line.key, { width_mm: event.target.value })} /></Field>
+                      </>
+                    ) : null}
+                  </div>
+                </>
+              )
+            })()}
+          </div>
+        ) : null}
       </WorkPanel> })}
     <button className={secondaryButton} disabled={!vendorId || (mode === "PO" && !poId)} onClick={() => setLines([...lines, newLine()])}><Plus className="h-4 w-4" /> Add another material</button>
     {mode === "PO" && exceedsPo ? <WorkPanel title="More than the PO" description="This receipt is more than the PO line still has open. It can be received only with a reason; the reason is kept on the GRN."><ReasonPicker category="OVER_RECEIPT" label="Reason for receiving more than the PO" value={overReason.value} onChange={overReason.setValue} showErrors={overReason.touched} compact testIdPrefix="inward:over" /></WorkPanel> : null}

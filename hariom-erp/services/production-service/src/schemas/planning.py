@@ -711,6 +711,8 @@ class ReleaseSyncRowPayload(BaseModel):
     parchment_color: Optional[str] = None
     # Optional yarn denier typed at release (client 2026-11-21); printed in the card header.
     denier: Optional[str] = Field(default=None, max_length=40)
+    # Optional remark typed at SO release; printed in the Job Card REMARK box (handwriting space stays open).
+    release_remark: Optional[str] = Field(default=None, max_length=240)
 
 
 class ReleaseSyncPayload(BaseModel):

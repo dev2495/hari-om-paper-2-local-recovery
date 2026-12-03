@@ -1759,13 +1759,18 @@ def decide_issued_found(
 
 
 def _next_variance_no(db: Session, plant_id: str, day: date) -> str:
-    lock_voucher_numbers(db, str(plant_id))  # same series lock as ADJ- numbers (one unique key per plant)
-    prefix = f"VAR-{day.strftime('%Y%m%d')}"
-    for sequence in range(1, 10000):
-        candidate = f"{prefix}-{sequence:03d}"
-        if not db.query(StockAdjustmentVoucher.id).filter(StockAdjustmentVoucher.plant_id == str(plant_id), StockAdjustmentVoucher.voucher_no == candidate).first():
-            return candidate
-    raise HTTPException(status_code=500, detail="Unable to number the count voucher")
+    from ..number_series import allocate_series_no
+
+    return allocate_series_no(
+        db,
+        str(plant_id),
+        "STOCK_VARIANCE",
+        on_date=day,
+        exists_fn=lambda cand: db.query(StockAdjustmentVoucher.id)
+        .filter(StockAdjustmentVoucher.plant_id == str(plant_id), StockAdjustmentVoucher.voucher_no == cand)
+        .first()
+        is not None,
+    )
 
 
 def _line_status(status: Any) -> str:

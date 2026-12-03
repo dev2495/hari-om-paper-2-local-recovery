@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from sqlalchemy import text
 from .database import engine, Base
+from . import number_series  # noqa: F401
 from .routers import sales_orders
 from .routers import release_returns
 
@@ -79,6 +80,8 @@ def _ensure_schema_compatibility():
             # Color breakup per line + one color per release lot (job card = one color).
             "ALTER TABLE sales_order_release_lots ADD COLUMN IF NOT EXISTS parchment_color VARCHAR(100)",
             "ALTER TABLE sales_order_release_lots ADD COLUMN IF NOT EXISTS parchment_color_id UUID",
+            "ALTER TABLE sales_order_release_lots ADD COLUMN IF NOT EXISTS release_remark VARCHAR(240)",
+            "ALTER TABLE sales_order_number_counters ALTER COLUMN date_key TYPE VARCHAR(64)",
             "ALTER TABLE sales_order_release_lots ADD COLUMN IF NOT EXISTS returned_qty DOUBLE PRECISION NOT NULL DEFAULT 0",
             "ALTER TABLE sales_order_release_lots ADD COLUMN IF NOT EXISTS source_release_lot_id UUID",
             # Balance returned by a job card force close / stage short close carries the master reason that
@@ -253,6 +256,7 @@ app = FastAPI(
 from .parchment_master import RequestContextMiddleware  # noqa: E402
 
 app.add_middleware(RequestContextMiddleware)
+app.include_router(number_series.router)
 app.include_router(release_returns.router)
 app.include_router(sales_orders.router)
 

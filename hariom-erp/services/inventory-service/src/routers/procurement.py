@@ -67,6 +67,7 @@ from ..quality_task_queue import enqueue_incoming_qc_task
 from ..services.labels import reel_label_payload, batch_label_payload, with_reel_facts
 from ..services.reel_serial import next_reel_serial
 from ..services.tank_serial import is_tank_item, next_tank_serial
+from ..services.adhesive_barrels import is_adhesive_item, resolve_barrel_type
 from ..services.receipt_quality import initial_quality, inward_stock_status, refresh_receipt_stock
 from ..services.procurement import (
     ProcurementRuleError,
@@ -124,6 +125,16 @@ class PaperLotInput(BaseModel):
     location_id: Optional[uuid.UUID] = None
 
 
+class AdhesiveBarrelInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    net_weight_kg: float = Field(gt=0)
+    gross_weight_kg: Optional[float] = Field(default=None, gt=0)
+    vendor_batch_no: Optional[str] = Field(default=None, max_length=120)
+    barrel_type_id: Optional[uuid.UUID] = None
+    location_id: Optional[uuid.UUID] = None
+
+
 class GovernedReceiptLineInput(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
@@ -137,6 +148,15 @@ class GovernedReceiptLineInput(BaseModel):
     location_id: Optional[uuid.UUID] = None
     sample_count: Optional[int] = Field(default=None, ge=0)
     lots: list[PaperLotInput] = Field(default_factory=list)
+    barrel_type_id: Optional[uuid.UUID] = None
+    barrel_count: Optional[int] = Field(default=None, ge=1, le=500)
+    barrels: list[AdhesiveBarrelInput] = Field(default_factory=list)
+    # Optional reference metadata for bulk parchment lots (e.g. coil count, width mm)
+    coil_count: Optional[int] = Field(default=None, ge=0, le=5000)
+    width_mm: Optional[float] = Field(default=None, gt=0)
+    # Optional inward pack unit & qty (e.g. 5 BOX -> 50 PCS in base UOM)
+    inward_qty: Optional[float] = Field(default=None, gt=0)
+    inward_uom: Optional[str] = Field(default=None, max_length=20)
 
 
 class GovernedReceiptCreate(BaseModel):
@@ -202,9 +222,23 @@ def _receipt_payload(receipt: PurchaseReceipt, db: Session) -> dict[str, Any]:
         elif allocation.batch_id:
             batch = db.get(StockBatch, allocation.batch_id)
             if batch:
-                label = (batch.inward_metadata or {}).get("saved_label") or batch_label_payload(batch, inward_date=receipt.received_date)
-                lots.append({"id": str(batch.id), "at_no": batch.batch_no, "entity_type": "BATCH", "receipt_line_id": str(allocation.receipt_line_id), "quantity": float(batch.received_qty),
-                    "uom": label.get("uom"), "stock_status": batch.stock_status, "label": label})
+                meta = batch.inward_metadata or {}
+                label = meta.get("saved_label") or batch_label_payload(batch, inward_date=receipt.received_date)
+                lots.append({
+                    "id": str(batch.id),
+                    "at_no": meta.get("amigo_no") or batch.batch_no,
+                    "entity_type": "BATCH",
+                    "receipt_line_id": str(allocation.receipt_line_id),
+                    "quantity": float(batch.received_qty),
+                    "net_weight_kg": float(batch.received_qty) if str(label.get("uom") or "").upper() == "KG" else 0.0,
+                    "uom": label.get("uom"),
+                    "stock_status": batch.stock_status,
+                    "is_barrel": bool(meta.get("tracking_unit") == "BARREL" or label.get("is_barrel")),
+                    "container_label": meta.get("container_label") or label.get("container_label"),
+                    "barrel_index": meta.get("barrel_index"),
+                    "barrel_count": meta.get("barrel_count"),
+                    "label": label,
+                })
 
     # Rate cases still open per line, including those opened from a challan rate while the invoice is pending.
     line_ids = [line.id for line in receipt.lines or []]
@@ -306,33 +340,21 @@ def _validate_receipt(payload: GovernedReceiptCreate, db: Session = None, plant_
 
 
 def _next_grn_no(db: Session, plant_id: str, item_types: list[Any], on_date: date) -> str:
-    """Next inward number of the series the lines decide (P / A / IN), restarting each financial year.
+    """Next inward number of the series the lines decide (P / A / IN), using editable NumberSeriesConfig."""
+    from ..number_series import allocate_series_no
 
-    Financial year and series are part of the counter key, so 1 April 2027 starts again at P/27/001.
-    Older GRN numbers are left as they are; a number already taken in the plant is skipped.
-    """
     series = grn_series_for(item_types)
-    fy = financial_year(on_date)
-    year = fy % 100
-    category = f"{series}-{year:02d}"
-    db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": f"grn-series:{plant_id}:{category}"})
-    counter = db.query(DocumentSeries).filter(
-        DocumentSeries.plant_id == plant_id, DocumentSeries.document_type == "GRN",
-        DocumentSeries.category == category,
-    ).with_for_update().first()
-    if not counter:
-        counter = DocumentSeries(plant_id=plant_id, document_type="GRN", category=category,
-                                 prefix=GRN_SERIES_PREFIX[series], next_value=1)
-        db.add(counter)
-        db.flush()
-    sequence = int(counter.next_value or 1)
-    candidate = grn_number(series, fy, sequence)
-    while db.query(PurchaseReceipt.id).filter(PurchaseReceipt.plant_id == plant_id, PurchaseReceipt.grn_no == candidate).first():
-        sequence += 1
-        candidate = grn_number(series, fy, sequence)
-    counter.next_value = sequence + 1
-    counter.version = int(counter.version or 1) + 1
-    return candidate
+    series_key = {"PAPER": "GRN_PAPER", "ADHESIVE": "GRN_ADHESIVE"}.get(series, "GRN_GENERAL")
+    return allocate_series_no(
+        db,
+        str(plant_id),
+        series_key,
+        on_date=on_date,
+        exists_fn=lambda cand: db.query(PurchaseReceipt.id)
+        .filter(PurchaseReceipt.plant_id == plant_id, PurchaseReceipt.grn_no == cand)
+        .first()
+        is not None,
+    )
 
 
 def _next_receipt_reel_code(db: Session, plant_id: Any, received_date: date) -> dict[str, Any]:
@@ -469,6 +491,50 @@ def _width_variance(lots: list[Any], specification: dict[str, Any]) -> Optional[
     return {"expected_width_mm": str(expected), "tolerance_mm": str(tolerance), "violations": violations}
 
 
+def _resolved_adhesive_barrels(
+    db: Session,
+    plant_id: str,
+    supplier_id: uuid.UUID,
+    item: ItemMaster,
+    requested: GovernedReceiptLineInput,
+) -> tuple[list[dict[str, Any]], Decimal, Optional[uuid.UUID]]:
+    """Expand an adhesive receipt line into per-barrel specs (1 StockBatch + 1 AIT serial per barrel)."""
+    line_bt = resolve_barrel_type(db, plant_id, requested.barrel_type_id, supplier_id=supplier_id)
+    if requested.barrels:
+        specs: list[dict[str, Any]] = []
+        for idx, barrel in enumerate(requested.barrels, start=1):
+            bt = resolve_barrel_type(db, plant_id, barrel.barrel_type_id, supplier_id=supplier_id) if barrel.barrel_type_id else line_bt
+            specs.append({
+                "index": idx,
+                "net_weight_kg": Decimal(str(barrel.net_weight_kg)),
+                "gross_weight_kg": barrel.gross_weight_kg,
+                "vendor_batch_no": (barrel.vendor_batch_no or requested.batch_no or "").strip().upper() or None,
+                "barrel_type": bt,
+                "location_id": barrel.location_id or requested.location_id,
+            })
+        total = sum((row["net_weight_kg"] for row in specs), Decimal("0"))
+        return specs, total, (line_bt.id if line_bt else (specs[0]["barrel_type"].id if specs[0]["barrel_type"] else None))
+    qty = Decimal(str(requested.quantity or 0))
+    if qty <= 0:
+        return [], Decimal("0"), (line_bt.id if line_bt else None)
+    count = int(requested.barrel_count or 1)
+    per = (qty / Decimal(count)).quantize(Decimal("0.001"))
+    specs = []
+    running = Decimal("0")
+    for idx in range(1, count + 1):
+        weight = (qty - running) if idx == count else per
+        running += weight
+        specs.append({
+            "index": idx,
+            "net_weight_kg": weight,
+            "gross_weight_kg": None,
+            "vendor_batch_no": (requested.batch_no or "").strip().upper() or None,
+            "barrel_type": line_bt,
+            "location_id": requested.location_id,
+        })
+    return specs, qty, (line_bt.id if line_bt else None)
+
+
 @router.post("/receipts/preview")
 def preview_receipt(
     payload: GovernedReceiptCreate,
@@ -489,7 +555,16 @@ def preview_receipt(
         if not po_line:
             raise HTTPException(status_code=422, detail=f"Receipt line {index} is not part of the selected PO")
         is_reel = _enum(po_line.item.tracking_mode) == "REEL"
-        received = sum(Decimal(str(lot.net_weight_kg)) for lot in requested.lots) if is_reel else Decimal(str(requested.quantity or 0))
+        is_adhesive = is_adhesive_item(po_line.item)
+        if is_reel:
+            received = sum(Decimal(str(lot.net_weight_kg)) for lot in requested.lots)
+            unit_count = len(requested.lots)
+        elif is_adhesive:
+            barrel_specs, received, _ = _resolved_adhesive_barrels(db, plant_id, order.supplier_id, po_line.item, requested)
+            unit_count = len(barrel_specs)
+        else:
+            received = Decimal(str(requested.quantity or 0))
+            unit_count = 1 if received > 0 else 0
         if received <= 0 or (is_reel and not requested.lots):
             raise HTTPException(status_code=422, detail=f"Receipt line {index} needs physical lots or a positive quantity")
         open_qty = Decimal(str(po_line.qty_ordered)) - Decimal(str(po_line.qty_received)) - Decimal(str(po_line.qty_short_closed or 0))
@@ -502,7 +577,7 @@ def preview_receipt(
         quantity_review = not payload.invoice_pending and invoice_qty != received
         result.append({
             "po_line_id": str(po_line.id), "item_code": po_line.item.item_code, "tracking_mode": _enum(po_line.item.tracking_mode),
-            "uom": _enum(po_line.item.uom), "quantity_kg": float(received), "physical_unit_count": len(requested.lots), "po_rate": float(po_line.unit_cost),
+            "uom": _enum(po_line.item.uom), "quantity_kg": float(received), "physical_unit_count": unit_count, "po_rate": float(po_line.unit_cost),
             "open_qty": float(max(open_qty, Decimal("0"))), "over_po_qty": float(extra),
             "invoice_rate": requested.invoice_rate, "rate_delta": float(comparison.delta_per_kg) if comparison else None,
             "invoice_quantity_kg": float(invoice_qty) if not payload.invoice_pending else None,
@@ -596,7 +671,15 @@ def post_governed_receipt(
         if not po_line or not revision_line:
             raise HTTPException(status_code=422, detail=f"Receipt line {index} is not in the approved revision")
         is_reel = _enum(po_line.item.tracking_mode) == "REEL"
-        qty = sum(Decimal(str(lot.net_weight_kg)) for lot in requested.lots) if is_reel else Decimal(str(requested.quantity or 0))
+        is_adhesive = is_adhesive_item(po_line.item)
+        barrel_specs: list[dict[str, Any]] = []
+        resolved_bt_id: Optional[uuid.UUID] = None
+        if is_reel:
+            qty = sum(Decimal(str(lot.net_weight_kg)) for lot in requested.lots)
+        elif is_adhesive:
+            barrel_specs, qty, resolved_bt_id = _resolved_adhesive_barrels(db, plant_id, order.supplier_id, po_line.item, requested)
+        else:
+            qty = Decimal(str(requested.quantity or 0))
         if qty <= 0 or (is_reel and not requested.lots) or (not is_reel and requested.lots):
             raise HTTPException(status_code=422, detail=f"Receipt line {index} does not match the item's tracking mode")
         if _enum(po_line.item.type) == "RAW_PAPER" and po_line.uom != "KG":
@@ -620,7 +703,7 @@ def post_governed_receipt(
         stock_status = inward_stock_status(qc_status)
         receipt_line = PurchaseReceiptLine(
             receipt_id=receipt.id, purchase_order_line_id=po_line.id, approved_revision_line_id=revision_line.id,
-            item_id=po_line.item_id, qty_received=qty, unit_cost=float(revision_line.unit_rate),
+            item_id=po_line.item_id, barrel_type_id=resolved_bt_id, qty_received=qty, unit_cost=float(revision_line.unit_rate),
             po_rate=revision_line.unit_rate, invoice_rate=requested.invoice_rate,
             tracking_mode="REEL" if is_reel else "BULK", commercial_status=commercial, qc_status=qc_status,
         )
@@ -644,8 +727,6 @@ def post_governed_receipt(
                     if abs(measured_net - lot.net_weight_kg) > 0.001:
                         raise HTTPException(status_code=422, detail=f"Lot {lot_index} gross minus tare does not equal net kg")
                 form = lot.physical_form or ("COIL" if _enum(po_line.item.type) == "PARCHMENT" else physical_form(lot.width_mm))
-                if _enum(po_line.item.type) == "PARCHMENT" and form != "COIL":
-                    raise HTTPException(422, "Parchment is received as production-ready coils")
                 serial = _next_receipt_reel_code(db, _plant_uuid(plant_id), payload.received_date)
                 at_no = serial["reel_code"]
                 # Quality specification is no longer typed on the PO (client 2026-10-26): the
@@ -688,27 +769,107 @@ def post_governed_receipt(
                 result_lots.append({"id": str(reel.id), "at_no": serial["serial"], "source_reel_no": source_no,
                     "physical_form": form, "width_mm": lot.width_mm, "net_weight_kg": lot.net_weight_kg, "stock_status": stock_status,
                     "label": with_reel_facts(db, label_snapshot, reel, po_line.item)})
+        elif is_adhesive:
+            # Per-barrel adhesive inward: 1 StockBatch + 1 AIT barrel serial + 1 QR label per physical barrel/container.
+            total_barrels = len(barrel_specs)
+            for b_spec in barrel_specs:
+                tank = next_tank_serial(db, plant_id, payload.received_date)
+                b_qty = b_spec["net_weight_kg"]
+                b_bt = b_spec["barrel_type"]
+                typed_batch_no = b_spec["vendor_batch_no"]
+                b_meta = {
+                    **quality_metadata,
+                    "po_id": str(order.id),
+                    "po_no": order.po_no,
+                    "receipt_id": str(receipt.id),
+                    "grn_no": receipt.grn_no,
+                    "challan_no": payload.supplier_challan_no,
+                    "invoice_no": payload.invoice_no,
+                    "bill_no": payload.invoice_no,
+                    "received_date": payload.received_date.isoformat(),
+                    "invoice_rate": requested.invoice_rate,
+                    "legal_entity": order.legal_entity if hasattr(order, "legal_entity") else None,
+                    "tracking_unit": "BARREL",
+                    "issue_mode": "WHOLE_ONLY",
+                    "barrel_index": b_spec["index"],
+                    "barrel_count": total_barrels,
+                    "billed_net_kg": float(b_qty),
+                    **({"barrel_type_id": str(b_bt.id), "container_code": b_bt.container_code, "container_label": b_bt.container_label} if b_bt else {}),
+                    **({"inward_gross_weight_kg": float(b_spec["gross_weight_kg"])} if b_spec.get("gross_weight_kg") is not None else {}),
+                    **tank["metadata"],
+                    **({"vendor_batch_no": typed_batch_no} if typed_batch_no else {}),
+                }
+                batch = StockBatch(
+                    item_id=po_line.item_id,
+                    batch_no=tank["batch_no"],
+                    received_qty=float(b_qty),
+                    billed_qty=b_qty,
+                    location_id=b_spec["location_id"] or default_location_id,
+                    stock_status=stock_status,
+                    unit_cost=float(revision_line.unit_rate),
+                    cost_source="SUPPLIER",
+                    supplier_id=order.supplier_id,
+                    supplier_name_snapshot=order.supplier_name_snapshot,
+                    plant_id=plant_id,
+                    inward_metadata=b_meta,
+                )
+                db.add(batch)
+                db.flush()
+                if receipt_line.batch_id is None:
+                    receipt_line.batch_id = batch.id
+                db.add(ReceiptStockAllocation(receipt_line_id=receipt_line.id, batch_id=batch.id, allocated_qty=b_qty))
+                if qc_status == "PENDING":
+                    event_id = enqueue_incoming_qc_task(db, plant_id=plant_id, receipt_id=str(receipt.id),
+                        batch_id=str(batch.id), grn_no=grn_no, po_no=order.po_no, stock_status=stock_status)
+                    batch.inward_metadata = {**batch.inward_metadata,
+                        "incoming_qc_task": {**batch.inward_metadata["incoming_qc_task"], "outbox_event_id": event_id}}
+                label_snapshot = batch_label_payload(batch, po_line.item, inward_date=payload.received_date)
+                batch.inward_metadata = {**batch.inward_metadata, "saved_label": label_snapshot}
+                db.add(StockTransaction(item_id=po_line.item_id, batch_id=batch.id, transaction_type=TransactionType.INWARD,
+                    qty_change=float(b_qty), reference_type=ReferenceType.PURCHASE, reference_id=order.id, plant_id=plant_id,
+                    effective_date=payload.received_date, location_id=batch.location_id, stock_status=stock_status,
+                    external_ref=f"PGRN:{receipt.id}:{index}:B{b_spec['index']}",
+                    movement_metadata={"receipt_id": str(receipt.id), "po_revision": revision.revision_no, "barrel_index": b_spec["index"], "barrel_count": total_barrels}))
+                result_lots.append({
+                    "id": str(batch.id),
+                    "entity_type": "BATCH",
+                    "at_no": tank["serial"],
+                    "quantity": float(b_qty),
+                    "net_weight_kg": float(b_qty),
+                    "is_barrel": True,
+                    "container_label": b_bt.container_label if b_bt else None,
+                    "barrel_index": b_spec["index"],
+                    "barrel_count": total_barrels,
+                    "stock_status": stock_status,
+                    "label": label_snapshot,
+                })
         else:
-            # A glue tank gets the plant's tank number (owner, 3 Nov 2026); a typed number is kept beside it.
-            tank = next_tank_serial(db, plant_id, payload.received_date) if is_tank_item(po_line.item) else None
+            # Standard bulk lot (parchment colour+vendor total kg, packing, other).
             typed_batch_no = (requested.batch_no or "").strip().upper() or None
-            batch_no = tank["batch_no"] if tank else (typed_batch_no or f"{grn_no}-B{index:03d}")
-            batch = StockBatch(item_id=po_line.item_id, batch_no=batch_no, received_qty=float(qty),
+            batch_no = typed_batch_no or f"{grn_no}-B{index:03d}"
+            extra_bulk_meta = {}
+            if requested.coil_count is not None:
+                extra_bulk_meta["coil_count"] = int(requested.coil_count)
+            if requested.width_mm is not None:
+                extra_bulk_meta["width_mm"] = float(requested.width_mm)
+            if requested.inward_qty is not None:
+                extra_bulk_meta["inward_qty"] = float(requested.inward_qty)
+            if requested.inward_uom:
+                extra_bulk_meta["inward_uom"] = str(requested.inward_uom).strip().upper()
+                extra_bulk_meta["inward_to_base_factor"] = float(getattr(po_line.item, "inward_to_base_factor", 1.0) or 1.0)
+            batch = StockBatch(item_id=po_line.item_id, batch_no=batch_no, received_qty=float(qty), billed_qty=qty,
                 location_id=requested.location_id or default_location_id, stock_status=stock_status,
                 unit_cost=float(revision_line.unit_rate),
                 cost_source="SUPPLIER", supplier_id=order.supplier_id, supplier_name_snapshot=order.supplier_name_snapshot,
                 plant_id=plant_id, inward_metadata={**quality_metadata, "po_id": str(order.id), "receipt_id": str(receipt.id),
                     "grn_no": receipt.grn_no, "challan_no": payload.supplier_challan_no, "invoice_no": payload.invoice_no,
-                    # "In since": a backdated GRN's lot came in on its received date, not on the day it was typed.
                     "received_date": payload.received_date.isoformat(), "invoice_rate": requested.invoice_rate,
-                    **(tank["metadata"] if tank else {}),
-                    **({"vendor_batch_no": typed_batch_no} if tank and typed_batch_no else {})})
+                    **extra_bulk_meta})
             db.add(batch)
             db.flush()
             receipt_line.batch_id = batch.id
             db.add(ReceiptStockAllocation(receipt_line_id=receipt_line.id, batch_id=batch.id, allocated_qty=qty))
             if qc_status == "PENDING":
-                # Durable QC task intent commits with the held receipt; delivery retries separately.
                 event_id = enqueue_incoming_qc_task(db, plant_id=plant_id, receipt_id=str(receipt.id),
                     batch_id=str(batch.id), grn_no=grn_no, po_no=order.po_no, stock_status=stock_status)
                 batch.inward_metadata = {**batch.inward_metadata,
@@ -720,6 +881,27 @@ def post_governed_receipt(
                 qty_change=float(qty), reference_type=ReferenceType.PURCHASE, reference_id=order.id, plant_id=plant_id,
                 effective_date=payload.received_date, location_id=batch.location_id, stock_status=stock_status,
                 external_ref=f"PGRN:{receipt.id}:{index}", movement_metadata={"receipt_id": str(receipt.id), "po_revision": revision.revision_no}))
+            if str(getattr(po_line.item.type, "value", po_line.item.type)).upper() == "TOOL":
+                from .tool_assets import register_tool_assets_from_grn
+
+                created_tools = register_tool_assets_from_grn(
+                    db,
+                    plant_id=plant_id,
+                    item=po_line.item,
+                    qty_pcs=int(round(float(qty))),
+                    receipt_no=receipt.grn_no,
+                    receipt_date=payload.received_date,
+                    location_id=batch.location_id,
+                    supplier_name=order.supplier_name_snapshot,
+                    po_reference=order.po_no,
+                    invoice_reference=payload.invoice_no or payload.supplier_challan_no,
+                    current_user=current_user,
+                )
+                if created_tools:
+                    batch.inward_metadata = {
+                        **(batch.inward_metadata or {}),
+                        "tool_asset_nos": [t.asset_no for t in created_tools],
+                    }
         if invoice:
             invoice_line = SupplierInvoiceLine(invoice_id=invoice.id, item_id=po_line.item_id, qty=invoice_qty,
                 rate=requested.invoice_rate, uom=po_line.uom, tax_amount=requested.tax_amount, charge_amount=requested.charge_amount)

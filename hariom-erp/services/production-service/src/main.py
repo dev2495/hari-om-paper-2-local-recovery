@@ -3,6 +3,8 @@ from sqlalchemy import text
 from .database import Base, engine
 from . import entry_models
 from . import models_transport  # noqa: F401  transport tables for create_all (R3, 29 Nov 2026)
+from . import models_fg_audit  # noqa: F401  FG audit & ledger tables for create_all
+from . import number_series  # noqa: F401  plant number series configs for create_all
 from .routers import packing_refresh
 from .routers import card_history, dispatch, dispatch_surplus, jobs, lifecycle, operations, plan_actual, planning, planning_overview, quality, reconciliation, reel_issue, reports, entries
 from .routers import boxes_api
@@ -141,6 +143,8 @@ def _ensure_schema_compatibility():
         "CREATE INDEX IF NOT EXISTS ix_job_cards_plant_created ON job_cards (plant_id, created_at DESC)",
         # Job card lifecycle: human number, color, split lineage, emergency, force-close.
         "ALTER TABLE job_cards ADD COLUMN IF NOT EXISTS job_card_no VARCHAR(24)",
+        "ALTER TABLE job_cards ALTER COLUMN job_card_no TYPE VARCHAR(48)",
+        "ALTER TABLE job_card_number_counters ALTER COLUMN month_key TYPE VARCHAR(64)",
         "ALTER TABLE job_cards ADD COLUMN IF NOT EXISTS parent_job_card_id UUID",
         "ALTER TABLE job_cards ADD COLUMN IF NOT EXISTS split_kind VARCHAR(20)",
         "ALTER TABLE job_cards ADD COLUMN IF NOT EXISTS parchment_color VARCHAR(100)",
@@ -333,3 +337,6 @@ def stop_transport_sweep():
 from .routers import analytics_feed as _analytics_feed  # noqa: E402
 
 app.include_router(_analytics_feed.router)
+app.include_router(number_series.router)
+from .routers import fg_audit as _fg_audit  # noqa: E402
+app.include_router(_fg_audit.router)

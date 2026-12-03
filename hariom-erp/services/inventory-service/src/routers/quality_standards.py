@@ -185,9 +185,16 @@ def update_parameter(parameter_id: uuid.UUID, payload: ParameterUpdate, db: Sess
 
 
 def _item_row(item: ItemMaster, measured: list[InventoryQualityTemplate], index: dict) -> dict[str, Any]:
+    from ..services.receipt_quality import item_requires_incoming_qc
+
     return {
         "id": str(item.id), "item_code": item.item_code, "line_key": line_key(item.item_code), "name": item.name, "plant_id": item.plant_id,
         "active": str(item.active) != "false", "material_group": item.material_group or "", "material_subgroup": item.material_subgroup or "",
+        "uom": str(getattr(item.uom, "value", item.uom)),
+        "inward_uom": getattr(item, "inward_uom", None) or str(getattr(item.uom, "value", item.uom)),
+        "inward_to_base_factor": float(getattr(item, "inward_to_base_factor", 1.0) or 1.0),
+        "qc_required": getattr(item, "qc_required", None),
+        "effective_qc_required": item_requires_incoming_qc(item),
         "qc_nominals": item.qc_nominals if isinstance(item.qc_nominals, dict) else {},
         "profile_revision": (item.quality_profile or {}).get("revision") if isinstance(item.quality_profile, dict) else None,
         "bands": {row.parameter_key: resolve_band(item, row.parameter_key, index) for row in measured},

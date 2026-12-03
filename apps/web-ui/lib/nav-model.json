@@ -8,6 +8,7 @@
       "desc": "Your desk for today, the inbox, your visitors and your requests.",
       "reportsLabel": "Overview",
       "pages": [
+        { "key": "opening-stock-setup", "name": "Opening stock setup", "href": "/inventory/opening-stock", "roles": ["Owner", "Admin"], "isNew": true, "desc": "1-time go-live opening stock entry for Paper Reels, Adhesive Barrels, Parchment, Packing, Spares & Tools.", "legacy": ["Opening stock"], "keywords": ["opening stock", "go live", "setup", "initial stock"] },
         { "key": "my-desk", "name": "My desk", "href": "/dashboard", "roles": null, "desc": "Your role's work for today: queues, due items and shortcuts.", "legacy": ["Dashboard"], "keywords": ["dashboard", "home", "landing"] },
         { "key": "inbox", "name": "Inbox", "href": "/inbox", "roles": null, "desc": "Notifications with their buttons: approve, send in, decide.", "legacy": ["Inbox"], "keywords": ["notifications", "alerts", "approvals"] },
         { "key": "my-visitors", "name": "My visitors", "href": "/my-visitors", "roles": null, "isNew": true, "desc": "Visitors waiting for your approval, expected today or inside; invite one with a QR.", "legacy": [], "keywords": ["visitor", "guest", "invite", "approve visitor"] },
@@ -170,6 +171,7 @@
           "desc": "Counts, corrections, the stock book, locations and opening stock.", "legacy": ["Stock counts & book"], "keywords": ["stock count", "correction", "stock book", "rack", "locations", "opening stock"],
           "tabs": [
             { "name": "Counts", "href": "/inventory/stock-control?tab=counts", "also": ["/inventory/counts"], "defaultTab": true },
+            { "name": "FG Audit & Ledger", "href": "/inventory/fg-audit", "roles": ["Owner", "Admin", "PlantManager", "Store", "Dispatch", "Accounts"] },
             { "name": "Corrections", "href": "/inventory/stock-control?tab=corrections" },
             { "name": "Stock book", "href": "/inventory/stock-control?tab=book" },
             { "name": "Locations", "href": "/inventory/locations" },
@@ -190,6 +192,7 @@
           "desc": "Packing handoff, boxes, challans; FG in without a card.", "legacy": ["Dispatch"], "keywords": ["challan", "packing", "boxes", "fg"],
           "tabs": [
             { "name": "Dispatch", "href": "/logistics/dispatch", "roles": ["Dispatch", "Sales", "Store"] },
+            { "name": "FG Audit & Ledger", "href": "/logistics/dispatch/fg-audit", "roles": ["Owner", "Admin", "Dispatch", "PlantManager", "Store", "Accounts"] },
             { "name": "FG in without a job card", "href": "/inventory/fg-inward", "roles": ["PlantManager"] }
           ]
         },
@@ -251,6 +254,7 @@
             { "name": "Packaging", "href": "/masters/packaging" },
             { "name": "Inward QC tolerances", "href": "/masters/inward-qc" },
             { "name": "Physical tools", "href": "/masters/tools" },
+            { "name": "Spares & consumables", "href": "/masters/spares" },
             { "name": "Customers", "href": "/masters/customers" },
             { "name": "Vendors", "href": "/masters/vendors" },
             { "name": "Contact directory", "href": "/masters/contact-directory" },
@@ -269,6 +273,7 @@
             { "name": "Users", "href": "/system/users" },
             { "name": "Roles & access", "href": "/system/roles" },
             { "name": "Plants", "href": "/system/plants" },
+            { "name": "Number series", "href": "/system/number-series" },
             { "name": "Gates", "href": "/system/gates" },
             { "name": "Machines", "href": "/system/machines" },
             { "name": "Background jobs", "href": "/system/scheduler" }

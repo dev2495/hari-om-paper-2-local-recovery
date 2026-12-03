@@ -57,7 +57,7 @@ OPENING_CLOSED = "Opening stock is closed. Use a stock count to correct stock."
 SOURCE_WORD = "Opening load"
 # Carry-forward proofs (the retired month-end "post opening") wrote opening documents without stock.
 CARRY_FORWARD_PREFIX = "OPEN-FROM-"
-NOT_OPENING_TYPES = {ItemType.FINISHED_GOOD.value, ItemType.TOOL.value}
+NOT_OPENING_TYPES = {ItemType.FINISHED_GOOD.value}
 CLEARED, ON_HOLD = "UNRESTRICTED", "QC_HOLD"
 # Warnings only (the page shows them before posting); never a refusal.
 LARGE_REEL_KG = 3000.0
@@ -677,7 +677,7 @@ def post_batch(db: Session, plant_id: str, payload: Any, actor: str) -> dict[str
             if tank_serial.is_tank_item(item):
                 tank = (tank_serial.keep_tank_serial(db, plant_id, go_live, line.serial) if getattr(line, "serial", None)
                         else tank_serial.next_tank_serial(db, plant_id, go_live))
-                meta = {**meta, **tank["metadata"]}
+                meta = {**meta, **tank["metadata"], "tracking_unit": "BARREL", "issue_mode": "WHOLE_ONLY"}
             batch_no = tank["batch_no"] if tank else _next_lot_no(db, plant_id, item, go_live)
             batch = StockBatch(
                 item_id=item.id, batch_no=batch_no, received_qty=line.qty,
@@ -687,6 +687,24 @@ def post_batch(db: Session, plant_id: str, payload: Any, actor: str) -> dict[str
                 inward_metadata=meta,
             )
             db.add(batch)
+            if str(getattr(item.type, "value", item.type)).upper() == ItemType.TOOL.value and location is not None:
+                from ..routers.tool_assets import register_tool_assets_from_grn
+
+                created_tools = register_tool_assets_from_grn(
+                    db,
+                    plant_id=str(plant_id),
+                    item=item,
+                    qty_pcs=int(round(float(line.qty or 0))),
+                    receipt_no=document_no,
+                    receipt_date=go_live,
+                    location_id=location.id,
+                    supplier_name=vendor or "Opening stock",
+                    po_reference="OPENING_STOCK",
+                    invoice_reference=document_no,
+                    current_user={"sub": actor},
+                )
+                if created_tools:
+                    batch.inward_metadata = {**(batch.inward_metadata or {}), "tool_asset_nos": [t.asset_no for t in created_tools]}
             db.flush()
             # The label prints the day the lot really came in when the register gives it, else the go-live date.
             received = _iso_day(meta.get("received_on")) or go_live

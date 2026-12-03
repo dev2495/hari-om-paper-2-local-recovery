@@ -48,8 +48,27 @@ def card_token(job: JobCard) -> str:
     return token or str(job.id).replace("-", "")[:8].upper()
 
 
-def box_code_for(job: JobCard, seq: int) -> str:
-    return f"B{card_token(job)}-{seq:03d}"
+def box_code_for(job: JobCard, seq: int, db=None) -> str:
+    prefix, sep, pad = "B", "-", 3
+    if db is not None and getattr(job, "plant_id", None) is not None:
+        try:
+            from .number_series import NumberSeriesConfig
+
+            cfg = (
+                db.query(NumberSeriesConfig)
+                .filter(
+                    NumberSeriesConfig.plant_id == str(job.plant_id),
+                    NumberSeriesConfig.series_key == "FG_BOX",
+                )
+                .first()
+            )
+            if cfg is not None:
+                prefix = (cfg.prefix or "B").strip().upper() or "B"
+                sep = cfg.separator if cfg.separator is not None else "-"
+                pad = max(1, min(6, int(cfg.padding or 3)))
+        except Exception:
+            pass
+    return f"{prefix}{card_token(job)}{sep}{int(seq):0{pad}d}"
 
 
 def card_boxes(db, job_id, *, statuses: Optional[Iterable[str]] = None) -> list[FgBox]:
@@ -194,7 +213,7 @@ def pack_boxes(db, job: JobCard, user: dict, *, cleared_ids: set, flags_for: Cal
         box_packaging_row = dict(packaging)
         if part and not size:
             box_packaging_row = {**packaging, "warnings": list(packaging.get("warnings") or []) + ["The spec has no qty per box: all pcs went into one part box."]}
-        box = FgBox(plant_id=job.plant_id, job_card_id=job.id, seq_no=seq, box_code=box_code_for(job, seq), qty=qty, qty_per_box=size,
+        box = FgBox(plant_id=job.plant_id, job_card_id=job.id, seq_no=seq, box_code=box_code_for(job, seq, db=db), qty=qty, qty_per_box=size,
                     is_part=part, box_master_code=str((job.spec_snapshot or {}).get("box_code") or "") or None, status=OPEN_BOX,
                     allocations=allocations, business_date=getattr(last, "business_date", None), shift_code=getattr(last, "shift_code", None),
                     operator_name=getattr(last, "operator_name", None), machine_id=getattr(last, "machine_id", None),
@@ -203,7 +222,7 @@ def pack_boxes(db, job: JobCard, user: dict, *, cleared_ids: set, flags_for: Cal
         db.add(box)
         db.flush()
         created.append(box)
-        for kind in ("fg_box", "box_theory"):
+        for kind in ("fg_box", "box_theory", "box_packaging_consume"):
             key = f"{job.id}:BOX:{box.id}:{kind}"
             db.add(CompletionEffect(job_card_id=job.id, effect_key=key, kind=kind, payload={"stage": "PROCESS", "plant_id": str(job.plant_id), "box_id": str(box.id)}))
 

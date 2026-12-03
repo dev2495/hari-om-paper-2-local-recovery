@@ -546,31 +546,33 @@ def lock_voucher_numbers(db: Session, plant_id: str, series: str = "stock-vouche
 
 
 def _next_adjustment_no(db: Session, plant_id: str, effective_date: date) -> str:
-    lock_voucher_numbers(db, plant_id)
-    prefix = f"ADJ-{effective_date.strftime('%Y%m%d')}"
-    for sequence in range(1, 10000):
-        candidate = f"{prefix}-{sequence:03d}"
-        exists = db.query(StockAdjustmentVoucher.id).filter(
-            StockAdjustmentVoucher.plant_id == plant_id,
-            StockAdjustmentVoucher.voucher_no == candidate,
-        ).first()
-        if not exists:
-            return candidate
-    raise HTTPException(status_code=500, detail="Unable to generate adjustment voucher number")
+    from ..number_series import allocate_series_no
+
+    return allocate_series_no(
+        db,
+        str(plant_id),
+        "STOCK_ADJUSTMENT",
+        on_date=effective_date,
+        exists_fn=lambda cand: db.query(StockAdjustmentVoucher.id)
+        .filter(StockAdjustmentVoucher.plant_id == plant_id, StockAdjustmentVoucher.voucher_no == cand)
+        .first()
+        is not None,
+    )
 
 
 def _next_count_session_no(db: Session, plant_id: str, period_end: date) -> str:
-    lock_voucher_numbers(db, plant_id, "stock-count-no")
-    prefix = f"CNT-{period_end.strftime('%Y%m%d')}"
-    for sequence in range(1, 10000):
-        candidate = f"{prefix}-{sequence:03d}"
-        exists = db.query(InventoryCertification.id).filter(
-            InventoryCertification.plant_id == plant_id,
-            InventoryCertification.count_session_no == candidate,
-        ).first()
-        if not exists:
-            return candidate
-    raise HTTPException(status_code=500, detail="Unable to generate count session number")
+    from ..number_series import allocate_series_no
+
+    return allocate_series_no(
+        db,
+        str(plant_id),
+        "STOCK_COUNT",
+        on_date=period_end,
+        exists_fn=lambda cand: db.query(InventoryCertification.id)
+        .filter(InventoryCertification.plant_id == plant_id, InventoryCertification.count_session_no == cand)
+        .first()
+        is not None,
+    )
 
 
 def _line_unit_cost(item: ItemMaster, line: StockAdjustmentLine) -> float:

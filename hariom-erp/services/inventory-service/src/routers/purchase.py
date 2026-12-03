@@ -128,7 +128,21 @@ def _receipt_status(qc_statuses: list[str]) -> str:
 
 
 def _next_doc_no(db: Session, model, plant_id: str, field_name: str, prefix: str) -> str:
-    # Transaction-scoped lock avoids count/check races across orders in a plant.
+    # Transaction-scoped lock + editable NumberSeriesConfig (PR / DN).
+    from ..number_series import allocate_series_no
+
+    series_key = {"PR": "PURCHASE_REQUISITION", "DN": "DEBIT_NOTE"}.get(str(prefix or "").strip().upper())
+    if series_key:
+        return allocate_series_no(
+            db,
+            str(plant_id),
+            series_key,
+            exists_fn=lambda cand: db.query(model)
+            .filter(model.plant_id == plant_id, getattr(model, field_name) == cand)
+            .first()
+            is not None,
+        )
+
     from sqlalchemy import text
     db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": f"document:{plant_id}:{prefix}"})
     from zoneinfo import ZoneInfo
@@ -146,39 +160,19 @@ def _next_doc_no(db: Session, model, plant_id: str, field_name: str, prefix: str
 
 
 def _next_purchase_order_no(db: Session, plant_id: str, category: str) -> str:
-    from sqlalchemy import text
+    from ..number_series import allocate_series_no
 
     normalized = category.strip().upper()
-    prefix = "RP-PM" if normalized == "RM_PM" else "OT"
-    db.execute(
-        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
-        {"key": f"purchase-series:{plant_id}:{normalized}"},
-    )
-    series = (
-        db.query(DocumentSeries)
-        .filter(
-            DocumentSeries.plant_id == plant_id,
-            DocumentSeries.document_type == "PURCHASE_ORDER",
-            DocumentSeries.category == normalized,
-            DocumentSeries.active.is_(True),
-        )
-        .with_for_update()
+    series_key = "PO_RM_PM" if normalized == "RM_PM" else "PO_OTHER"
+    return allocate_series_no(
+        db,
+        str(plant_id),
+        series_key,
+        exists_fn=lambda cand: db.query(PurchaseOrder.id)
+        .filter(PurchaseOrder.plant_id == plant_id, PurchaseOrder.po_no == cand)
         .first()
+        is not None,
     )
-    if not series:
-        series = DocumentSeries(
-            plant_id=plant_id,
-            document_type="PURCHASE_ORDER",
-            category=normalized,
-            prefix=prefix,
-            next_value=1,
-        )
-        db.add(series)
-        db.flush()
-    candidate = po_number(series.prefix, int(series.next_value))
-    series.next_value = int(series.next_value) + 1
-    series.version = int(series.version or 1) + 1
-    return candidate
 
 
 def _revision_snapshot(order: PurchaseOrder, lines: list[PurchaseOrderLine]) -> dict[str, Any]:
@@ -967,6 +961,8 @@ def _create_purchase_order(payload: PurchaseOrderCreate, db: Session, plant_id: 
         if item.type == "RAW_PAPER" or getattr(item.type, "value", item.type) == "RAW_PAPER":
             if line.uom != "KG":
                 raise HTTPException(status_code=422, detail=f"Paper PO line {idx} must use KG")
+        from ..services.receipt_quality import item_requires_incoming_qc
+
         saved_line = PurchaseOrderLine(
                 purchase_order_id=order.id,
                 item_id=item.id,
@@ -976,7 +972,7 @@ def _create_purchase_order(payload: PurchaseOrderCreate, db: Session, plant_id: 
                 expected_unit_count=line.expected_unit_count,
                 count_basis=line.count_basis,
                 unit_cost=line.unit_cost,
-                incoming_qc_required=True,
+                incoming_qc_required=item_requires_incoming_qc(item),
                 line_status="OPEN",
                 notes=line.notes,
                 open_order_line_id=(line_links[idx - 1] if line_links else None),

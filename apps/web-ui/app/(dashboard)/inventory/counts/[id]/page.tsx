@@ -271,6 +271,30 @@ export default function CountHubPage() {
 
       {message ? <Notice tone={message.tone} testId="count-message" mirror>{message.text}</Notice> : null}
       <Steps count={count} />
+      {count.status === "DRAFT" || count.status === "SUBMITTED" ? (
+        <div className="flex flex-col gap-3 rounded-2xl border border-sky-200/80 bg-gradient-to-r from-sky-50/80 via-card to-emerald-50/60 p-4 shadow-sm dark:border-sky-900/60 dark:from-sky-950/30 dark:to-emerald-950/20 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-0.5">
+            <p className="text-xs font-bold uppercase tracking-wider text-sky-800 dark:text-sky-300">
+              Companion Read-Only Floor WIP (Visible Only While Count Is Open)
+            </p>
+            <p className="text-sm font-semibold text-foreground">
+              Review stage-by-stage Floor WIP Stock Value (₹) &amp; Kgs — produced tubes only
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Kept strictly outside this RM/PM Stock Count &amp; Stock Book. Excludes released/unstarted job cards.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link href={`/inventory/counts/${countId}/wip`} className="erp-btn-primary !h-10 text-xs">
+              Open WIP Snapshot (₹ &amp; kg)
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
+            <Link href="/inventory/fg-audit" className="erp-btn-secondary !h-10 text-xs">
+              FG Box Audit &amp; Ledger
+            </Link>
+          </div>
+        </div>
+      ) : null}
       {count.status === "DRAFT" && count.sent_back_note ? <Notice tone="amber" title={`Sent back by ${who(count.sent_back_by)} · ${timeText(count.sent_back_at)}`}>{count.sent_back_note}</Notice> : null}
       {count.status === "DRAFT" && notDone.length ? <Notice tone="blue" title={`${plural(notDone.length, "rack")} still to finish`}>Open a rack, scan what is on it and tap Rack done. When every rack is done, Send to the Owner appears here.</Notice> : null}
       {count.status === "DRAFT" && !notDone.length && count.can.submit ? <Notice tone="emerald" title="Every rack is done">Check the lines below, then send the count to the Owner.</Notice> : null}

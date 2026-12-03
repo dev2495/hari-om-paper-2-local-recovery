@@ -52,13 +52,29 @@ def _nominals(values: dict[str, Any]) -> dict[str, float] | None:
     return out or None
 
 
-def parchment_item_code(color: str) -> str:
-    """PARCHMENT-<COLOUR>: letters and digits kept, every other run becomes one dash."""
-    return ("PARCHMENT-" + re.sub(r"[^A-Z0-9]+", "-", color.strip().upper()).strip("-"))[:50]
+def _slug(value: str) -> str:
+    return re.sub(r"[^A-Z0-9]+", "-", str(value or "").strip().upper()).strip("-")
+
+
+def parchment_item_code(color: str, vendor_name: str = "", vendor_id: str = "") -> str:
+    """PARCH-<COLOUR>-<VENDOR>: separate stock item per colour + vendor (same colour from 2 vendors stays distinct)."""
+    color_slug = _slug(color) or "COLOR"
+    vendor_slug = _slug(vendor_name)
+    if not vendor_slug and vendor_id:
+        vendor_slug = _slug(str(vendor_id)[:8])
+    if not vendor_slug:
+        return f"PARCHMENT-{color_slug}"[:50]
+    candidate = f"PARCH-{color_slug}-{vendor_slug}"
+    if len(candidate) <= 50:
+        return candidate
+    # Preserve both colour and vendor uniqueness inside the 50-char limit.
+    import hashlib
+    suffix = hashlib.sha1(f"{color_slug}|{vendor_slug}|{vendor_id}".encode()).hexdigest()[:6].upper()
+    return f"PARCH-{color_slug[:22].rstrip('-')}-{vendor_slug[:12].rstrip('-')}-{suffix}"[:50]
 
 
 def master_lines(papers: list[dict], adhesives: list[dict], colors: list[dict], vendors: list[dict],
-                 boxes: list[dict], sheets: list[dict], faddas: list[dict]) -> list[dict[str, str]]:
+                 boxes: list[dict], sheets: list[dict], faddas: list[dict], tools: list[dict] | None = None) -> list[dict[str, Any]]:
     """Stock item lines (code, name, type, unit) for every active master record."""
     lines: list[dict[str, str]] = []
     for row in papers:
@@ -76,20 +92,71 @@ def master_lines(papers: list[dict], adhesives: list[dict], colors: list[dict], 
     for row in colors:
         color = str(row.get("color_name") or "").strip()
         if _active(row) and color:
-            lines.append({"item_code": parchment_item_code(color), "name": _text("Parchment", color, f"· {vendor_names.get(str(row.get('vendor_id')))}" if vendor_names.get(str(row.get("vendor_id"))) else ""), "type": "PARCHMENT", "uom": "KG"})
+            vid = str(row.get("vendor_id") or "").strip()
+            vname = str(row.get("vendor_name") or vendor_names.get(vid) or "").strip()
+            lines.append({
+                "item_code": parchment_item_code(color, vname, vid),
+                "name": _text("Parchment", color, f"· {vname}" if vname else ""),
+                "type": "PARCHMENT",
+                "uom": "KG",
+                "group": color.upper() or None,
+            })
     for row in boxes:
         code = str(row.get("code") or "").strip()
         if _active(row) and code:
-            lines.append({"item_code": code, "name": _text("Box", code, row.get("size_label")), "type": "PACKAGING", "uom": "PCS"})
+            lines.append({
+                "item_code": code,
+                "name": _text("Box", code, row.get("size_label")),
+                "type": "PACKAGING",
+                "uom": "PCS",
+                "nominals": _nominals({"unit_weight_kg": row.get("weight_kg")}),
+                "group": "BOX",
+            })
     for row in sheets:
         code = str(row.get("sku") or "").strip()
         if _active(row) and code:
-            # Plastic is issued and counted in kg (client 2026-10-26); boxes and fadda in pieces.
-            lines.append({"item_code": code, "name": _text("Plastic sheet", code, row.get("size_label")), "type": "PACKAGING", "uom": "KG"})
+            # All packing items except Box are stocked in KG; per-pc weight converts pieces to kg at Process step.
+            lines.append({
+                "item_code": code,
+                "name": _text("Plastic sheet", code, row.get("size_label")),
+                "type": "PACKAGING",
+                "uom": "KG",
+                "nominals": _nominals({"unit_weight_kg": row.get("weight_kg")}),
+                "group": "PLASTIC",
+            })
     for row in faddas:
         code = str(row.get("sku") or "").strip()
         if _active(row) and code:
-            lines.append({"item_code": code, "name": _text("Fadda", code), "type": "PACKAGING", "uom": "PCS"})
+            lines.append({
+                "item_code": code,
+                "name": _text("Fadda", code),
+                "type": "PACKAGING",
+                "uom": "KG",
+                "nominals": _nominals({"unit_weight_kg": row.get("weight_kg")}),
+                "group": "FADDA",
+            })
+    for row in (tools or []):
+        status = str(row.get("status") or "ACTIVE").strip().upper()
+        if not _active(row) or status == "DISCONTINUED":
+            continue
+        cat = _slug(str(row.get("category") or "TOOL")) or "TOOL"
+        raw_code = str(row.get("tool_code") or row.get("code") or "").strip()
+        tid = str(row.get("id") or "")
+        code = _slug(raw_code) if raw_code else f"TOOL-{cat}-{tid[:8].upper()}"
+        if not code.startswith("TOOL-"):
+            code = f"TOOL-{code}"
+        label = _text(row.get("category"), row.get("name"), row.get("spec_text")) or code
+        lines.append({
+            "item_code": code[:50],
+            "name": label[:200],
+            "type": "TOOL",
+            "uom": "PCS",
+            "inward_uom": "PCS",
+            "inward_to_base_factor": 1.0,
+            "qc_required": False,
+            "group": str(row.get("category") or "").strip().upper() or None,
+            "nominals": {"tool_definition_id": tid} if tid else None,
+        })
     for line in lines:
         line["item_code"] = line["item_code"][:50]
         line["name"] = line["name"][:200]
@@ -145,7 +212,11 @@ async def sync_master_items(token: str, plant_header: str | None) -> dict[str, A
         boxes = await _get(f"{MASTER_URL}/master/packaging/boxes", headers)
         sheets = await _get(f"{MASTER_URL}/master/packaging/plastic-sheets", headers)
         faddas = await _get(f"{MASTER_URL}/master/packaging/fadda", headers)
-        lines = master_lines(papers, adhesives, colors, vendors, boxes, sheets, faddas)
+        try:
+            tools = await _get(f"{MASTER_URL}/master/tools", headers)
+        except Exception:
+            tools = []
+        lines = master_lines(papers, adhesives, colors, vendors, boxes, sheets, faddas, tools=tools)
         if not lines:
             result["plants"].append({"plant_id": plant, "created": 0})
             continue

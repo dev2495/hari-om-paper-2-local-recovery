@@ -26,10 +26,21 @@ import { personLabel } from "@/lib/people"
 import { cn } from "@/lib/utils"
 import { OTHER_NOTE_MIN, ReasonPicker, reasonNeedsNote, useReasonList } from "@/components/reasons"
 
-import { openingApi, useOpeningOverview, usePostOpening, type CheckedLine, type OpeningBatch, type OpeningOverview, type OpeningPreview } from "./api"
+import { openingApi, useOpeningOverview, useOpeningSetupStatus, usePostOpening, type CheckedLine, type OpeningBatch, type OpeningOverview, type OpeningPreview } from "./api"
 import { blankRow, carriesSerial, duplicateRow, isBlank, kindOf, matchProblems, parsePaste, rowProblems, toLine, type DraftRow, type ItemOption, type PlaceOption, type RowKind } from "./rows"
 
-const NOT_OPENING = new Set(["FINISHED_GOOD", "TOOL"])
+const NOT_OPENING = new Set(["FINISHED_GOOD"])
+
+type OpeningCat = "ALL" | "RAW_PAPER" | "ADHESIVE" | "PARCHMENT" | "PACKAGING" | "OTHER" | "TOOL"
+const OPENING_CATS: Array<{ key: OpeningCat; label: string; kind: RowKind; tip: string }> = [
+  { key: "ALL", label: "All materials", kind: "REEL", tip: "Enter reels/coils or bulk lots across all categories, or pick a category tab to stay focused." },
+  { key: "RAW_PAPER", label: "Paper Reels (kg)", kind: "REEL", tip: "1 row per physical paper reel / coil in net kg. Keep existing AIT serial if already labelled, or leave blank to assign the next AIT number." },
+  { key: "ADHESIVE", label: "Adhesive Barrels (kg)", kind: "BULK", tip: "1 row per full adhesive barrel in net kg (whole-barrel issue only, no returns). Assigns or keeps the barrel's AIT serial and prints 1 QR per barrel." },
+  { key: "PARCHMENT", label: "Parchment (kg)", kind: "BULK", tip: "1 bulk kg row per Colour + Vendor lot. Prints 1 lot QR for the colour-vendor weight so floor issues deduct partial kg against the total." },
+  { key: "PACKAGING", label: "Packing (Box / Plastic / Fadda)", kind: "BULK", tip: "Boxes are entered in PCS; Plastic Sheets & Fadda are entered in KG (all auto-consume per job card at Process step)." },
+  { key: "OTHER", label: "Spares & Consumables", kind: "BULK", tip: "Enter opening stock in each item's base unit (PCS / KG / L). Spares are QC-exempt by default unless enabled in Masters." },
+  { key: "TOOL", label: "Physical Tools (pcs)", kind: "BULK", tip: "Enter opening quantity in PCS. Posting automatically registers individual QR-tracked Tool Assets in Masters › Physical tools." },
+]
 // Places opening stock may not go (the server refuses them too): the floor, a dispatch bay, a scrap bay.
 const NOT_STORE = new Set(["WIP", "DISPATCH", "SCRAP"])
 /** "kg", "piece", "litre": the unit after "Rate ₹ per". */
@@ -76,8 +87,74 @@ export function OpeningStockPage() {
 
 function Loaded({ data, plant }: { data: OpeningOverview; plant: string }) {
   const [posted, setPosted] = useState<OpeningBatch | null>(null)
+  const setupQuery = useOpeningSetupStatus()
+  const [togglingFinal, setTogglingFinal] = useState(false)
+  const setup = setupQuery.data
+
+  const toggleFinalized = async (next: boolean) => {
+    setTogglingFinal(true)
+    try {
+      await openingApi.setSetupStatus(next)
+      await setupQuery.refetch()
+    } finally {
+      setTogglingFinal(false)
+    }
+  }
+
   return (
     <>
+      {setup ? (
+        <section className="rounded-2xl border border-border bg-gradient-to-br from-card via-card to-indigo-50/40 p-4 shadow-sm dark:to-indigo-950/20">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-[11.5px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+                1-Time Go-Live Checklist &amp; Pre-Flight
+              </p>
+              <p className="mt-0.5 text-sm text-muted-foreground">
+                {setup.preflight.master_items_count} active master items · {setup.preflight.locations_count} store racks ·{" "}
+                {setup.preflight.empty_weights_this_month_count} empty barrel weights set for {setup.month_key}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link href="/system/number-series" className="erp-btn-secondary !h-9 text-xs">Number series</Link>
+              <Link href="/masters/adhesives" className="erp-btn-secondary !h-9 text-xs">Empty barrel weights</Link>
+              <Link href="/masters/spares" className="erp-btn-secondary !h-9 text-xs">Spares master</Link>
+              <Link href="/masters/tools" className="erp-btn-secondary !h-9 text-xs">Tools master</Link>
+              {setup.can_finalize ? (
+                <button
+                  type="button"
+                  disabled={togglingFinal}
+                  onClick={() => void toggleFinalized(!setup.finalized)}
+                  className={cn(
+                    setup.finalized ? "erp-btn-secondary !h-9 text-xs" : "erp-btn-primary !h-9 text-xs",
+                  )}
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  {setup.finalized ? "Setup finalized (reopen banner)" : "Mark 1-time setup complete"}
+                </button>
+              ) : null}
+            </div>
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+            {setup.categories.map((cat) => (
+              <div
+                key={cat.key}
+                className={cn(
+                  "rounded-xl border px-3 py-2 text-xs",
+                  cat.count > 0
+                    ? "border-emerald-300/80 bg-emerald-50/70 text-emerald-950 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-100"
+                    : "border-border bg-background/80 text-muted-foreground",
+                )}
+              >
+                <p className="truncate font-semibold text-foreground">{cat.label}</p>
+                <p className="mt-0.5 tabular-nums">
+                  {cat.count > 0 ? `${cat.count} lines posted` : `0 posted · ${cat.items} items`}
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
       <GoLiveStrip data={data} />
       {data.opening.state === "CLOSED" ? (
         <Notice tone="slate" icon={Lock} title="Opening stock is closed. Use a stock count to correct stock." testId="opening-closed"
@@ -128,6 +205,7 @@ function EntryPanel({ data, plant, onPosted }: { data: OpeningOverview; plant: s
   const post = usePostOpening()
   const fixedDay = data.opening.go_live_date
   const [day, setDay] = useState(fixedDay || data.today || businessDate())
+  const [activeCat, setActiveCat] = useState<OpeningCat>("ALL")
   const [rows, setRows] = useState<DraftRow[]>(() => [blankRow("REEL")])
   const [restored, setRestored] = useState(false)
   const [pasteOpen, setPasteOpen] = useState(false)
@@ -141,6 +219,11 @@ function EntryPanel({ data, plant, onPosted }: { data: OpeningOverview; plant: s
     .map((row: any) => ({ id: String(row.id), item_code: String(row.item_code || ""), name: String(row.name || row.item_code || ""), type: String(row.type || ""), tracking_mode: String(row.tracking_mode || "BULK"), uom: String(row.uom || "KG"), unit_cost: row.unit_cost ?? null }))
     .sort((a, b) => a.name.localeCompare(b.name)), [itemsQuery.data])
   const itemById = useMemo(() => new Map(items.map((item) => [item.id, item])), [items])
+  const visibleItems = useMemo(
+    () => (activeCat === "ALL" ? items : items.filter((it) => it.type === activeCat)),
+    [items, activeCat],
+  )
+  const catMeta = OPENING_CATS.find((c) => c.key === activeCat) || OPENING_CATS[0]
   const places: PlaceOption[] = useMemo(() => (placesQuery.data?.items || [])
     // The production floor, dispatch and scrap bays are refused (not usable store stock).
     .filter((row) => row.active && !NOT_STORE.has(String(row.purpose || "").toUpperCase()))
@@ -274,7 +357,33 @@ function EntryPanel({ data, plant, onPosted }: { data: OpeningOverview; plant: s
             </Notice>
           ) : null}
 
-          <RowsEditor rows={rows} items={items} itemById={itemById} places={places} defaultPlace={defaultPlace?.name || "RM store"} checked={checkedByKey}
+          <div className="space-y-2 rounded-xl border border-border bg-muted/30 p-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {OPENING_CATS.map((cat) => (
+                <button
+                  key={cat.key}
+                  type="button"
+                  onClick={() => {
+                    setActiveCat(cat.key)
+                    if (rows.length === 1 && isBlank(rows[0])) {
+                      setRows([blankRow(cat.kind)])
+                    }
+                  }}
+                  className={cn(
+                    "rounded-full border px-3 py-1.5 text-xs font-semibold transition",
+                    activeCat === cat.key
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground",
+                  )}
+                >
+                  {cat.label}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">{catMeta.tip}</p>
+          </div>
+
+          <RowsEditor rows={rows} items={visibleItems} itemById={itemById} places={places} defaultPlace={defaultPlace?.name || "RM store"} checked={checkedByKey}
             onChange={update} onRemove={remove} onDuplicate={duplicate} loading={itemsQuery.isLoading || placesQuery.isLoading} />
 
           <div className="flex flex-wrap gap-2">

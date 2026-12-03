@@ -135,6 +135,13 @@ code=$?
 set -e
 echo "RESET_EXIT=$code ARCHIVE=$archive"
 if [[ "$code" == 0 && "$mutating" == 1 ]]; then
+  # Archive & clear Doc Vault uploaded test media files (only on apply, never on restore).
+  if [[ "$mode" == apply ]]; then
+    vault_dir="${DOC_VAULT_ROOT:-/opt/hariom/doc-vault}"
+    if [[ -d "$vault_dir" && "$(ls -A "$vault_dir" 2>/dev/null)" ]]; then
+      tar -czf "$archive/doc-vault-backup.tar.gz" -C "$vault_dir" . && find "$vault_dir" -mindepth 1 -delete
+    fi
+  fi
   record_phase STARTING
   compose up -d --no-deps --no-build erp-app
   ready=0

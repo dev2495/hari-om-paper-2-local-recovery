@@ -241,41 +241,94 @@ function MaterialSheet({ row, canSwitchOff, onClose }: { row: any; canSwitchOff:
 
 function AddMaterialSheet({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const create = useCreateItem()
-  const blank = { item_code: "", name: "", type: "TOOL", tracking_mode: "BULK", uom: "PCS" }
+  const blank = {
+    item_code: "",
+    name: "",
+    type: "OTHER",
+    tracking_mode: "BULK",
+    uom: "PCS",
+    inward_uom: "PCS",
+    inward_to_base_factor: "1",
+    material_group: "",
+    qc_required: false,
+  }
   const [form, setForm] = useState(blank)
   const [error, setError] = useState("")
   const ready = form.item_code.trim() && form.name.trim()
+  const sameUnit = form.inward_uom === form.uom
   const close = () => { setForm(blank); setError(""); onOpenChange(false) }
   return (
-    <Sheet open={open} onOpenChange={(value) => { if (!value) close() }} title="Add a tool or other material" testId="materials-add-sheet"
-      description="Papers, parchment, adhesive and packing are added in Masters and appear in Materials on their own."
+    <Sheet open={open} onOpenChange={(value) => { if (!value) close() }} title="Add a tool or spare / consumable" testId="materials-add-sheet"
+      description="Tools and spares flow through Purchase PO (OT) & GRN, support separate Base & Inward UOMs, and are QC-exempt by default (togglable here or in Masters)."
       footer={<>
         <button type="button" className="erp-btn-secondary !h-11" onClick={close}>Cancel</button>
         <button type="button" className="erp-btn-primary !h-11" disabled={!ready || create.isPending} onClick={async () => {
           setError("")
           try {
-            await create.mutateAsync({ ...form, item_code: form.item_code.trim().toUpperCase(), name: form.name.trim(), reorder_level: 0, safety_stock: 0, lead_time_days: 0 })
+            const factor = sameUnit ? 1 : Math.max(0.0001, Number(form.inward_to_base_factor) || 1)
+            await create.mutateAsync({
+              item_code: form.item_code.trim().toUpperCase(),
+              name: form.name.trim(),
+              type: form.type,
+              tracking_mode: "BULK",
+              uom: form.uom,
+              inward_uom: form.inward_uom,
+              inward_to_base_factor: factor,
+              material_group: form.material_group.trim() || undefined,
+              qc_required: form.qc_required,
+              reorder_level: 0,
+              safety_stock: 0,
+              lead_time_days: 0,
+            })
             close()
           } catch (failure: any) { setError(failure?.response?.data?.detail || failure?.message || "Could not add it.") }
         }}>{create.isPending ? "Adding…" : "Add material"}</button>
       </>}>
       <div className="grid gap-3">
         {error ? <Notice tone="rose" icon={AlertTriangle}>{String(error)}</Notice> : null}
-        <Field label="Code" hint="Short and unique, e.g. TOOL-CUTTER-12"><input className={fieldClass} value={form.item_code} maxLength={50} onChange={(event) => setForm({ ...form, item_code: event.target.value })} /></Field>
-        <Field label="Name"><input className={fieldClass} value={form.name} maxLength={200} onChange={(event) => setForm({ ...form, name: event.target.value })} /></Field>
         <div className="grid grid-cols-2 gap-3">
+          <Field label="Code" hint="Unique, e.g. SP-BRG-6205 or TOOL-BLD-01"><input className={fieldClass} value={form.item_code} maxLength={50} onChange={(event) => setForm({ ...form, item_code: event.target.value })} /></Field>
           <Field label="Kind">
             <select className={fieldClass} value={form.type} onChange={(event) => setForm({ ...form, type: event.target.value })}>
-              <option value="TOOL">Tool</option><option value="OTHER">Other</option>
-            </select>
-          </Field>
-          <Field label="Counted in">
-            <select className={fieldClass} value={form.uom} onChange={(event) => setForm({ ...form, uom: event.target.value })}>
-              <option value="PCS">Pieces</option><option value="KG">Kilograms</option>
+              <option value="OTHER">Spare / Consumable (Other)</option>
+              <option value="TOOL">Physical Tool</option>
             </select>
           </Field>
         </div>
-        <p className="text-[12.5px] text-muted-foreground">Missing a paper, parchment, adhesive or box? Add it in {Object.values(MASTER_FOR).map((master, index, list) => <span key={master.href}><Link href={master.href} className="font-semibold text-primary hover:underline">{master.label.replace("Masters › ", "")}</Link>{index < list.length - 1 ? ", " : ""}</span>)} (Masters).</p>
+        <Field label="Name"><input className={fieldClass} value={form.name} maxLength={200} onChange={(event) => setForm({ ...form, name: event.target.value })} /></Field>
+        <Field label="Category / Group (optional)" hint="e.g. Bearings, Belts, BLADE, NOTCH"><input className={fieldClass} value={form.material_group} maxLength={120} onChange={(event) => setForm({ ...form, material_group: event.target.value })} /></Field>
+        <div className="grid grid-cols-3 gap-3">
+          <Field label="Base stock UOM">
+            <select className={fieldClass} value={form.uom} onChange={(event) => {
+              const u = event.target.value
+              setForm((prev) => ({ ...prev, uom: u, inward_uom: prev.inward_uom === prev.uom ? u : prev.inward_uom }))
+            }}>
+              <option value="PCS">PCS</option>
+              <option value="KG">KG</option>
+              {form.type === "OTHER" ? <option value="L">Litres (L)</option> : null}
+            </select>
+          </Field>
+          <Field label="Inward UOM">
+            <select className={fieldClass} value={form.inward_uom} onChange={(event) => setForm({ ...form, inward_uom: event.target.value })}>
+              {["PCS", "KG", "L", "BOX", "PKT", "SET", "PAIR", "ROLL", "MTR", "DRUM", "CAN", "BAG"].map((u) => (
+                <option key={u} value={u}>{u}</option>
+              ))}
+            </select>
+          </Field>
+          <Field label={`1 ${form.inward_uom} = ? ${form.uom}`}>
+            <input className={fieldClass} type="number" step="any" min="0.0001" disabled={sameUnit} value={sameUnit ? "1" : form.inward_to_base_factor} onChange={(event) => setForm({ ...form, inward_to_base_factor: event.target.value })} />
+          </Field>
+        </div>
+        <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-border bg-muted/30 p-3 text-[13px]">
+          <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[hsl(var(--primary))]" checked={form.qc_required} onChange={(event) => setForm({ ...form, qc_required: event.target.checked })} />
+          <span>
+            <strong className="font-semibold text-foreground">Require Incoming QC</strong>
+            <span className="block text-[12px] text-muted-foreground">Exempt by default for tools &amp; spares. Turn ON to hold GRNs for QC using the QC parameter set &amp; tolerances.</span>
+          </span>
+        </label>
+        <p className="text-[12.5px] text-muted-foreground">
+          Manage all spares in <Link href="/masters/spares" className="font-semibold text-primary hover:underline">Masters › Spares &amp; consumables</Link> or tools in <Link href="/masters/tools" className="font-semibold text-primary hover:underline">Masters › Physical tools</Link>.
+        </p>
       </div>
     </Sheet>
   )

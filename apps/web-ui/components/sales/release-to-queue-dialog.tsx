@@ -50,6 +50,8 @@ type ReleaseDraftRow = {
   blocker: string | null
   /** Optional yarn denier for this card (client 2026-11-21), printed in the job card header. */
   denier: string
+  /** Optional release remark printed in the Job Card REMARK box (handwritten space stays open). */
+  release_remark: string
 }
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`
@@ -105,6 +107,7 @@ function newRow(line: any, overrides: Partial<ReleaseDraftRow> = {}): ReleaseDra
     compatibility_warning: null,
     blocker: null,
     denier: "",
+    release_remark: "",
     ...overrides,
   }
 }
@@ -130,6 +133,7 @@ function buildReleaseRows(order: any, selectedLineIds: string[]) {
             // A lot saved before 28 Oct has no colour: the colour is picked here and recorded in sales
             // first (Release to queue resends the lot with it), then the job card is made.
             color_locked: Boolean(String(lot.parchment_color || "").trim()),
+            release_remark: String(lot.release_remark || ""),
           }),
         )
       }
@@ -325,6 +329,7 @@ export function ReleaseToQueueDialog({
           release_lot_id: row.release_lot_id,
           parchment_color: row.color || null,
           parchment_color_id: row.color_id || null,
+          release_remark: row.release_remark.trim() || null,
         })),
       })
       lots = Array.isArray(response?.data?.lots) ? response.data.lots : []
@@ -348,6 +353,7 @@ export function ReleaseToQueueDialog({
         product_code: row.product_code || null,
         parchment_color: row.color || null,
         denier: row.denier.trim() || null,
+        release_remark: row.release_remark.trim() || null,
       })),
     }
     const { pending: syncPending, error: syncError } = await runSync(syncPayload)
@@ -525,6 +531,19 @@ export function ReleaseToQueueDialog({
                           </select>
                         </label>
                       </div>
+                      <label className="mt-3 block space-y-1">
+                        <span className="text-[12px] font-medium text-muted-foreground">Remark for Job Card <span className="font-normal">(optional · prints in the top REMARK box with blank space kept for handwritten notes)</span></span>
+                        <input
+                          type="text"
+                          aria-label="Job card remark"
+                          maxLength={200}
+                          value={row.release_remark}
+                          placeholder="e.g. Urgent export lot, check edge polish, sample needed…"
+                          onChange={(event) => update(row.key, { release_remark: event.target.value })}
+                          className="h-10 w-full rounded-xl border border-border bg-card px-3 text-sm"
+                          data-testid={tid("release-remark")}
+                        />
+                      </label>
                       {row.compatibility_warning ? <p className="mt-2 text-xs text-signal-amber-ink">{row.compatibility_warning}</p> : null}
                       {problem && !(problem === MISSING_COLOUR && row.parchment_required) ? <p data-testid={tid("release-blocker")} className="mt-2 flex items-center gap-1.5 text-xs text-signal-amber-ink"><AlertTriangle className="h-3.5 w-3.5" />{problem}</p> : null}
                       {lastOfLine && row.mode === "new" ? (

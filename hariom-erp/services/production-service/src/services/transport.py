@@ -411,18 +411,23 @@ def vehicle_key_of(raw: Any) -> Optional[str]:
 
 # ── Trip numbers ────────────────────────────────────────────────────────────────────────────────
 def allocate_trip_no(db: Session, plant_id: str, on: date) -> str:
-    """TR/YY/NNNN per plant; YY is the financial year that starts on 1 April (TR/26/0001 from 1 Apr 2026).
-    One atomic upsert, so two seals at the same moment never get the same number."""
-    fy = fy_start_year(on)
-    seq = db.execute(
-        text(
-            "INSERT INTO transport_number_counters (plant_id, series, fy, last_seq) VALUES (:plant, 'TR', :fy, 1) "
-            "ON CONFLICT (plant_id, series, fy) DO UPDATE SET last_seq = transport_number_counters.last_seq + 1 "
-            "RETURNING last_seq"
-        ),
-        {"plant": str(plant_id), "fy": fy},
-    ).scalar_one()
-    return f"TR/{fy % 100:02d}/{int(seq):04d}"
+    """Allocate trip register number using plant TRANSPORT_TRIP number series (defaults to TR/YY/NNNN per FY)."""
+    from ..number_series import format_series_value, get_or_create_series, transport_period_bucket
+
+    cfg = get_or_create_series(db, str(plant_id), "TRANSPORT_TRIP")
+    bucket = transport_period_bucket(cfg.reset_period, on)
+    min_floor = max(int(cfg.next_number or 1) - 1, 0)
+    seq = int(
+        db.execute(
+            text(
+                "INSERT INTO transport_number_counters (plant_id, series, fy, last_seq) VALUES (:plant, 'TR', :fy, :start_seq) "
+                "ON CONFLICT (plant_id, series, fy) DO UPDATE SET last_seq = GREATEST(transport_number_counters.last_seq, :floor_seq) + 1 "
+                "RETURNING last_seq"
+            ),
+            {"plant": str(plant_id), "fy": bucket, "start_seq": min_floor + 1, "floor_seq": min_floor},
+        ).scalar_one()
+    )
+    return format_series_value(cfg, seq, on)
 
 
 # ── Masters ─────────────────────────────────────────────────────────────────────────────────────

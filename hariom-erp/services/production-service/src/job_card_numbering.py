@@ -53,8 +53,50 @@ def next_suffix(existing_numbers: Iterable[Optional[str]], root: str) -> str:
     raise ValueError("No job card suffix left for this family")
 
 
-def allocate_job_card_no(db: Session, moment: Optional[datetime] = None) -> str:
-    """Atomically reserve the next monthly number (safe under concurrent releases)."""
+def allocate_job_card_no(
+    db: Session,
+    moment: Optional[datetime] = None,
+    plant_id: Optional[str] = None,
+) -> str:
+    """Atomically reserve the next job card number using plant number-series settings.
+
+    Defaults to ``YY/MM/NN`` restarting monthly at 01, while honoring any custom prefix,
+    separator, date parts, padding, reset period, or starting sequence configured by Owner/Admin.
+    """
+    from .number_series import format_series_value, get_or_create_series, ist_today, period_key_for
+
+    day = ist_today(moment)
+    if plant_id:
+        cfg = get_or_create_series(db, str(plant_id), "JOB_CARD")
+        pkey = period_key_for(cfg.reset_period, day)
+        counter_key = pkey if cfg.reset_period == "MONTHLY" and not (cfg.prefix or "").strip() else f"{str(plant_id)}:{pkey}"
+        # Keep backward-compatible counter key when default plant or fresh series
+        min_floor = max(int(cfg.next_number or 1) - 1, 0)
+        seq = int(
+            db.execute(
+                text(
+                    "INSERT INTO job_card_number_counters (month_key, last_seq) VALUES (:key, :start_seq) "
+                    "ON CONFLICT (month_key) DO UPDATE SET last_seq = GREATEST(job_card_number_counters.last_seq, :floor_seq) + 1 "
+                    "RETURNING last_seq"
+                ),
+                {"key": counter_key, "start_seq": min_floor + 1, "floor_seq": min_floor},
+            ).scalar_one()
+        )
+        candidate = format_series_value(cfg, seq, day)
+        while db.execute(text("SELECT 1 FROM job_cards WHERE job_card_no = :no"), {"no": candidate}).first():
+            seq = int(
+                db.execute(
+                    text(
+                        "INSERT INTO job_card_number_counters (month_key, last_seq) VALUES (:key, :next_seq) "
+                        "ON CONFLICT (month_key) DO UPDATE SET last_seq = GREATEST(job_card_number_counters.last_seq, :cur_seq) + 1 "
+                        "RETURNING last_seq"
+                    ),
+                    {"key": counter_key, "next_seq": seq + 1, "cur_seq": seq},
+                ).scalar_one()
+            )
+            candidate = format_series_value(cfg, seq, day)
+        return candidate
+
     key = month_key(moment)
     seq = db.execute(
         text(

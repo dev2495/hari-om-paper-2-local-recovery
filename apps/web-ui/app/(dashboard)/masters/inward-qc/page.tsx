@@ -12,7 +12,7 @@ import { ErrorState, LoadingState } from "@/components/workspace/query-state"
 import { RoleGate } from "@/components/workspace/role-gate"
 import { ReasonPicker, useReasonChoice } from "@/components/reasons"
 import { useAdhesives, usePapers, useParchments } from "@/hooks/use-master-data"
-import { useQualityStandardTolerances, useSaveQualityStandardItem, useSaveQualityStandardTolerances } from "@/hooks/use-inventory"
+import { useQualityStandardTolerances, useSaveQualityStandardItem, useSaveQualityStandardTolerances, useUpdateItem } from "@/hooks/use-inventory"
 import { cn } from "@/lib/utils"
 
 type Scope = { scope: "TYPE" | "GROUP" | "SUBGROUP" | "ITEM"; key: string; label: string }
@@ -64,6 +64,7 @@ function ToleranceWorkspace() {
   const parchments = useParchments({ include_inactive: true })
   const saveBands = useSaveQualityStandardTolerances()
   const saveItem = useSaveQualityStandardItem()
+  const updateItem = useUpdateItem()
   const [selected, setSelected] = useState<Scope>({ scope: "TYPE", key: "", label: `All ${meta.label.toLowerCase()}` })
   const [lines, setLines] = useState<Record<string, Line>>({})
   const [nominals, setNominals] = useState<Record<string, string>>({})
@@ -273,6 +274,40 @@ function ToleranceWorkspace() {
                   </Field>
                 ) : null}
                 {master ? <p className="text-[12px] text-muted-foreground sm:col-span-2">Nominal values from the {master.source}: {Object.entries(master.values).map(([code, value]) => `${parameters.find((p) => p.parameter_key === code)?.label || code} ${value}`).join(" · ") || "none"}.</p> : null}
+                {(materialType === "TOOL" || materialType === "OTHER") ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 sm:col-span-2">
+                    <div className="text-[12.5px]">
+                      <span className="font-semibold text-foreground">
+                        Incoming QC status:{" "}
+                        {selectedItem.effective_qc_required ? "QC Required (held at GRN)" : "QC Exempt (auto-unrestricted at GRN)"}
+                      </span>
+                      <span className="block text-[11.5px] text-muted-foreground">
+                        Base UOM: {selectedItem.uom || "PCS"}
+                        {selectedItem.inward_uom && selectedItem.inward_uom !== selectedItem.uom
+                          ? ` · Inward: 1 ${selectedItem.inward_uom} = ${selectedItem.inward_to_base_factor || 1} ${selectedItem.uom}`
+                          : ""}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={updateItem.isPending}
+                      onClick={async () => {
+                        setError(""); setNotice("")
+                        const nextReq = !selectedItem.effective_qc_required
+                        try {
+                          await updateItem.mutateAsync({ id: selectedItem.id, data: { qc_required: nextReq } })
+                          await data.refetch()
+                          setNotice(nextReq ? `${selectedItem.item_code} now requires Incoming QC.` : `${selectedItem.item_code} is now exempt from Incoming QC.`)
+                        } catch (err: any) {
+                          setError(errorText(err))
+                        }
+                      }}
+                      className="erp-btn-secondary !h-8 text-xs"
+                    >
+                      {selectedItem.effective_qc_required ? "Switch to QC Exempt" : "Enable Incoming QC"}
+                    </button>
+                  </div>
+                ) : null}
               </div>
             ) : null}
 

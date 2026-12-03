@@ -567,6 +567,8 @@ export const productionApi = {
 const onPlant = (plantId?: string | null) => (plantId ? { headers: { "X-Plant-ID": String(plantId) } } : undefined)
 
 export const inventoryApi = {
+  getPackingSettings: (plantId?: string | null) => api.get("/api/inventory/packing-settings", onPlant(plantId)),
+  savePackingSettings: (data: { packing_auto_consume: boolean }, plantId?: string | null) => api.put("/api/inventory/packing-settings", data, onPlant(plantId)),
   getItems: () => api.get("/api/inventory/items"),
   /** Create the stock item for every master that has none (safe to repeat; never changes items). */
   syncMasterItems: () => api.post("/api/inventory/items/sync-masters", {}),
@@ -637,6 +639,20 @@ export const inventoryApi = {
   getReels: (params?: any) => api.get("/api/inventory/reels", { params }),
   getReel: (id: string) => api.get(`/api/inventory/reels/${id}`),
   createReelScan: (id: string, data: any) => api.post(`/api/inventory/reels/${id}/scan`, data),
+  getAdhesiveBarrelTypes: (params?: { supplier_id?: string; include_inactive?: boolean }, plantId?: string) =>
+    api.get("/api/inventory/adhesive-barrels/types", { params, ...withPlantHeader(plantId) }),
+  createAdhesiveBarrelType: (data: any, plantId?: string) =>
+    api.post("/api/inventory/adhesive-barrels/types", data, withPlantHeader(plantId)),
+  updateAdhesiveBarrelType: (id: string, data: any, plantId?: string) =>
+    api.put(`/api/inventory/adhesive-barrels/types/${id}`, data, withPlantHeader(plantId)),
+  disableAdhesiveBarrelType: (id: string, plantId?: string) =>
+    api.delete(`/api/inventory/adhesive-barrels/types/${id}`, withPlantHeader(plantId)),
+  getAdhesiveEmptyWeights: (params?: { month?: string; supplier_id?: string; include_inactive?: boolean }, plantId?: string) =>
+    api.get("/api/inventory/adhesive-barrels/empty-weights", { params, ...withPlantHeader(plantId) }),
+  upsertAdhesiveEmptyWeight: (data: any, plantId?: string) =>
+    api.put("/api/inventory/adhesive-barrels/empty-weights", data, withPlantHeader(plantId)),
+  getAdhesiveEmptyWeightHistory: (barrelTypeId: string, plantId?: string) =>
+    api.get(`/api/inventory/adhesive-barrels/empty-weights/history/${barrelTypeId}`, withPlantHeader(plantId)),
   getReelScans: (id: string, params?: any) => api.get(`/api/inventory/reels/${id}/scans`, { params }),
   getBatchLabel: (id: string) => api.get(`/api/inventory/labels/batches/${encodeURIComponent(id)}`),
   getReelLabel: (id: string) => api.get(`/api/inventory/labels/reels/${encodeURIComponent(id)}`),
@@ -783,4 +799,273 @@ export const dispatchApi = {
   /** Every sealed challan of a card (a box card can ship in several), oldest first. */
   getSealedByJob: (jobCardId: string, plantId?: string) => api.get(`/api/dispatch/by-job/${jobCardId}/sealed`, withPlantHeader(plantId)),
   createOrUpdateDispatch: (data: any, plantId?: string) => api.post("/api/dispatch", data, withPlantHeader(plantId)),
+}
+
+export type NumberSeriesItem = {
+  series_key: string
+  service: "sales" | "production" | "inventory"
+  label: string
+  group_name: string
+  description: string
+  prefix: string
+  separator: string
+  reset_period: "MONTHLY" | "FINANCIAL_YEAR" | "YEARLY" | "DAILY" | "CONTINUOUS"
+  include_year: boolean
+  include_month: boolean
+  include_day: boolean
+  padding: number
+  next_number: number
+  preview: string
+  updated_by?: string | null
+  updated_at?: string | null
+  version: number
+}
+
+export const numberSeriesApi = {
+  list: (plantId?: string) => api.get<{ items: NumberSeriesItem[] }>("/api/system/number-series", withPlantHeader(plantId)),
+  update: (
+    seriesKey: string,
+    data: {
+      prefix: string
+      separator: string
+      reset_period: string
+      include_year: boolean
+      include_month: boolean
+      include_day: boolean
+      padding: number
+      next_number?: number
+    },
+    plantId?: string,
+  ) => api.put<NumberSeriesItem>(`/api/system/number-series/${encodeURIComponent(seriesKey)}`, data, withPlantHeader(plantId)),
+}
+
+export type WipStageRow = {
+  stage_key: "WINDER_TO_OVEN" | "OVEN_TO_PROCESS" | "PROCESS_UNBOXED"
+  label: string
+  bamboos: number
+  pcs: number
+  weight_kg: number
+  est_value_inr: number
+  card_count: number
+}
+
+export type WipCardRow = {
+  job_card_id: string
+  job_card_no: string
+  customer_name: string
+  product_code: string
+  size_label: string
+  colour: string
+  current_stage: string
+  status: string
+  released_qty: number
+  pcs_per_bamboo: number
+  tube_weight_g: number
+  produced_winder_bamboos: number
+  produced_oven_bamboos: number
+  produced_process_pcs: number
+  boxed_fg_pcs: number
+  winder_wip_bamboos: number
+  winder_wip_pcs: number
+  winder_wip_kg: number
+  winder_wip_value_inr: number
+  oven_wip_bamboos: number
+  oven_wip_pcs: number
+  oven_wip_kg: number
+  oven_wip_value_inr: number
+  process_unboxed_pcs: number
+  process_unboxed_kg: number
+  process_unboxed_value_inr: number
+  stuck_bamboos: number
+  stuck_pcs: number
+  stuck_kg: number
+  est_wip_value_inr: number
+  cost_per_pc_inr?: number
+  cost_basis: string
+  age_days: number
+}
+
+export type WipSummaryResponse = {
+  generated_at: string
+  rm_rates_available?: boolean
+  totals: {
+    cards_with_wip: number
+    total_stuck_pcs: number
+    total_stuck_bamboos: number
+    total_stuck_kg: number
+    total_est_value_inr: number
+  }
+  stages: WipStageRow[]
+  cards: WipCardRow[]
+}
+
+export type FgAuditSessionSummary = {
+  id: string
+  audit_no: string
+  audit_month: string
+  status: "OPEN" | "COMPLETED" | "CANCELLED"
+  expected_boxes: number
+  expected_pcs: number
+  expected_weight_kg: number
+  verified_boxes: number
+  verified_pcs: number
+  verified_pct: number
+  missing_boxes: number
+  missing_pcs: number
+  unexpected_scans: number
+  reconciled_count: number
+  notes?: string | null
+  started_by?: string | null
+  started_at?: string | null
+  completed_by?: string | null
+  completed_at?: string | null
+}
+
+export type FgAuditExpectedRow = {
+  box_id: string
+  box_code: string
+  seq_no: number
+  is_part: boolean
+  qty: number
+  weight_kg: number
+  job_card_id: string
+  job_card_no?: string | null
+  customer_name: string
+  product_code?: string | null
+  colour: string
+  size_label: string
+  packed_at?: string | null
+  qc_flagged: boolean
+  state: "VERIFIED" | "MISSING" | "RECONCILED"
+  verified: boolean
+  scanned_by?: string | null
+  scanned_at?: string | null
+  reconciled: boolean
+  reconcile_action?: string | null
+  reconcile_label?: string | null
+  reconcile_note?: string | null
+  reconciled_by?: string | null
+  reconciled_at?: string | null
+}
+
+export type FgAuditScanRow = {
+  id: string
+  box_id?: string | null
+  box_code: string
+  job_card_no?: string | null
+  customer_name?: string | null
+  product_code?: string | null
+  qty: number
+  weight_kg: number
+  result: string
+  scanned_by?: string | null
+  scanned_at?: string | null
+  reconciled: boolean
+  reconcile_action?: string | null
+  reconcile_note?: string | null
+  reconciled_by?: string | null
+  reconciled_at?: string | null
+}
+
+export type FgAuditDetail = FgAuditSessionSummary & {
+  unreconciled_missing: number
+  unreconciled_exceptions: number
+  expected_rows: FgAuditExpectedRow[]
+  exception_scans: FgAuditScanRow[]
+  recent_scans: FgAuditScanRow[]
+  by_job_card: Array<{
+    job_card_id?: string | null
+    job_card_no: string
+    customer_name: string
+    product_code: string
+    colour: string
+    size_label: string
+    expected_boxes: number
+    expected_pcs: number
+    expected_weight_kg: number
+    verified_boxes: number
+    missing_boxes: number
+    reconciled_boxes: number
+  }>
+  reconcile_actions: {
+    missing: Array<{ code: string; label: string }>
+    exception: Array<{ code: string; label: string }>
+  }
+}
+
+export type FgAuditLedgerRow = {
+  id: string
+  session_id: string
+  audit_no: string
+  audit_month: string
+  entry_type: string
+  box_id?: string | null
+  box_code?: string | null
+  job_card_no?: string | null
+  customer_name?: string | null
+  product_code?: string | null
+  delta_boxes: number
+  delta_pcs: number
+  delta_weight_kg: number
+  reconcile_action?: string | null
+  reconcile_label?: string | null
+  reason_note?: string | null
+  actor?: string | null
+  occurred_at?: string | null
+}
+
+export const fgAuditApi = {
+  getWipSummary: (plantId?: string) =>
+    api.get<WipSummaryResponse>("/api/production/wip-summary", withPlantHeader(plantId)),
+  listAudits: (plantId?: string) =>
+    api.get<{
+      live_packed_boxes: number
+      live_packed_pcs: number
+      open_session: FgAuditSessionSummary | null
+      sessions: FgAuditSessionSummary[]
+    }>("/api/production/fg-audits", withPlantHeader(plantId)),
+  startAudit: (data: { audit_month?: string; notes?: string }, plantId?: string) =>
+    api.post<FgAuditDetail>("/api/production/fg-audits", data, withPlantHeader(plantId)),
+  getAudit: (sessionId: string, plantId?: string) =>
+    api.get<FgAuditDetail>(`/api/production/fg-audits/${encodeURIComponent(sessionId)}`, withPlantHeader(plantId)),
+  scanBox: (sessionId: string, code: string, plantId?: string) =>
+    api.post<{ result: string; box_code: string; message: string; session: FgAuditDetail }>(
+      `/api/production/fg-audits/${encodeURIComponent(sessionId)}/scan`,
+      { code },
+      withPlantHeader(plantId),
+    ),
+  reconcileItem: (
+    sessionId: string,
+    data: { target_type: "MISSING_BOX" | "EXCEPTION_SCAN"; box_code?: string; scan_id?: string; action: string; note: string },
+    plantId?: string,
+  ) =>
+    api.post<FgAuditDetail>(
+      `/api/production/fg-audits/${encodeURIComponent(sessionId)}/reconcile`,
+      data,
+      withPlantHeader(plantId),
+    ),
+  completeAudit: (sessionId: string, notes?: string, plantId?: string) =>
+    api.post<FgAuditDetail>(
+      `/api/production/fg-audits/${encodeURIComponent(sessionId)}/complete`,
+      { notes },
+      withPlantHeader(plantId),
+    ),
+  cancelAudit: (sessionId: string, plantId?: string) =>
+    api.post<FgAuditSessionSummary>(
+      `/api/production/fg-audits/${encodeURIComponent(sessionId)}/cancel`,
+      {},
+      withPlantHeader(plantId),
+    ),
+  listLedger: (params?: { month?: string; entry_type?: string; q?: string; limit?: number }, plantId?: string) =>
+    api.get<{
+      summary: {
+        total_entries: number
+        audits_signed_off: number
+        reconciled_boxes: number
+        net_delta_boxes: number
+        net_delta_pcs: number
+        net_delta_weight_kg: number
+      }
+      items: FgAuditLedgerRow[]
+    }>("/api/production/fg-audits/ledger", { ...withPlantHeader(plantId), params }),
 }

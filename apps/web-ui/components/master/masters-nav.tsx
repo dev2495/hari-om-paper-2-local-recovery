@@ -18,6 +18,7 @@ export const MASTER_GROUPS = [
       { href: "/masters/tube-sizes", label: "Tube sizes" },
       { href: "/masters/mandrels", label: "Mandrels" },
       { href: "/masters/tools", label: "Physical tools" },
+      { href: "/masters/spares", label: "Spares & consumables" },
     ],
   },
   {

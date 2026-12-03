@@ -139,8 +139,8 @@ def _get_fadda_or_404(db: Session, plant_values: list[str], fadda_id: uuid.UUID)
     return model
 
 
-# Stock unit of each packaging kind (bff master_items creates the stock items with these units).
-PACKAGING_STOCK_UNIT = {"BOX": "PCS", "PLASTIC": "KG", "FADDA": "PCS"}
+# Stock unit of each packaging kind: Box is stocked in PCS; Plastic, Fadda and all other packing items in KG.
+PACKAGING_STOCK_UNIT = {"BOX": "PCS", "PLASTIC": "KG", "FADDA": "KG"}
 
 
 def _packaging_rows(db: Session, plant_scope: dict, include_inactive: bool) -> list[dict]:

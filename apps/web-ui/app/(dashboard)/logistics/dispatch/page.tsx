@@ -330,6 +330,14 @@ function DispatchRegister() {
                     <h1 className="text-[22px] font-semibold tracking-tight text-foreground">Dispatch register</h1>
                     <p className="text-[13.5px] text-muted-foreground">Packed job cards, their challans and gate state. Sealing a challan takes the pieces out of stock and counts them as dispatched on the order.</p>
                 </div>
+                <div className="flex flex-wrap items-center gap-2">
+                    <Button asChild variant="outline" className="h-10 gap-2 border-emerald-300 bg-emerald-50/70 text-emerald-950 hover:bg-emerald-100/80 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100">
+                        <Link href="/logistics/dispatch/fg-audit">
+                            <ClipboardCheck className="h-4 w-4" />
+                            FG Box Audit &amp; Ledger
+                        </Link>
+                    </Button>
+                </div>
             </header>
 
             <div className="grid grid-cols-2 gap-2 lg:grid-cols-5" role="group" aria-label="Quick filters">

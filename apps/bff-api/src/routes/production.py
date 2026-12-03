@@ -57,6 +57,11 @@ async def job_card_denier(card_id: str, request: Request, token: str = Depends(g
     return await proxy_to_service(PRODUCTION_SERVICE_URL, f"/job-cards/{card_id}/denier", request, token)
 
 
+@router.put("/job-cards/{card_id}/remark")
+async def job_card_remark(card_id: str, request: Request, token: str = Depends(get_token)):
+    return await proxy_to_service(PRODUCTION_SERVICE_URL, f"/job-cards/{card_id}/remark", request, token)
+
+
 @router.get("/boxes/by-code/{box_code}")
 async def box_by_code(box_code: str, request: Request, token: str = Depends(get_token)):
     """The box page behind a box label's QR code."""
@@ -808,3 +813,128 @@ async def get_data_entry_lag(request: Request, token: str = Depends(get_token)):
 async def employee_performance(request: Request, token: str = Depends(get_token)):
     """Per operator: runs, made, good, rejected, reject %, flagged QC readings, shifts (owner decision 7)."""
     return await proxy_to_service(PRODUCTION_SERVICE_URL, "/reports/employees", request, token)
+
+
+# ── FG Box QR Audit & Separate FG Audit Ledger ─────────────────────────────────────────────────
+@router.api_route("/fg-audits", methods=["GET", "POST"])
+async def fg_audits_root(request: Request, token: str = Depends(get_token)):
+    return await proxy_to_service(PRODUCTION_SERVICE_URL, "/production/fg-audits", request, token)
+
+
+@router.api_route("/fg-audits/{path:path}", methods=["GET", "POST"])
+async def fg_audits_subpath(path: str, request: Request, token: str = Depends(get_token)):
+    return await proxy_to_service(PRODUCTION_SERVICE_URL, f"/production/fg-audits/{path}", request, token)
+
+
+# ── Read-Only Floor WIP Snapshot (Kgs + Live RM-Cost ₹ Valuation) ──────────────────────────────
+@router.get("/wip-summary")
+async def wip_summary_valued(request: Request, token: str = Depends(get_token)):
+    """Read-only Floor WIP snapshot enriched with live RM standard/avg unit costs (₹/kg)."""
+    import asyncio
+    import httpx
+
+    inventory_url = os.getenv("INVENTORY_SERVICE_URL", "http://127.0.0.1:18005")
+    headers = {"Authorization": f"Bearer {token}"}
+    plant_id = request.headers.get("X-Plant-ID")
+    if plant_id:
+        headers["X-Plant-ID"] = plant_id
+
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        wip_resp, items_resp = await asyncio.gather(
+            client.get(f"{PRODUCTION_SERVICE_URL}/production/wip-summary", headers=headers),
+            client.get(f"{inventory_url}/items/", headers=headers),
+            return_exceptions=True,
+        )
+
+    if isinstance(wip_resp, Exception):
+        return JSONResponse(status_code=502, content={"detail": f"Production service error: {wip_resp}"})
+    if wip_resp.status_code != 200:
+        try:
+            err_body = wip_resp.json()
+        except Exception:
+            err_body = {"detail": wip_resp.text}
+        return JSONResponse(status_code=wip_resp.status_code, content=err_body)
+
+    data = wip_resp.json()
+
+    # Build live RM cost index (₹/kg) by exact code, uppercase name fragment, and category average fallback
+    cost_by_code: dict[str, float] = {}
+    cat_costs: dict[str, list[float]] = {"RAW_PAPER": [], "ADHESIVE": [], "PARCHMENT": []}
+    if not isinstance(items_resp, Exception) and items_resp.status_code == 200:
+        raw_items = items_resp.json()
+        item_list = raw_items if isinstance(raw_items, list) else (raw_items.get("items") or [])
+        for it in item_list:
+            rate = float(it.get("unit_cost") or 0.0)
+            if rate <= 0:
+                continue
+            code = str(it.get("item_code") or "").strip().upper()
+            itype = str(it.get("type") or "").strip().upper()
+            if code:
+                cost_by_code[code] = rate
+            if itype in cat_costs:
+                cat_costs[itype].append(rate)
+
+    cat_avg: dict[str, float] = {
+        k: (sum(vals) / len(vals) if vals else 0.0) for k, vals in cat_costs.items()
+    }
+    overall_rm_avg = (
+        sum(cat_avg[k] for k in ("RAW_PAPER", "ADHESIVE", "PARCHMENT") if cat_avg[k] > 0)
+        / max(1, sum(1 for k in ("RAW_PAPER", "ADHESIVE", "PARCHMENT") if cat_avg[k] > 0))
+    )
+
+    stage_val = {"WINDER_TO_OVEN": 0.0, "OVEN_TO_PROCESS": 0.0, "PROCESS_UNBOXED": 0.0}
+    total_val = 0.0
+
+    for card in data.get("cards") or []:
+        bom_rows = card.pop("bom_materials_per_bamboo", None) or []
+        pcs_per_b = max(int(card.get("pcs_per_bamboo") or 1), 1)
+        exact_hits = 0
+        bom_cost_per_bamboo = 0.0
+        for row in bom_rows:
+            kg = float(row.get("kg_per_bamboo") or 0.0)
+            if kg <= 0:
+                continue
+            code = str(row.get("code") or "").strip().upper()
+            cat = str(row.get("category") or "RAW_PAPER").upper()
+            rate = cost_by_code.get(code, 0.0)
+            if rate > 0:
+                exact_hits += 1
+            else:
+                rate = cat_avg.get(cat, 0.0) or overall_rm_avg
+            bom_cost_per_bamboo += kg * rate
+
+        if bom_cost_per_bamboo > 0:
+            cost_per_pc = bom_cost_per_bamboo / pcs_per_b
+            basis = "EXACT_RM_COST" if exact_hits == len(bom_rows) else "BLENDED_RM_COST"
+        else:
+            tube_kg = float(card.get("tube_weight_g") or 0.0) / 1000.0
+            paper_avg = cat_avg.get("RAW_PAPER") or overall_rm_avg
+            cost_per_pc = tube_kg * paper_avg
+            basis = "CATEGORY_AVG_RM_COST" if paper_avg > 0 else "NO_RM_COST_SET"
+
+        w_val = round(float(card.get("winder_wip_pcs") or 0) * cost_per_pc, 2)
+        o_val = round(float(card.get("oven_wip_pcs") or 0) * cost_per_pc, 2)
+        p_val = round(float(card.get("process_unboxed_pcs") or 0) * cost_per_pc, 2)
+        c_val = round(w_val + o_val + p_val, 2)
+
+        card["winder_wip_value_inr"] = w_val
+        card["oven_wip_value_inr"] = o_val
+        card["process_unboxed_value_inr"] = p_val
+        card["est_wip_value_inr"] = c_val
+        card["cost_per_pc_inr"] = round(cost_per_pc, 4)
+        card["cost_basis"] = basis
+
+        stage_val["WINDER_TO_OVEN"] = round(stage_val["WINDER_TO_OVEN"] + w_val, 2)
+        stage_val["OVEN_TO_PROCESS"] = round(stage_val["OVEN_TO_PROCESS"] + o_val, 2)
+        stage_val["PROCESS_UNBOXED"] = round(stage_val["PROCESS_UNBOXED"] + p_val, 2)
+        total_val = round(total_val + c_val, 2)
+
+    for stg in data.get("stages") or []:
+        sk = stg.get("stage_key")
+        if sk in stage_val:
+            stg["est_value_inr"] = stage_val[sk]
+
+    if "totals" in data:
+        data["totals"]["total_est_value_inr"] = total_val
+    data["rm_rates_available"] = bool(cost_by_code)
+    return data

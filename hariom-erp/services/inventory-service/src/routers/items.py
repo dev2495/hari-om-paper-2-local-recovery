@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from datetime import date, datetime
 import uuid
 from ..database import get_db
-from ..models import InventoryQualityTemplate, ItemMaster, ItemType, TrackingMode
+from ..models import InventoryQualityTemplate, ItemMaster, ItemType, StockTransaction, TrackingMode
 from ..utils.audit_client import emit_audit_event
 from ..utils.auth import get_current_plant, get_current_plant_scope, get_current_user, require_role
 from ..quality_standards import materialize_item
@@ -17,11 +17,22 @@ _audit_logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/items", tags=["items"])
 
+VALID_INWARD_UOMS = {"KG", "PCS", "L", "BOX", "PKT", "SET", "PAIR", "ROLL", "MTR", "DRUM", "CAN", "BAG"}
+
+
 def _validate_material_unit(material_type, uom, density):
     if material_type in {"RAW_PAPER", "PARCHMENT"} and uom != "KG":
         raise HTTPException(422, "Paper and parchment stock must use KG")
-    if uom == "L" and (material_type != "ADHESIVE" or density is None or float(density) <= 0):
-        raise HTTPException(422, "Litre stock requires an adhesive material and a positive kg/litre density for BOM conversion")
+    if uom == "L" and material_type == "ADHESIVE" and (density is None or float(density) <= 0):
+        raise HTTPException(422, "Litre stock for adhesive requires a positive kg/litre density for BOM conversion")
+    if uom == "L" and material_type not in {"ADHESIVE", "OTHER"}:
+        raise HTTPException(422, "Litre stock is supported for adhesive and spares/consumables (OTHER) items only")
+
+
+def _effective_qc_required(item_type: str, qc_required: Optional[bool]) -> bool:
+    if qc_required is not None:
+        return bool(qc_required)
+    return str(item_type or "").strip().upper() not in {"TOOL", "OTHER"}
 
 
 # Pydantic schemas
@@ -30,13 +41,28 @@ class ItemCreate(BaseModel):
     name: str
     type: str  # RAW_PAPER, ADHESIVE, PARCHMENT, FINISHED_GOOD, PACKAGING, TOOL, OTHER
     tracking_mode: str | None = None  # REEL, BULK
-    uom: str   # KG, PCS
+    uom: str   # KG, PCS, L
+    inward_uom: Optional[str] = None
+    inward_to_base_factor: Optional[float] = Field(default=1.0, gt=0, allow_inf_nan=False)
+    qc_required: Optional[bool] = None
+    material_group: Optional[str] = Field(default=None, max_length=120)
+    material_subgroup: Optional[str] = Field(default=None, max_length=120)
     density_kg_per_litre: Optional[float] = Field(default=None, gt=0, allow_inf_nan=False)
     unit_cost: float | None = None
     cost_source: str | None = None
     reorder_level: float | None = 0
     safety_stock: float | None = 0
     lead_time_days: float | None = 0
+
+    @field_validator("inward_uom")
+    @classmethod
+    def validate_inward_uom(cls, value: Optional[str]):
+        if value is None or not str(value).strip():
+            return None
+        normalized = str(value).strip().upper()
+        if normalized not in VALID_INWARD_UOMS:
+            raise ValueError(f"inward_uom must be one of {', '.join(sorted(VALID_INWARD_UOMS))}")
+        return normalized
 
     @field_validator("unit_cost")
     @classmethod
@@ -95,6 +121,9 @@ class ItemResponse(BaseModel):
     type: str
     tracking_mode: str
     uom: str
+    inward_uom: Optional[str] = None
+    inward_to_base_factor: Optional[float] = 1.0
+    qc_required: Optional[bool] = None
     density_kg_per_litre: Optional[float] = Field(default=None, gt=0, allow_inf_nan=False)
     unit_cost: float | None = None
     cost_source: str | None = None
@@ -123,6 +152,11 @@ class ItemUpdate(BaseModel):
     type: Optional[str] = None
     tracking_mode: Optional[str] = None
     uom: Optional[str] = None
+    inward_uom: Optional[str] = None
+    inward_to_base_factor: Optional[float] = Field(default=None, gt=0, allow_inf_nan=False)
+    qc_required: Optional[bool] = None
+    material_group: Optional[str] = Field(default=None, max_length=120)
+    material_subgroup: Optional[str] = Field(default=None, max_length=120)
     density_kg_per_litre: Optional[float] = Field(default=None, gt=0, allow_inf_nan=False)
     unit_cost: Optional[float] = None
     cost_source: Optional[str] = None
@@ -130,6 +164,16 @@ class ItemUpdate(BaseModel):
     safety_stock: Optional[float] = None
     lead_time_days: Optional[float] = None
     active: Optional[str] = None
+
+    @field_validator("inward_uom")
+    @classmethod
+    def validate_update_inward_uom(cls, value: Optional[str]):
+        if value is None or not str(value).strip():
+            return None
+        normalized = str(value).strip().upper()
+        if normalized not in VALID_INWARD_UOMS:
+            raise ValueError(f"inward_uom must be one of {', '.join(sorted(VALID_INWARD_UOMS))}")
+        return normalized
 
     @field_validator("unit_cost", "reorder_level", "safety_stock", "lead_time_days")
     @classmethod
@@ -231,18 +275,28 @@ def create_item(
     payload = item.model_dump()
     item_type = payload["type"]
     tracking_mode = payload.get("tracking_mode") or (
-        TrackingMode.REEL.value if item_type in {ItemType.RAW_PAPER.value, ItemType.PARCHMENT.value} else TrackingMode.BULK.value
+        TrackingMode.REEL.value if item_type == ItemType.RAW_PAPER.value else TrackingMode.BULK.value
     )
     if item_type not in {ItemType.RAW_PAPER.value, ItemType.PARCHMENT.value} and tracking_mode == TrackingMode.REEL.value:
-        raise HTTPException(status_code=400, detail="Only paper or parchment items can use physical reel/coil tracking")
+        raise HTTPException(status_code=400, detail="Only paper items can use physical reel/coil tracking")
 
     _validate_material_unit(item_type, payload["uom"], payload.get("density_kg_per_litre"))
+    resolved_inward_uom = payload.get("inward_uom") or payload["uom"]
+    resolved_factor = float(payload.get("inward_to_base_factor") or 1.0)
+    if resolved_inward_uom == payload["uom"]:
+        resolved_factor = 1.0
+    resolved_qc_req = _effective_qc_required(item_type, payload.get("qc_required"))
     db_item = ItemMaster(
         item_code=payload["item_code"],
         name=payload["name"],
         type=item_type,
         tracking_mode=tracking_mode,
         uom=payload["uom"],
+        inward_uom=resolved_inward_uom,
+        inward_to_base_factor=resolved_factor,
+        qc_required=resolved_qc_req,
+        material_group=(payload.get("material_group") or "").strip() or None,
+        material_subgroup=(payload.get("material_subgroup") or "").strip() or None,
         density_kg_per_litre=payload.get("density_kg_per_litre"),
         unit_cost=payload.get("unit_cost"),
         cost_source=payload.get("cost_source"),
@@ -320,6 +374,11 @@ def update_item(
         "type",
         "tracking_mode",
         "uom",
+        "inward_uom",
+        "inward_to_base_factor",
+        "qc_required",
+        "material_group",
+        "material_subgroup",
         "density_kg_per_litre",
         "unit_cost",
         "cost_source",
@@ -331,9 +390,11 @@ def update_item(
         if field in payload:
             setattr(db_item, field, payload[field])
             changed_fields.append(field)
-    if "type" in changed_fields:
+    if (db_item.inward_uom or next_uom) == next_uom:
+        db_item.inward_to_base_factor = 1.0
+    if "type" in changed_fields or "qc_required" in changed_fields or "material_group" in changed_fields:
         db.flush()
-        materialize_item(db, db_item, actor=current_user.get("sub") or "standards", reason="Material type changed")
+        materialize_item(db, db_item, actor=current_user.get("sub") or "standards", reason="Material settings updated")
 
     db.commit()
     db.refresh(db_item)
@@ -367,8 +428,11 @@ class MasterItemLine(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     type: str
     uom: str = "KG"
+    inward_uom: Optional[str] = None
+    inward_to_base_factor: Optional[float] = Field(default=1.0, gt=0)
+    qc_required: Optional[bool] = None
     # The master's own values for inward QC (paper GSM, BF, thickness...) and its group (variety).
-    nominals: Optional[dict[str, Optional[float]]] = None
+    nominals: Optional[dict[str, Optional[Any]]] = None
     group: Optional[str] = Field(default=None, max_length=120)
 
     @field_validator("type")
@@ -383,8 +447,8 @@ class MasterItemLine(BaseModel):
     @classmethod
     def _uom(cls, value: str) -> str:
         normalized = value.strip().upper()
-        if normalized not in {"KG", "PCS"}:
-            raise ValueError("uom must be KG or PCS")
+        if normalized not in {"KG", "PCS", "L"}:
+            raise ValueError("uom must be KG, L or PCS")
         return normalized
 
 
@@ -430,9 +494,26 @@ def sync_items_from_masters(
             # typed in Masters for checks the master has no field for are kept. A group set in
             # Masters is never replaced.
             nominals = dict(current.qc_nominals or {}) if isinstance(current.qc_nominals, dict) else {}
-            merged = {**nominals, **{k: float(v) for k, v in (line.nominals or {}).items() if v is not None and float(v) > 0}}
+            incoming_nominals = {
+                k: (float(v) if isinstance(v, (int, float)) else v)
+                for k, v in (line.nominals or {}).items()
+                if v is not None and (not isinstance(v, (int, float)) or float(v) > 0)
+            }
+            merged = {**nominals, **incoming_nominals}
             group_changed = bool(line.group and not (current.material_group or "").strip())
-            if merged != nominals or group_changed:
+            # Migrate legacy REEL parchment to BULK and legacy PCS Fadda to KG when safe (no conflicting stock).
+            mode_migrated = False
+            if current_type == "PARCHMENT" and str(getattr(current.tracking_mode, "value", current.tracking_mode)) == TrackingMode.REEL.value:
+                current.tracking_mode = TrackingMode.BULK
+                mode_migrated = True
+            uom_migrated = False
+            current_uom = str(getattr(current.uom, "value", current.uom)).upper()
+            if current_type == "PACKAGING" and line.uom and line.uom.upper() != current_uom:
+                has_tx = db.query(StockTransaction.id).filter(StockTransaction.item_id == current.id).first() is not None
+                if not has_tx:
+                    current.uom = line.uom.upper()
+                    uom_migrated = True
+            if merged != nominals or group_changed or mode_migrated or uom_migrated:
                 current.qc_nominals = merged
                 if group_changed:
                     current.material_group = line.group.strip()
@@ -441,14 +522,25 @@ def sync_items_from_masters(
                 refreshed += 1
             continue
         uom = "KG" if line.type in {"RAW_PAPER", "PARCHMENT"} else line.uom
+        inward_u = (line.inward_uom or uom).strip().upper()
+        inward_f = float(line.inward_to_base_factor or 1.0) if inward_u != uom else 1.0
+        qc_req = _effective_qc_required(line.type, line.qc_required)
+        clean_nominals = {
+            k: (float(v) if isinstance(v, (int, float)) else v)
+            for k, v in (line.nominals or {}).items()
+            if v is not None and (not isinstance(v, (int, float)) or float(v) > 0)
+        } or None
         item = ItemMaster(
             item_code=code,
             name=line.name.strip(),
             type=line.type,
-            tracking_mode=TrackingMode.REEL.value if line.type in {"RAW_PAPER", "PARCHMENT"} else TrackingMode.BULK.value,
+            tracking_mode=TrackingMode.REEL.value if line.type == "RAW_PAPER" else TrackingMode.BULK.value,
             uom=uom,
+            inward_uom=inward_u,
+            inward_to_base_factor=inward_f,
+            qc_required=qc_req,
             plant_id=plant_id,
-            qc_nominals={k: float(v) for k, v in (line.nominals or {}).items() if v is not None and float(v) > 0} or None,
+            qc_nominals=clean_nominals,
             material_group=(line.group or "").strip() or None,
         )
         db.add(item)

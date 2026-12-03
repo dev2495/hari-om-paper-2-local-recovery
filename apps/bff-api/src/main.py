@@ -302,6 +302,8 @@ app.include_router(_stock_register_balances.router, prefix="/api/inventory", tag
 from src.routes import analytics_r4 as _analytics_r4  # noqa: E402
 app.include_router(_analytics_r4.router, prefix="/api/analytics", tags=["Analytics"])
 # end 30 Nov Reports R4
+from src.routes import number_series as _number_series  # noqa: E402
+app.include_router(_number_series.router, prefix="/api", tags=["Number Series"])
 
 
 @app.get("/")

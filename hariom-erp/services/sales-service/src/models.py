@@ -174,6 +174,8 @@ class SalesOrderReleaseLot(Base):
     # One job card = one color: the color this lot was released in (parchment lines only).
     parchment_color = Column(String(100), nullable=True)
     parchment_color_id = Column(UUID(as_uuid=True), nullable=True)
+    # Optional remark entered when releasing to production; printed in the Job Card REMARK box.
+    release_remark = Column(String(240), nullable=True)
     # Qty handed back to the line when the job card was force-closed early (re-releasable).
     returned_qty = Column(Float, nullable=False, default=0.0)
     # Why (force close): master reason checked in production — "Label — note", code, label at the time, note.
@@ -202,7 +204,7 @@ class SalesOrderNumberCounter(Base):
 
     __tablename__ = "sales_order_number_counters"
 
-    date_key = Column(String(8), primary_key=True)
+    date_key = Column(String(64), primary_key=True)
     last_seq = Column(Integer, nullable=False, default=0)
 
 

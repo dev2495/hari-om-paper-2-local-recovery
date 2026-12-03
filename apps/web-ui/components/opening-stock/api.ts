@@ -105,11 +105,50 @@ export type OpeningPreview = {
 
 const base = "/api/inventory/stock-control"
 
+export type OpeningSetupCategory = {
+  key: "RAW_PAPER" | "ADHESIVE" | "PARCHMENT" | "PACKAGING" | "OTHER" | "TOOL"
+  label: string
+  unit: string
+  items: number
+  count: number
+  total_qty: number
+}
+
+export type OpeningSetupStatus = {
+  plant_id: string
+  month_key: string
+  finalized: boolean
+  finalized_by?: string | null
+  finalized_at?: string | null
+  can_finalize: boolean
+  preflight: {
+    master_items_count: number
+    locations_count: number
+    barrel_types_count: number
+    empty_weights_this_month_count: number
+    opening_batches_count: number
+  }
+  categories: OpeningSetupCategory[]
+}
+
 export const openingApi = {
   overview: async () => (await api.get<OpeningOverview>(`${base}/opening-stock`)).data,
   preview: async (body: { effective_date: string | null; lines: PreviewLine[] }) => (await api.post<OpeningPreview>(`${base}/opening-loads/preview`, body)).data,
   post: async (body: { effective_date: string; request_id: string; notes?: string; lines: OpeningLineInput[] }) => (await api.post<OpeningBatch>(`${base}/opening-loads`, body)).data,
   labels: async (id: string) => (await api.get<OpeningBatch>(`${base}/opening-loads/${encodeURIComponent(id)}/labels`)).data,
+  setupStatus: async () => (await api.get<OpeningSetupStatus>(`${base}/opening-setup-status`)).data,
+  setSetupStatus: async (finalized: boolean) =>
+    (await api.put<{ finalized: boolean }>(`${base}/opening-setup-status`, { finalized })).data,
+}
+
+export function useOpeningSetupStatus() {
+  const { plant, single } = usePlant()
+  return useQuery({
+    queryKey: ["opening-stock", plant, "setup-status"],
+    queryFn: openingApi.setupStatus,
+    enabled: single,
+    staleTime: 30_000,
+  })
 }
 
 function usePlant() {

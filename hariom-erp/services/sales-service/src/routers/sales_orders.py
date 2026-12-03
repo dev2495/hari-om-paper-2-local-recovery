@@ -175,6 +175,7 @@ class SalesOrderLineReleasePayload(BaseModel):
     # Required for parchment lines: one release lot (= one job card) is exactly one color.
     parchment_color: Optional[str] = Field(default=None, max_length=100)
     parchment_color_id: Optional[uuid.UUID] = None
+    release_remark: Optional[str] = Field(default=None, max_length=240)
 
     @field_validator("release_qty")
     @classmethod
@@ -199,6 +200,7 @@ class ReleaseLotAmendPayload(BaseModel):
     release_qty: Optional[float] = Field(default=None, gt=0)
     parchment_color: Optional[str] = Field(default=None, max_length=100)
     parchment_color_id: Optional[uuid.UUID] = None
+    release_remark: Optional[str] = Field(default=None, max_length=240)
     reason: Optional[str] = Field(default=None, max_length=500)
 
 
@@ -624,30 +626,49 @@ def next_counter_seq(current_last_seq: int | None, max_existing: int) -> int:
     return max(base, int(max_existing or 0)) + 1
 
 
-def _next_order_no(db: Session) -> str:
-    """Allocate the next short ``SO/YY/MM/NN`` reference atomically.
+def _next_order_no(db: Session, plant_id: Optional[str] = None) -> str:
+    """Allocate the next sales order reference atomically using plant number-series settings.
 
-    One counter row per month (key ``M`` + ``YYMM``; the older per-day ``YYYYMMDD`` rows
-    of the long ``SO-YYYYMMDD-NNNN`` format stay untouched) is incremented with an atomic
-    upsert that returns the new value, so concurrent creates can never collide. The upsert
-    also jumps past any order already carrying a number of this month.
+    Defaults to ``SO/YY/MM/NN`` restarting every month at 01, while allowing Owner/Admin to
+    change prefix, separator, date parts, padding, reset period, or starting sequence.
     """
+    from ..number_series import format_series_value, get_or_create_series, ist_today, period_key_for
+
+    today = ist_today()
+    pid = str(plant_id or "DEFAULT")
+    cfg = get_or_create_series(db, pid, "SALES_ORDER")
+    pkey = period_key_for(cfg.reset_period, today)
+    counter_key = pkey if not plant_id else f"{pid}:{pkey}"
     month_key = order_month_key()
-    counter_key = f"M{month_key}"
-    max_existing = existing_order_seq_max(db, month_key)
+    max_existing = existing_order_seq_max(db, month_key) if cfg.reset_period == "MONTHLY" and (cfg.prefix or "").upper() == "SO" else 0
+    min_floor = max(max_existing, max(int(cfg.next_number or 1) - 1, 0))
     stmt = (
         pg_insert(SalesOrderNumberCounter)
-        .values(date_key=counter_key, last_seq=next_counter_seq(None, max_existing))
+        .values(date_key=counter_key, last_seq=min_floor + 1)
         .on_conflict_do_update(
             index_elements=[SalesOrderNumberCounter.date_key],
             set_={
-                "last_seq": func.greatest(SalesOrderNumberCounter.last_seq, literal(max_existing)) + 1
+                "last_seq": func.greatest(SalesOrderNumberCounter.last_seq, literal(min_floor)) + 1
             },
         )
         .returning(SalesOrderNumberCounter.last_seq)
     )
-    seq = db.execute(stmt).scalar_one()
-    return format_order_no(month_key, int(seq))
+    seq = int(db.execute(stmt).scalar_one())
+    candidate = format_series_value(cfg, seq, today)
+    while db.query(SalesOrder.id).filter(SalesOrder.order_no == candidate).first():
+        seq = int(
+            db.execute(
+                pg_insert(SalesOrderNumberCounter)
+                .values(date_key=counter_key, last_seq=seq + 1)
+                .on_conflict_do_update(
+                    index_elements=[SalesOrderNumberCounter.date_key],
+                    set_={"last_seq": func.greatest(SalesOrderNumberCounter.last_seq, literal(seq)) + 1},
+                )
+                .returning(SalesOrderNumberCounter.last_seq)
+            ).scalar_one()
+        )
+        candidate = format_series_value(cfg, seq, today)
+    return candidate
 
 
 DEFAULT_EXPIRY_DAYS = 45
@@ -689,6 +710,7 @@ def _lot_payload(lot: SalesOrderReleaseLot, order_id) -> dict:
         "job_card_id": lot.job_card_id,
         "parchment_color": getattr(lot, "parchment_color", None),
         "parchment_color_id": getattr(lot, "parchment_color_id", None),
+        "release_remark": getattr(lot, "release_remark", None),
         "returned_qty": float(getattr(lot, "returned_qty", 0.0) or 0.0),
         "created_by": lot.released_by or "unknown",
         "approved_by": lot.released_by_identity or lot.released_by,
@@ -973,7 +995,7 @@ def create_sales_order(
     )
 
     order = SalesOrder(
-        order_no=_next_order_no(db),
+        order_no=_next_order_no(db, plant_id=str(plant_id)),
         customer_id=payload.customer_id,
         origin=origin,
         origin_review_required=origin == ORIGIN_REVIEW,
@@ -1270,6 +1292,7 @@ class BulkReleaseLinePayload(BaseModel):
     release_lot_id: Optional[uuid.UUID] = None
     parchment_color: Optional[str] = Field(default=None, max_length=100)
     parchment_color_id: Optional[uuid.UUID] = None
+    release_remark: Optional[str] = Field(default=None, max_length=240)
 
 
 @router.get("/reports/closures-by-reason")
@@ -1762,6 +1785,7 @@ def bulk_release_sales_order_lines(
                         release_lot_id=item.release_lot_id,
                         parchment_color=item.parchment_color,
                         parchment_color_id=item.parchment_color_id,
+                        release_remark=item.release_remark,
                     ),
                     plant_id,
                     current_user,
@@ -3135,6 +3159,8 @@ def _release_line_in_transaction(db: Session, line_id: uuid.UUID, payload: Sales
         if not existing_lot.job_card_id:
             existing_lot.winder_machine_id = payload.winder_machine_id
             existing_lot.product_code = (payload.product_code or line.product_code or "").strip() or None
+            if payload.release_remark is not None:
+                existing_lot.release_remark = " ".join(str(payload.release_remark).split()).strip()[:240] or None
             if not (existing_lot.parchment_color or "").strip() and ((payload.parchment_color or "").strip() or payload.parchment_color_id):
                 # A pending lot saved before parchment became compulsory gets its colour now,
                 # so its job card can be made (client 2026-10-28).
@@ -3174,6 +3200,7 @@ def _release_line_in_transaction(db: Session, line_id: uuid.UUID, payload: Sales
         product_code=(payload.product_code or line.product_code or "").strip() or None,
         parchment_color=lot_color,
         parchment_color_id=lot_color_id,
+        release_remark=" ".join(str(payload.release_remark or "").split()).strip()[:240] or None,
         status="released",
         released_by=current_user.get("sub", "unknown"),
         released_by_identity=current_user.get("sub"),

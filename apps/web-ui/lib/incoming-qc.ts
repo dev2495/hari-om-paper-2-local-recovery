@@ -248,6 +248,8 @@ export type BillDecision = "ACCEPT" | "HOLD" | "REJECT"
 
 export type BillRowEntry = {
   actual: string
+  /** Adhesive barrel gross scale weight (kg); server subtracts vendor+barrel-size monthly avg empty weight. */
+  gross?: string
   /** Set only when the person picked it (or Accept all weighed): otherwise Accept is the default. */
   decision: BillDecision | null
   readings: Record<string, string>
@@ -258,7 +260,30 @@ export type BillRowEntry = {
   confirmFar: boolean
 }
 
-export const EMPTY_BILL_ROW: BillRowEntry = { actual: "", decision: null, readings: {}, reasonCode: "", reasonNote: "", note: "", closeHolds: true, confirmFar: false }
+export const EMPTY_BILL_ROW: BillRowEntry = { actual: "", gross: "", decision: null, readings: {}, reasonCode: "", reasonNote: "", note: "", closeHolds: true, confirmFar: false }
+
+export type BillLotBarrel = {
+  is_barrel: boolean
+  supplier_id?: string | null
+  supplier_name?: string | null
+  barrel_type_id?: string | null
+  container_code?: string | null
+  container_label?: string | null
+  nominal_net_kg?: number | null
+  barrel_index?: number | null
+  barrel_count?: number | null
+  month?: string | null
+  month_start?: string | null
+  empty_weight_kg?: number | null
+  empty_weight_source?: "CURRENT_MONTH" | "MISSING" | "NO_BARREL_TYPE" | string
+  sample_count?: number
+  prior_month_start?: string | null
+  prior_month_empty_weight_kg?: number | null
+  default_empty_weight_kg?: number | null
+  gross_weight_kg?: number | null
+  recorded_empty_weight_kg?: number | null
+  recorded_empty_weight_month?: string | null
+}
 
 export type BillLot = {
   key: string
@@ -295,6 +320,7 @@ export type BillLot = {
   retest_locked_note?: string | null
   /** The re-test needs every measured check (held by choice or through Change decision). */
   retest_all?: boolean
+  barrel?: BillLotBarrel | null
   [key: string]: any
 }
 
@@ -339,9 +365,23 @@ export const parseQty = (value: unknown): number | null => {
   return Number.isFinite(number) ? number : null
 }
 
-/** The weight that counts for a row: the one saved, else the one typed now. */
+/** A barrel weighed gross on the scale (empty weight subtracted). A tank, or adhesive with no barrel size
+ * picked at inward, is weighed as plain net kg like any other lot (owner, 3 Dec 2026). */
+export function isAdhesiveBarrelLot(lot: BillLot): boolean {
+  return Boolean(lot.barrel?.is_barrel && lot.barrel?.empty_weight_source !== "NO_BARREL_TYPE")
+}
+
+/** The weight that counts for a row: the one saved, else computed net from barrel gross−empty, else typed actual. */
 export function rowActual(lot: BillLot, entry?: BillRowEntry): number | null {
   if (lot.actual_qty != null) return Number(lot.actual_qty)
+  if (isAdhesiveBarrelLot(lot)) {
+    const gross = parseQty(entry?.gross)
+    const empty = lot.barrel?.empty_weight_kg
+    if (gross != null && empty != null) {
+      return Math.round((gross - Number(empty)) * 1000) / 1000
+    }
+    return null
+  }
   return parseQty(entry?.actual)
 }
 
@@ -399,8 +439,13 @@ const hasReadings = (entry?: BillRowEntry) => Boolean(entry && Object.values(ent
 /** What saving this row would send, and whether it can be sent. */
 export function planRow(lot: BillLot, entry?: BillRowEntry): BillRowPlan {
   const row = entry || EMPTY_BILL_ROW
-  const typed = lot.actual_qty == null ? parseQty(row.actual) : null
-  const newWeight = typed != null
+  const barrel = isAdhesiveBarrelLot(lot)
+  const grossTyped = barrel && lot.actual_qty == null ? parseQty(row.gross) : null
+  const emptyWt = barrel ? lot.barrel?.empty_weight_kg ?? null : null
+  const typed = lot.actual_qty == null
+    ? (barrel ? (grossTyped != null && emptyWt != null ? Math.round((grossTyped - Number(emptyWt)) * 1000) / 1000 : null) : parseQty(row.actual))
+    : null
+  const newWeight = barrel ? grossTyped != null : typed != null
   const awaiting = lot.queue_state === "AWAITING_INSPECTION"
   const explicit = row.decision
   const decision: BillDecision | "NONE" = explicit || (awaiting || hasReadings(row) ? "ACCEPT" : "NONE")
@@ -409,18 +454,27 @@ export function planRow(lot: BillLot, entry?: BillRowEntry): BillRowPlan {
   const needsReason = decision === "HOLD" || decision === "REJECT" || (decision === "ACCEPT" && failing.length > 0) ||
     (decision === "ACCEPT" && (lot.inspection_holds || []).length > 0 && row.closeHolds)
   let problem: string | null = null
-  const typo = newWeight ? typoWarning(typed, lot.bill_qty, lot.uom) : null
+  const typo = typed != null && typed > 0 ? typoWarning(typed, lot.bill_qty, lot.uom) : null
   if (dirty) {
-    if (String(row.actual).trim() && typed == null && lot.actual_qty == null) problem = "Type the weight as a number"
-    else if (typed != null && typed <= 0) problem = "The weight must be above zero"
-    else if (decision === "ACCEPT" && lot.weight_required_for_accept !== false && rowActual(lot, row) == null) problem = "Weigh it first: Accept needs the actual weight"
-    else if (decision !== "NONE" && lot.can_enter === false) problem = "This lot cannot be inspected now"
-    else if (decision !== "NONE" && explicit && isDecided(lot)) problem = "Already decided: use Change decision"
-    else if (decision !== "NONE" && isRetest(lot) && retestMissing(lot, row).length) problem = `Re-test: type ${retestMissing(lot, row).join(", ")} again`
-    else if (needsReason && !row.reasonCode) problem = failing.length ? `Choose why ${failing.join(", ")} is out of band` : "Choose a reason"
-    else if (needsReason && /(^|[^A-Z0-9])OTHERS?($|[^A-Z0-9])/.test(row.reasonCode.toUpperCase()) && row.reasonNote.trim().length < 5) problem = "Write a short note for Other"
-    else if (typo && !row.confirmFar) problem = `${typo}. Confirm it.`
-    else if (decision === "NONE" && !newWeight) problem = "Nothing to save"
+    if (barrel && lot.actual_qty == null && String(row.gross || "").trim()) {
+      if (grossTyped == null) problem = "Type the barrel gross weight as a number"
+      else if (emptyWt == null) problem = "Record this month's avg empty barrel weight first"
+      else if (typed == null || typed <= 0) problem = `Gross weight must exceed empty barrel weight (${emptyWt} kg)`
+    }
+    if (!problem && !barrel && String(row.actual).trim() && typed == null && lot.actual_qty == null) problem = "Type the weight as a number"
+    else if (!problem && !barrel && typed != null && typed <= 0) problem = "The weight must be above zero"
+    else if (!problem && decision === "ACCEPT" && lot.weight_required_for_accept !== false && rowActual(lot, row) == null) {
+      problem = barrel
+        ? (emptyWt == null ? "Record this month's empty barrel weight, then enter gross scale kg" : "Weigh it first: enter gross scale kg for Accept")
+        : "Weigh it first: Accept needs the actual weight"
+    }
+    else if (!problem && decision !== "NONE" && lot.can_enter === false) problem = "This lot cannot be inspected now"
+    else if (!problem && decision !== "NONE" && explicit && isDecided(lot)) problem = "Already decided: use Change decision"
+    else if (!problem && decision !== "NONE" && isRetest(lot) && retestMissing(lot, row).length) problem = `Re-test: type ${retestMissing(lot, row).join(", ")} again`
+    else if (!problem && needsReason && !row.reasonCode) problem = failing.length ? `Choose why ${failing.join(", ")} is out of band` : "Choose a reason"
+    else if (!problem && needsReason && /(^|[^A-Z0-9])OTHERS?($|[^A-Z0-9])/.test(row.reasonCode.toUpperCase()) && row.reasonNote.trim().length < 5) problem = "Write a short note for Other"
+    else if (!problem && typo && !row.confirmFar) problem = `${typo}. Confirm it.`
+    else if (!problem && decision === "NONE" && !newWeight) problem = "Nothing to save"
   }
   return { dirty, decision, needsReason, problem, typo, failing }
 }
@@ -428,12 +482,16 @@ export function planRow(lot: BillLot, entry?: BillRowEntry): BillRowPlan {
 /** The request row for POST /quality/incoming/bills/{key}/entries. */
 export function billRowPayload(lot: BillLot, entry: BillRowEntry, idempotencyKey: string) {
   const plan = planRow(lot, entry)
-  const typed = lot.actual_qty == null ? parseQty(entry.actual) : null
+  const barrel = isAdhesiveBarrelLot(lot)
+  const grossTyped = barrel && lot.actual_qty == null ? parseQty(entry.gross) : null
+  const typed = !barrel && lot.actual_qty == null ? parseQty(entry.actual) : null
   const rules = lotRules(lot)
   return {
     entity_type: lot.entity_type,
     entity_id: lot.entity_id,
-    actual_qty: typed,
+    actual_qty: barrel ? undefined : typed,
+    gross_weight_kg: barrel && grossTyped != null ? grossTyped : undefined,
+    barrel_type_id: barrel && lot.barrel?.barrel_type_id ? lot.barrel.barrel_type_id : undefined,
     decision: plan.decision,
     readings: incomingReadingsPayload(rules, entry.readings),
     reason_code: plan.needsReason && entry.reasonCode ? entry.reasonCode : undefined,
