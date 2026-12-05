@@ -3472,6 +3472,7 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
               {documentSnapshot?.header?.company_name || "Hari Om Paper"}
             </p>
             <p className="mt-1 text-lg font-semibold uppercase tracking-[0.18em] text-muted-foreground">Job Card</p>
+            {card?.spec_snapshot?.provisional ? <p className="mt-1 inline-block rounded border-2 border-signal-amber-line bg-signal-amber-soft px-2 text-sm font-extrabold uppercase tracking-wider text-signal-amber-ink" data-testid="doc-provisional">Provisional spec · theory numbers not final</p> : null}
           </div>
 
           <div className="mt-4 grid gap-0 border border-slate-900 text-sm md:grid-cols-4">
@@ -4086,6 +4087,7 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
                 </td>
                 <td colSpan={2} className="jc-heading">
                   <div className="jc-heading-title">Job Card</div>
+                  {card?.spec_snapshot?.provisional ? <div className="jc-heading-hi" data-testid="print-provisional" style={{ fontWeight: 900, letterSpacing: "0.08em", border: "1.5px solid #000", padding: "0 4px", display: "inline-block" }}>PROVISIONAL SPEC · theory not final</div> : null}
                   {hindi ? <div className="jc-heading-hi">जॉब कार्ड</div> : null}
                 </td>
                 <td colSpan={3} className="jc-remark-box" data-testid="print-remark-box">
@@ -5110,6 +5112,7 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
               {documentSnapshot?.header?.company_name || "Hari Om Paper"}
             </div>
             <h1 className="mt-2 text-3xl font-bold uppercase tracking-wide text-foreground">Job Card</h1>
+            {card?.spec_snapshot?.provisional ? <p className="mt-1 inline-block rounded border-2 border-signal-amber-line bg-signal-amber-soft px-2 text-sm font-extrabold uppercase tracking-wider text-signal-amber-ink" data-testid="doc-provisional">Provisional spec · theory numbers not final</p> : null}
             <div className="mt-3 grid gap-2 md:grid-cols-3">
               <LabeledValue label="Date" value={documentSnapshot?.header?.date || ""} />
               <LabeledValue label="Shift" value={documentSnapshot?.header?.shift || ""} />

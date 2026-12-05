@@ -238,6 +238,7 @@ def _receipt_payload(receipt: PurchaseReceipt, db: Session) -> dict[str, Any]:
                     "container_label": meta.get("container_label") or label.get("container_label"),
                     "barrel_index": meta.get("barrel_index"),
                     "barrel_count": meta.get("barrel_count"),
+                    "coil_count": meta.get("coil_count"),
                     "label": label,
                 })
 
@@ -2566,6 +2567,40 @@ def _saved_lot_labels(db, plant_id, lot_ids):
     return labels
 
 
+def _coil_counts(db, plant_id, lot_ids) -> dict[str, int]:
+    """Coils per parchment lot, read live from the batch (labels saved before 4 Dec 2026 do not carry it)."""
+    ids = []
+    for value in lot_ids:
+        try:
+            ids.append(uuid.UUID(str(value)))
+        except ValueError:
+            continue
+    out: dict[str, int] = {}
+    if not ids:
+        return out
+    for batch in db.query(StockBatch).filter(StockBatch.plant_id == plant_id, StockBatch.id.in_(ids)).all():
+        try:
+            count = int((batch.inward_metadata or {}).get("coil_count") or 0)
+        except (TypeError, ValueError):
+            count = 0
+        if count > 1:
+            out[str(batch.id)] = min(count, 500)
+    return out
+
+
+def _one_label_per_coil(db, plant_id, lot_ids, labels):
+    """A parchment lot of N coils prints N labels, "COIL 1 OF N" ... (client 4 Dec 2026); same QR on each."""
+    counts = _coil_counts(db, plant_id, lot_ids)
+    out = []
+    for lot_id, label in zip(lot_ids, labels):
+        total = counts.get(str(lot_id))
+        if not total:
+            out.append(label)
+            continue
+        out.extend({**label, "coil_index": index, "coil_total": total} for index in range(1, total + 1))
+    return out
+
+
 @router.post("/label-jobs")
 def create_label_job(payload: LabelJobCreate, db: Session = Depends(get_db), plant_id: str = Depends(get_current_plant),
                      current_user: dict = Depends(require_role(["Store", "PlantManager", "GRN"]))):
@@ -2590,8 +2625,10 @@ def create_label_job(payload: LabelJobCreate, db: Session = Depends(get_db), pla
         reprint_reason_label=reprint.label if reprint else None, reprint_reason_note=reprint.note if reprint else None,
         created_by=_actor(current_user))
     db.add(job); db.commit(); db.refresh(job)
+    coils = _coil_counts(db, plant_id, job.lot_ids)
     return {"id": str(job.id), "lot_ids": job.lot_ids, "copies": job.copies, "profile": job.profile,
-        "status": job.status, "labels": list(records.values()), "idempotent": False}
+        "status": job.status, "labels": list(records.values()), "idempotent": False,
+        "label_count": sum(coils.get(str(lot_id), 1) for lot_id in job.lot_ids) * job.copies}
 
 
 @router.get("/label-jobs/{job_id}/pdf")
@@ -2620,7 +2657,7 @@ def label_job_pdf(job_id: uuid.UUID, db: Session = Depends(get_db), plant_id: st
     from .purchase import _plant_master
     plant = _plant_master(current_user.get("token", ""), plant_id) if any(label.get("facts") for label in labels) else {}
     heading = str(plant.get("label_heading") or plant.get("legal_name") or plant.get("name") or "").strip()
-    pdf = build_lot_label_pdf(labels, job.copies, job.profile, heading=heading)
+    pdf = build_lot_label_pdf(_one_label_per_coil(db, plant_id, job.lot_ids, labels), job.copies, job.profile, heading=heading)
     return StreamingResponse(BytesIO(pdf), media_type="application/pdf", headers={"Content-Disposition": f'inline; filename="lot-labels-{job.id}.pdf"'})
 
 

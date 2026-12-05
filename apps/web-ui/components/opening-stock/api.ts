@@ -76,6 +76,8 @@ export type OpeningLineInput = {
   hold_reason_code?: string
   hold_reason_note?: string
   unit_cost?: number
+  physical_form?: "REEL" | "COIL"
+  coil_count?: number
 }
 export type PreviewLine = Partial<Omit<OpeningLineInput, "qty">> & { qty?: number | null }
 export type CheckedLine = {

@@ -264,6 +264,9 @@ def batch_label_payload(batch: StockBatch, item: ItemMaster | None = None, *, in
         "container_label": metadata.get("container_label"),
         "barrel_index": metadata.get("barrel_index"),
         "barrel_count": metadata.get("barrel_count"),
+        # Parchment comes in as one lot per colour + vendor but several physical coils: one label per coil
+        # (client 4 Dec 2026), all with the lot's QR.
+        "coil_count": int(metadata.get("coil_count") or 0) or None,
         "uom": uom,
         "qty": round(float(batch.received_qty or 0.0), 3),
         "stock_status": batch.stock_status,

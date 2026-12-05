@@ -24,33 +24,35 @@ export async function downloadOpeningTemplate(items: ItemOption[], places: Place
   const sheet = workbook.addWorksheet(SHEET)
   const itemPicks = items.map((item) => pickText(item.item_code, item.name))
   const placePicks = places.filter((place) => place.active).map((place) => pickText(place.code, place.name))
-  const ranges = addLists(workbook, { Materials: itemPicks, Types: ["Reel", "Bulk"], Locations: placePicks, Vendors: vendors })
+  const ranges = addLists(workbook, { Materials: itemPicks, Types: ["Reel", "Coil", "Bulk"], Locations: placePicks, Vendors: vendors })
   sheet.columns = [
     { header: "Material (pick)", key: "item", width: 46 },
-    { header: "Reel or Bulk", key: "type", width: 12 },
+    { header: "Reel / Coil / Bulk", key: "type", width: 14 },
     { header: "Weight kg / Qty", key: "qty", width: 16 },
     { header: "Location (blank = RM store)", key: "place", width: 30 },
     { header: "Old mark", key: "mark", width: 14 },
     { header: "Vendor", key: "vendor", width: 26 },
     { header: "Rate ₹ per unit", key: "rate", width: 14 },
     { header: "Series / AIT no. (paper / glue / parchment)", key: "serial", width: 24 },
+    { header: "Coils (parchment)", key: "coils", width: 12 },
     { header: "Unit", key: "unit", width: 8 },
     { header: "Category", key: "cat", width: 20 },
   ]
   styleHeader(sheet, {
     1: "Pick from the list. One row per reel / barrel / parchment batch; one row per other bulk lot.",
-    2: "Reel for paper reels and coils; Bulk for adhesive, parchment, packing, spares and tools.",
+    2: "Paper: Reel (goes to slitting) or Coil (straight to the winder). Bulk for adhesive, parchment, packing, spares and tools.",
     3: "Reels, adhesive & parchment: net weight in kg. Other bulk: quantity in the Unit column. Blank rows are skipped on upload.",
     4: "Blank = the plant's RM store.",
+    9: "Parchment only, optional: how many coils are in this lot. When entered, one QR label prints per coil.",
     8: "Paper / adhesive: existing AIT number (e.g. 546 or AIT 00546). Parchment: any manual series/code or blank to auto-assign (default AIT-P 00001). Blank = next new number.",
   })
   // Bulk materials already listed (type the qty, copy a row for a second lot / barrel); reels are added as rows.
   const bulk = items.filter((item) => kindOf(item) === "BULK")
   bulk.forEach((item, index) => {
     const row = index + 2
-    sheet.getRow(row).values = [pickText(item.item_code, item.name), "Bulk", null, null, null, null, item.unit_cost ?? null, null, unitWord(item.uom), TYPE_WORD[item.type] || item.type]
-    greyCell(sheet, row, 9)
+    sheet.getRow(row).values = [pickText(item.item_code, item.name), "Bulk", null, null, null, null, item.unit_cost ?? null, null, null, unitWord(item.uom), TYPE_WORD[item.type] || item.type]
     greyCell(sheet, row, 10)
+    greyCell(sheet, row, 11)
   })
   const last = Math.max(LIST_ROWS, bulk.length + 300) + 1
   addDropdown(sheet, 1, ranges.Materials, last)
@@ -64,7 +66,7 @@ export async function downloadOpeningTemplate(items: ItemOption[], places: Place
     { header: "Entered as", key: "kind", width: 12 }, { header: "Unit", key: "unit", width: 8 }, { header: "Last rate ₹", key: "rate", width: 12 },
   ]
   styleHeader(masters)
-  items.forEach((item) => masters.addRow({ code: item.item_code, name: item.name, cat: TYPE_WORD[item.type] || item.type, kind: kindOf(item) === "REEL" ? "Reel" : "Bulk", unit: unitWord(item.uom), rate: item.unit_cost ?? null }))
+  items.forEach((item) => masters.addRow({ code: item.item_code, name: item.name, cat: TYPE_WORD[item.type] || item.type, kind: kindOf(item) === "REEL" ? "Reel or Coil" : "Bulk", unit: unitWord(item.uom), rate: item.unit_cost ?? null }))
   masters.addRow({})
   masters.addRow({ code: "Locations" }).font = { bold: true }
   places.filter((place) => place.active).forEach((place) => masters.addRow({ code: place.code, name: place.name }))
@@ -75,9 +77,9 @@ export async function downloadOpeningTemplate(items: ItemOption[], places: Place
     `Opening stock template · ${plantLabel} · stock as on ${day}`,
     "",
     "1. Bulk materials (adhesive, parchment, packing, spares) are already listed: type the quantity. Leave a row's quantity blank to skip it.",
-    "2. Paper reels and coils: add one row per reel with net weight in kg, AIT no. (if labelled, e.g. 6243 or AIT 06243), and old mark.",
+    "2. Paper: add one row per roll, type Reel (goes to slitting) or Coil (straight to the winder), net weight in kg, AIT no. (if labelled, e.g. 6243 or AIT 06243), and old mark.",
     "3. Adhesive barrels: one row per barrel (copy the row) with net kg and barrel AIT no. (e.g. 546 or AIT 00546, blank = next number). Prints 1 QR per barrel.",
-    "4. Parchment lots: one row = one batch in kg per Colour + Vendor (copy the row for multiple batches). Enter any existing manual series/number in column H or leave blank for the plant's Parchment series (default AIT-P 00001). Prints 1 QR per batch.",
+    "4. Parchment lots: one row = one batch in kg per Colour + Vendor (copy the row for multiple batches). Enter any existing manual series/number in column H or leave blank for the plant's Parchment series (default AIT-P 00001). Optional: the number of coils in column I prints 1 QR label per coil.",
     "5. Location blank = RM store. Rate blank = the material's last rate.",
     "6. Upload the file on Opening stock › Upload Excel. Every row is shown matched or in red before anything is saved,",
     "   then the server checks the batch and you post it once (all rows or none).",
@@ -93,10 +95,10 @@ export function rowsFromSheet(cells: string[][], items: ItemOption[], places: Pl
   let skipped = 0
   const lines: string[] = []
   for (const row of cells) {
-    const [item = "", type = "", qty = "", place = "", mark = "", vendor = "", rate = "", serial = ""] = row
+    const [item = "", type = "", qty = "", place = "", mark = "", vendor = "", rate = "", serial = "", coils = ""] = row
     if (!qty.trim()) { skipped += 1; continue }
     const clean = (text: string) => text.replace(/[\t\n]/g, " ")
-    lines.push([codeOf(item), type, qty, codeOf(place), mark, vendor, rate, serial].map(clean).join("\t"))
+    lines.push([codeOf(item), type, qty, codeOf(place), mark, vendor, rate, serial, coils].map(clean).join("\t"))
   }
   return { rows: parsePaste(lines.join("\n"), items, places), skipped }
 }
@@ -140,7 +142,7 @@ export function OpeningUploadSheet({ file, onClose, items, places, itemById, onA
     readSheet(file, SHEET).then((result) => setCells(result.rows)).catch((err) => setError(err?.message ? `The file could not be read: ${err.message}` : "The file could not be read. Save it as .xlsx and try again."))
   }, [file])
   const parsed = useMemo(() => (cells ? rowsFromSheet(cells, items, places) : { rows: [], skipped: 0 }), [cells, items, places])
-  const problemsOf = (row: DraftRow) => rowProblems(row, itemById.get(row.item_id)?.uom)
+  const problemsOf = (row: DraftRow) => rowProblems(row, itemById.get(row.item_id)?.uom, itemById.get(row.item_id)?.type)
   const bad = parsed.rows.filter((row) => problemsOf(row).length).length
   const unmatched = parsed.rows.filter((row) => matchProblems(row).length).length
   const placeName = (row: DraftRow) => places.find((place) => place.id === row.location_id)?.code || row.location_text || "RM store"
@@ -174,7 +176,7 @@ export function OpeningUploadSheet({ file, onClose, items, places, itemById, onA
                     <tr key={row.key} className={cn("border-t border-border", problems.length && "bg-signal-rose-soft/50")} data-testid="opening-upload-row">
                       <td className="px-2 py-1.5 tabular-nums text-muted-foreground">{index + 1}</td>
                       <td className="px-2 py-1.5">{item ? <><b className="font-semibold">{item.name}</b><span className="block text-[11px] text-muted-foreground">{item.item_code}</span></> : <span className="text-signal-rose-ink">{row.item_text || "—"}</span>}</td>
-                      <td className="px-2 py-1.5">{row.kind === "REEL" ? "Reel" : "Bulk"}</td>
+                      <td className="px-2 py-1.5">{row.kind === "REEL" ? (row.form === "COIL" ? "Coil" : row.form === "REEL" ? "Reel" : <span className="text-signal-rose-ink">Reel or coil?</span>) : row.coils ? `Bulk · ${row.coils} coils` : "Bulk"}</td>
                       <td className="px-2 py-1.5 text-right font-semibold tabular-nums">{row.qty} {item ? unitWord(row.kind === "REEL" ? "KG" : item.uom) : ""}</td>
                       <td className="px-2 py-1.5">{placeName(row)}</td>
                       <td className="px-2 py-1.5">{row.vendor_name || "—"}</td>

@@ -319,6 +319,7 @@ def get_job_card_lifecycle(
         "first_stage": first,
         "parchment_color": job.parchment_color,
         "is_emergency": bool(job.is_emergency),
+        "provisional": bool((job.spec_snapshot or {}).get("provisional")),
         "planned_qty": held_qty,
         "original_planned_qty": float(job.planned_qty or 0.0),
         "released_qty": float(job.released_qty or 0.0),

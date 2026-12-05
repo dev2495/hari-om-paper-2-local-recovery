@@ -232,7 +232,7 @@ def _build(db: Session, plant_scope: dict, stages: list[str], start: date, end: 
             "customer_code": customer_codes.get(str(snapshot.get("customer_id") or "")),
             "sales_order_no": snapshot.get("sales_order_order_no"), "po_number": snapshot.get("sales_order_po_number"),
             "product_size_label": planning._size_label(snapshot), "parchment_color": getattr(job, "parchment_color", None) or snapshot.get("parchment_color"),
-            "is_emergency": bool(job.is_emergency), "due_date": _due_date(job, sales),
+            "is_emergency": bool(job.is_emergency), "provisional": bool((job.spec_snapshot or {}).get("provisional")), "due_date": _due_date(job, sales),
             "stage": slot.stage, "machine_id": slot.machine, "plan_date": slot.day.isoformat(), "shift_code": slot.shift,
             "window_start": window_start.isoformat(), "window_end": window_end.isoformat(),
             "part_no": part_no.get(slot.key, 1), "parts": parts[(slot.card, slot.stage)],

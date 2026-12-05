@@ -110,6 +110,11 @@ export function JobCardNo({ job, className }: { job: any; className?: string }) 
           <CalendarX2 className="h-3 w-3" />Missed slot{Number(job?.missed_slot_count || 0) > 1 ? ` ×${job.missed_slot_count}` : ""}
         </span>
       ) : null}
+      {job?.provisional || job?.spec_snapshot?.provisional ? (
+        <span title="Released on a provisional spec: theory numbers and QC limits are not final until the spec is completed" data-testid="job-provisional-chip" className="inline-flex h-[18px] items-center rounded bg-signal-amber-soft px-1 text-[10.5px] font-bold text-signal-amber-ink ring-1 ring-inset ring-signal-amber-line">
+          Provisional
+        </span>
+      ) : null}
       {child ? (
         <span title={job?.split_kind === "CARRY_FORWARD" ? "Top-up of an earlier card" : "A separate card split from its parent card"} className="inline-flex h-[18px] items-center rounded bg-muted px-1 text-[10.5px] font-semibold text-muted-foreground">
           <Scissors className="mr-0.5 h-2.5 w-2.5" />{job?.split_kind === "CARRY_FORWARD" ? "Top-up" : "Split card"}

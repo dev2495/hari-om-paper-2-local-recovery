@@ -398,6 +398,7 @@ export function JobCardPage({ jobCardId }: { jobCardId: string }) {
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <h1 className="text-[24px] font-bold tracking-tight">{facts.no}</h1>
           {lifecycle.data ? <LifecycleBadge state={lifecycle.data.state} /> : null}
+          {card?.spec_snapshot?.provisional ? <span className={cn("inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11.5px] font-bold uppercase tracking-wide", toneClass("amber"))} data-testid="header-provisional" title="Released on a provisional spec (client 4 Dec 2026): the spec is still being completed, so theory numbers and QC limits are not final.">Provisional spec</span> : null}
           {card.is_emergency || card.missed_slot_open ? <JobCardNo job={{ ...card, job_card_no: "" }} /> : null}
           {lifecycle.data?.family?.length > 1 ? (
             <span className="inline-flex items-center gap-1 rounded-full border border-border bg-muted px-2 py-0.5 text-[11.5px] font-medium text-muted-foreground" data-testid="family-chips">

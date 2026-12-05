@@ -62,6 +62,11 @@ class SpecificationSheet(Base):
     supersedes_spec_id = Column(UUID(as_uuid=True), nullable=True)
     mandrel_diameter_mm = Column(Float, nullable=True)
     seasonal_model = Column(Boolean, nullable=False, default=False)
+    # Provisional release (client 4 Dec 2026): approved on the minimum (customer, tube, papers, glue) so job
+    # cards can go to the floor while the rest is filled in; release stops after PROVISIONAL_SPEC_UNTIL.
+    provisional = Column(Boolean, nullable=False, default=False)
+    provisional_by = Column(String(200), nullable=True)
+    provisional_at = Column(DateTime, nullable=True)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     active = Column(Boolean, default=True)
     created_by = Column(String(200), nullable=True)

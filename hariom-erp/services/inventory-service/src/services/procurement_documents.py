@@ -598,7 +598,8 @@ def build_lot_label_pdf(labels: list[dict[str, Any]], copies: int = 1, profile: 
         text(f"BATCH {label.get('batch_no') or '-'}" if is_batch else f"ROLL NO. {label.get('source_reel_no') or '-'}", left, top - 19 * mm, w - 6 * mm, 9, True)
         text(label.get("amigo_no") or label.get("code"), left, top - 28 * mm, w - 25 * mm, 23, True)
         text(f"{label.get('inward_qty', label.get('qty', 0))} {label.get('uom') or 'KG'}", left, top - 37 * mm, w - 26 * mm, 22, True)
-        text("BATCH | " + str(label.get("item_code") or "") if is_batch else f"{label.get('physical_form') or 'REEL'} | {label.get('width_mm') or '-'} mm", left, 3 * mm, w - 6 * mm, 8)
+        coil_tag = f"COIL {label['coil_index']} OF {label['coil_total']} | " if label.get("coil_index") else ""
+        text((coil_tag or "BATCH | ") + str(label.get("item_code") or "") if is_batch else f"{label.get('physical_form') or 'REEL'} | {label.get('width_mm') or '-'} mm", left, 3 * mm, w - 6 * mm, 8)
         if not thermal:
             text(f"PO {label.get('po_no') or 'Manual inward'}" + (f"   GRN {label.get('grn_no')}" if label.get("grn_no") else ""), left, 8 * mm, w - 26 * mm, 8)
             # No stock status on paper: the saved one is from receipt and goes stale once QC acts.

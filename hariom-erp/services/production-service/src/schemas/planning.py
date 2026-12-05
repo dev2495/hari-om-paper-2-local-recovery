@@ -83,6 +83,7 @@ class JobCardResponse(BaseModel):
     parent_job_card_id: Optional[UUID] = None
     split_kind: Optional[str] = None
     is_emergency: bool = False
+    provisional: bool = False  # released on a provisional spec (client 4 Dec 2026)
     close_mode: Optional[str] = None
     returned_qty: float = 0.0
     missed_slot_count: int = 0
@@ -152,6 +153,7 @@ class QueueJobCardItem(BaseModel):
     release_lot_id: Optional[UUID] = None
     job_card_no: Optional[str] = None
     is_emergency: bool = False
+    provisional: bool = False  # released on a provisional spec (client 4 Dec 2026)
     missed_slot_open: bool = False
     missed_slot_count: int = 0
     split_kind: Optional[str] = None
@@ -412,6 +414,7 @@ class JobCardPlannerSummary(BaseModel):
     parent_job_card_id: Optional[UUID] = None
     split_kind: Optional[str] = None
     is_emergency: bool = False
+    provisional: bool = False  # released on a provisional spec (client 4 Dec 2026)
     close_mode: Optional[str] = None
     returned_qty: float = 0.0
     missed_slot_count: int = 0
@@ -598,6 +601,7 @@ class JobCardPlanningDetail(BaseModel):
     parent_job_card_id: Optional[UUID] = None
     split_kind: Optional[str] = None
     is_emergency: bool = False
+    provisional: bool = False  # released on a provisional spec (client 4 Dec 2026)
     close_mode: Optional[str] = None
     returned_qty: float = 0.0
     missed_slot_count: int = 0

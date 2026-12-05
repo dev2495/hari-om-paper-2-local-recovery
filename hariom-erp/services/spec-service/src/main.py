@@ -58,6 +58,12 @@ def ensure_runtime_schema() -> None:
                 "ALTER COLUMN bf_snapshot TYPE DOUBLE PRECISION USING bf_snapshot::double precision"
             )
         )
+        for statement in (
+            "ALTER TABLE IF EXISTS specification_sheet ADD COLUMN IF NOT EXISTS provisional BOOLEAN NOT NULL DEFAULT FALSE",
+            "ALTER TABLE IF EXISTS specification_sheet ADD COLUMN IF NOT EXISTS provisional_by VARCHAR(200)",
+            "ALTER TABLE IF EXISTS specification_sheet ADD COLUMN IF NOT EXISTS provisional_at TIMESTAMP",
+        ):
+            connection.execute(text(statement))
         connection.execute(
             text(
                 "ALTER TABLE IF EXISTS specification_sheet "

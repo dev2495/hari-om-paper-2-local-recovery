@@ -58,6 +58,7 @@ import {
   useSpecSeasonBlockers,
   useReturnSpecToDraft,
   useSubmitSpecForReview,
+  useProvisionalApproveSpec,
   useUpdateSpecSheet,
   useUpsertSpecQcProfile,
 } from "@/hooks/use-specs"
@@ -758,6 +759,7 @@ export function SpecSheetDocument({ mode, specId, embedded = false }: SpecSheetD
   const approveSpecQcProfile = useApproveSpecQcProfile()
   const [qcQuickEditorOpen, setQcQuickEditorOpen] = useState(false)
   const submitSpecForReview = useSubmitSpecForReview()
+  const provisionalApprove = useProvisionalApproveSpec()
   const obsoleteSpec = useObsoleteSpec()
   const cloneSpec = useCloneSpecSheet()
 
@@ -2491,6 +2493,20 @@ export function SpecSheetDocument({ mode, specId, embedded = false }: SpecSheetD
     }
   }
 
+  // Provisional release (client 4 Dec 2026): customer, tube, papers and glue are enough until the cut-off date.
+  const handleProvisionalApprove = async () => {
+    if (!specId) return
+    if (editBlockReason) { showToast(editBlockReason, "error"); return }
+    if (!window.confirm("Release this spec provisionally? Job cards can be released on it until 31 Dec 2026 while the rest is filled in. Its job cards are marked PROVISIONAL and their theory numbers are not final.")) return
+    try {
+      await provisionalApprove.mutateAsync({ specId })
+      showToast("Released provisionally: it now appears in Sales Orders. Complete it and approve fully before 31 Dec 2026.", "success")
+      void refetchDocument(); void seasonBlockersQuery.refetch(); router.refresh()
+    } catch (error: any) {
+      showToast(error?.response ? errorText(error) : error?.message || "Could not release the spec provisionally.", "error")
+    }
+  }
+
   const handleReturnToDraft = async () => {
     if (!specId) return
     if (!window.confirm("Return this specification to draft so it can be edited? It will need to be submitted for review again.")) return
@@ -2960,7 +2976,7 @@ export function SpecSheetDocument({ mode, specId, embedded = false }: SpecSheetD
                 </Link>
               ) : !isCreate && specDocument?.spec?.active !== false && currentStatus !== "obsolete" && currentStatus !== "review" && !isEditable && (currentStatus === "draft" || userRoles.has("Owner")) ? (
                 <Link href={`/specifications/${specId}/edit`} className="rounded-lg border border-[#d7dfdc] bg-card px-3.5 py-2 text-sm font-bold text-muted-foreground shadow-sm transition hover:border-[#9db7b0]" title={currentStatus === "draft" ? undefined : "Creates a draft revision. This live version stays available for orders until the revision is approved."}>
-                  {currentStatus === "draft" ? "Edit Draft" : "Start revision (Owner)"}
+                  {currentStatus === "draft" ? "Edit Draft" : specDocument?.spec?.provisional ? "Complete spec" : "Start revision (Owner)"}
                 </Link>
               ) : null}
               {!isCreate && !isPrint && !isEditable && !isSeasonalSpec && specDocument?.spec?.active !== false && currentStatus !== "obsolete" && currentStatus !== "review" && canAuthorQc && savedQcStatus !== "approved" ? (
@@ -3003,6 +3019,44 @@ export function SpecSheetDocument({ mode, specId, embedded = false }: SpecSheetD
                   className="rounded-lg border border-[#b9e4d1] bg-[#e4f6ed] px-3.5 py-2 text-sm font-bold text-[#166b51] shadow-sm disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   Approve &amp; Go Live
+                </button>
+              ) : null}
+              {!isCreate && isSeasonalSpec && (currentStatus === "draft" || currentStatus === "review") && canApproveAsSuperUser && !isEditable && !seasonBlockersQuery.data?.supersedes_spec_id ? (
+                <button
+                  type="button"
+                  data-testid="spec-provisional-approve"
+                  onClick={handleProvisionalApprove}
+                  disabled={provisionalApprove.isPending}
+                  title="Customer, tube size, papers and glue are enough; job cards are marked provisional. Open until 31 Dec 2026."
+                  className="rounded-lg border border-signal-amber-line bg-signal-amber-soft px-3.5 py-2 text-sm font-bold text-signal-amber-ink shadow-sm disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Release provisionally
+                </button>
+              ) : null}
+              {!isCreate && currentStatus === "approved" && specDocument?.spec?.provisional ? (
+                <span data-testid="spec-provisional-badge" className="rounded-lg border border-signal-amber-line bg-signal-amber-soft px-3 py-2 text-xs font-extrabold uppercase tracking-wide text-signal-amber-ink" title={serverBlockers.length ? `Still needed: ${serverBlockers.join(" · ")}` : "All filled in: approve fully"}>
+                  Provisional · till {specDocument?.spec?.provisional_until ? new Date(`${specDocument.spec.provisional_until}T00:00:00`).toLocaleDateString("en-IN", { day: "2-digit", month: "short" }) : "31 Dec"}{serverBlockers.length ? ` · ${serverBlockers.length} to fill` : ""}
+                </span>
+              ) : null}
+              {!isCreate && currentStatus === "approved" && specDocument?.spec?.provisional && canApproveAsSuperUser && !isEditable ? (
+                <button
+                  type="button"
+                  data-testid="spec-provisional-finish"
+                  onClick={async () => {
+                    if (!specId) return
+                    try {
+                      await approveSpec.mutateAsync({ specId, data: {} })
+                      showToast("Specification approved fully. New job cards use the complete spec.", "success")
+                      void refetchDocument(); void seasonBlockersQuery.refetch(); router.refresh()
+                    } catch (error: any) {
+                      showToast(error?.response ? errorText(error) : error?.message || "Could not approve the specification.", "error")
+                    }
+                  }}
+                  disabled={approveSpec.isPending || serverBlockers.length > 0}
+                  title={serverBlockers.length ? `Still needed: ${serverBlockers.join(" · ")}` : undefined}
+                  className="rounded-lg border border-[#b9e4d1] bg-[#e4f6ed] px-3.5 py-2 text-sm font-bold text-[#166b51] shadow-sm disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Approve fully
                 </button>
               ) : null}
               {!isCreate && currentStatus === "review" && canApproveAsSuperUser ? (
@@ -3098,9 +3152,9 @@ export function SpecSheetDocument({ mode, specId, embedded = false }: SpecSheetD
             if (status === "approved" && productionGaps.length) {
               return (
                 <div data-testid="spec-production-gaps" className="mt-3 rounded-xl border border-signal-amber-line bg-signal-amber-soft px-3 py-2.5 text-sm text-signal-amber-ink">
-                  <p className="font-semibold">Live for sales orders — production release still blocked</p>
+                  <p className="font-semibold">{specDocument?.spec?.provisional ? "Released provisionally — job cards can be released; still to fill before full approval" : "Live for sales orders — production release still blocked"}</p>
                   <ul className="mt-1 list-disc space-y-0.5 pl-5">{productionGaps.map((gap) => <li key={gap.season}>{seasonLabel(gap.season)}: {gap.blockers.join(" · ")}</li>)}</ul>
-                  <p className="mt-1 text-xs">Use the season recipe revision below to add the paper recipe, or start a revision (Owner) for other fields.</p>
+                  <p className="mt-1 text-xs">{specDocument?.spec?.provisional ? "Edit the spec to fill these in (it is completed in place, its job cards and orders stay on it), then use “Approve fully”." : "Use the season recipe revision below to add the paper recipe, or start a revision (Owner) for other fields."}</p>
                 </div>
               )
             }

@@ -191,7 +191,7 @@ function MaterialSheet({ row, canSwitchOff, onClose }: { row: any; canSwitchOff:
   const profile = row.quality_profile
   const close = () => { setConfirming(false); setError(""); onClose() }
   return (
-    <Sheet open onOpenChange={(open) => { if (!open) close() }} title={`${row.item_code} · ${row.name}`} description={`${TYPE_WORD[row.type] || row.type}, kept as ${row.tracking_mode === "REEL" ? "reels / coils (weighed in kg)" : `a bulk quantity in ${unit}`}.`} testId="material-sheet" wide
+    <Sheet open onOpenChange={(open) => { if (!open) close() }} title={`${row.item_code} · ${row.name}`} description={`${TYPE_WORD[row.type] || row.type}, kept as ${row.tracking_mode === "REEL" ? "paper rolls (each a reel or a coil, weighed in kg)" : `a bulk quantity in ${unit}`}.`} testId="material-sheet" wide
       footer={<>
         {canSwitchOff && !row.off ? (confirming
           ? <><span className="mr-auto self-center text-[12.5px] text-muted-foreground">Switch off {row.item_code}? It can no longer be received or issued. History stays.</span>

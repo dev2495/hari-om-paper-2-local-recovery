@@ -42,7 +42,11 @@ export function OpeningLabelSheet({ batchId }: { batchId: string }) {
   const all = query.data?.labels || []
   const gone = all.filter(usedUp)
   const [withUsed, setWithUsed] = useState(false)
-  const labels = withUsed ? all : all.filter((label) => !usedUp(label))
+  // A parchment lot prints one label per coil (client 4 Dec 2026), all with the lot's QR.
+  const labels = (withUsed ? all : all.filter((label) => !usedUp(label))).flatMap((label: any) => {
+    const coils = Math.min(Math.floor(Number(label.coil_count) || 0), 500)
+    return coils > 1 ? Array.from({ length: coils }, (_, i) => ({ ...label, _key: `${label.id}-${i + 1}`, _coil: `Coil ${i + 1} of ${coils}` })) : [{ ...label, _key: label.id }]
+  })
   const [layout, setLayout] = useLabelLayout()
 
   if (!single) return <PickPlant what="the label sheet" />
@@ -63,7 +67,7 @@ export function OpeningLabelSheet({ batchId }: { batchId: string }) {
         ) : null}
         {query.data ? (
           <Notice tone={query.data.held_count ? "amber" : "blue"}>
-            {query.data.document_no} · dated {dayText(query.data.effective_date)} · {plural(query.data.reel_count, "reel / coil", "reels / coils")}, {plural(query.data.lot_count, "bulk lot")}.
+            {query.data.document_no} · dated {dayText(query.data.effective_date)} · {plural(query.data.reel_count, "paper roll")}, {plural(query.data.lot_count, "bulk lot")}.
             {query.data.held_count ? ` ${query.data.held_count} on hold: incoming QC clears them before use (scan the QR to see the state).` : " All cleared for the floor."}
           </Notice>
         ) : null}
@@ -74,7 +78,7 @@ export function OpeningLabelSheet({ batchId }: { batchId: string }) {
         : labels.length ? (
           <LabelSheet layout={layout} testId="opening-labels-sheet">
             {labels.map((label) => (
-              <LotLabel key={label.id} lot={printed(label)} plantId={String(activePlant)} plantName={plantName} note={labelNote(label)} />
+              <LotLabel key={label._key} lot={printed(label)} plantId={String(activePlant)} plantName={plantName} note={[label._coil, labelNote(label)].filter(Boolean).join(" · ")} />
             ))}
           </LabelSheet>
         ) : all.length ? <EmptyBlock icon={CheckCircle2} title="Every reel and lot of this batch is issued" message="No label is needed. Choose “Print them too” to print them anyway." />

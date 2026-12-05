@@ -719,6 +719,8 @@ def post_batch(db: Session, plant_id: str, payload: Any, actor: str) -> dict[str
                 parch = (parchment_serial.keep_parchment_serial(db, plant_id, go_live, line.serial) if getattr(line, "serial", None)
                          else parchment_serial.next_parchment_serial(db, plant_id, go_live))
                 meta = {**meta, **parch["metadata"], "tracking_unit": "LOT", "issue_mode": "WEIGHT_DEDUCTION"}
+                if getattr(line, "coil_count", None):
+                    meta["coil_count"] = int(line.coil_count)
             batch_no = tank["batch_no"] if tank else (parch["batch_no"] if parch else _next_lot_no(db, plant_id, item, go_live))
             batch = StockBatch(
                 item_id=item.id, batch_no=batch_no, received_qty=line.qty,
@@ -912,6 +914,7 @@ def batch_labels(db: Session, header: InventoryOpeningLoad) -> list[dict[str, An
             "vendor_ref": meta.get("vendor_ref"),
             "hold_reason": meta.get("hold_reason"),
             "rate": meta.get("rate"),
+            "coil_count": meta.get("coil_count"),
             "source_label": meta.get("source_label") or source_label(header.effective_date),
             "qr_value": payload["qr_value"],
             "scan_url": scan_url(payload["qr_value"]),

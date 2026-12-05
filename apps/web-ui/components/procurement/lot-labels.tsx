@@ -23,18 +23,28 @@ function ReelLabelCard({ lot, heading, mill }: { lot: any; heading: string; mill
   return <PlantReelLabel facts={label.facts} qrValue={label.qr_value || lot.at_no} heading={heading} mill={mill} />
 }
 
+/** Coils in a parchment lot (client 4 Dec 2026): one label per coil, all with the lot's QR. */
+export const coilCountOf = (lot: any) => {
+  const value = Number(lot?.coil_count ?? lot?.label?.coil_count ?? lot?.label?.metadata?.coil_count ?? 0)
+  return lot?.entity_type === "BATCH" && Number.isFinite(value) && value > 1 ? Math.min(Math.floor(value), 500) : 0
+}
+
+/** Labels a set of lots prints: one per reel / coil / barrel, and one per coil of a parchment lot. */
+export const labelCountOf = (lots: any[]) => lots.reduce((sum, lot) => sum + (coilCountOf(lot) || 1), 0)
+
 export function LotLabels({ lots }: { lots: any[] }) {
   const context = usePlantLabelContext()
-  return <div className="label-print-grid grid gap-4 md:grid-cols-2 xl:grid-cols-3" data-testid="grn-lot-labels">{lots.map((lot) => {
+  const cards = lots.flatMap((lot) => { const total = coilCountOf(lot); return total ? Array.from({ length: total }, (_, i) => ({ ...lot, _coil: i + 1, _coils: total, _key: `${lot.id}-${i + 1}` })) : [{ ...lot, _key: lot.id }] })
+  return <div className="label-print-grid grid gap-4 md:grid-cols-2 xl:grid-cols-3" data-testid="grn-lot-labels">{cards.map((lot) => {
     if (lot.entity_type !== "BATCH" && isPlantReelFacts(lot.label?.facts)) {
-      return <ReelLabelCard key={lot.id} lot={lot} heading={context.heading} mill={context.millOf(lot.label.facts)} />
+      return <ReelLabelCard key={lot._key} lot={lot} heading={context.heading} mill={context.millOf(lot.label.facts)} />
     }
     const isBarrel = Boolean(lot.is_barrel || lot.label?.is_barrel || String(lot.label?.item_type || "").toUpperCase() === "ADHESIVE")
     const containerLabel = lot.container_label || lot.label?.container_label || lot.label?.metadata?.container_label
     const barrelIndex = lot.barrel_index ?? lot.label?.barrel_index ?? lot.label?.metadata?.barrel_index
     const barrelCount = lot.barrel_count ?? lot.label?.barrel_count ?? lot.label?.metadata?.barrel_count
     return (
-      <article key={lot.id} className="break-inside-avoid rounded-lg border border-border bg-card p-4 text-foreground">
+      <article key={lot._key} className="break-inside-avoid rounded-lg border border-border bg-card p-4 text-foreground">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-[10px] font-bold uppercase tracking-widest">
@@ -42,6 +52,7 @@ export function LotLabels({ lots }: { lots: any[] }) {
             </p>
             <p className="mt-1.5 break-all font-mono text-lg font-extrabold tracking-tight">{lot.at_no || lot.label?.amigo_no}</p>
             <p className="mt-1 text-xs font-medium">{lot.label?.item_code} · {lot.label?.item_name}</p>
+            {lot._coil ? <p data-testid="lot-label-coil" className="mt-1 text-xs font-bold">Coil {lot._coil} of {lot._coils}</p> : null}
             {isBarrel && (containerLabel || barrelCount) ? (
               <p className="mt-1 text-xs text-muted-foreground">
                 {containerLabel || "Barrel"}{barrelIndex && barrelCount ? ` · Barrel ${barrelIndex} of ${barrelCount}` : ""}

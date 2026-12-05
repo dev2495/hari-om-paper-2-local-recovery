@@ -331,6 +331,20 @@ export function useApproveSpec() {
   })
 }
 
+/** Provisional release (client 4 Dec 2026): approved on the minimum until the cut-off date (31 Dec 2026). */
+export function useProvisionalApproveSpec() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ specId }: { specId: string }) => {
+      const spec = (await specApi.getSpec(specId)).data
+      return seasonApi.provisionalApprove(specId, command({ expected_version: spec.write_revision, note: "Provisional release" }))
+    },
+    onSuccess: (_response, variables) => {
+      for (const key of [["spec-summary"], ["specs"], ["spec", variables.specId], ["spec-sheet-document", variables.specId], ["spec-season-blockers", variables.specId], ["approved-specs"], ["provisional-specs"]]) queryClient.invalidateQueries({ queryKey: key })
+    },
+  })
+}
+
 export function useSubmitSpecForReview() {
   const queryClient = useQueryClient()
   return useMutation({

@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 
 from collections import defaultdict
+from copy import deepcopy
 from datetime import date, datetime, timedelta
 import csv
 import hashlib
@@ -3451,6 +3452,24 @@ def _batch_entry_profile(spec: dict[str, Any], token: str, plant_id: str) -> tup
     return season, profile
 
 
+def _provisional_record_only(profile: dict[str, Any]) -> dict[str, Any]:
+    """A provisional spec's QC: a limit the spec does not give yet is recorded only, never a hold or flag."""
+    profile = deepcopy(profile or {})
+    unresolved = {(row.get("stage"), row.get("parameter")) for row in profile.get("unresolved") or [] if isinstance(row, dict)}
+    conflicts = {(row.get("stage"), row.get("parameter")) for row in profile.get("conflicts") or [] if isinstance(row, dict) and row.get("stage")}
+    record_only: list[dict[str, Any]] = list(profile.get("record_only") or [])
+    for stage, block in (profile.get("stages") or {}).items():
+        for rule in (block or {}).get("parameters") or []:
+            if not isinstance(rule, dict) or not rule.get("applicable", True) or rule.get("mode") != "BAND" or rule.get("dynamic"):
+                continue
+            key = (stage, rule.get("code"))
+            if key in conflicts or key in unresolved or (rule.get("min") is None and rule.get("max") is None):
+                rule.update(mode="RECORD_ONLY", min=None, max=None, lower=[], upper=[])
+                record_only.append({"stage": stage, "parameter": rule.get("code"), "label": rule.get("label"), "reason": "provisional spec: no limit yet"})
+    profile["unresolved"], profile["conflicts"], profile["record_only"] = [], [], record_only
+    return profile
+
+
 def _build_job_card_snapshots(
     *,
     spec: dict[str, Any],
@@ -3462,6 +3481,17 @@ def _build_job_card_snapshots(
     planned_qty: float,
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], bool]:
     seasonal_bundle = None
+    # Provisional spec (client 4 Dec 2026): released on the minimum until the date the spec service gives,
+    # then refused; the card carries the mark so the floor and reports know its theory is not final.
+    provisional = bool(spec.get("provisional"))
+    provisional_until = spec.get("provisional_until")
+    if provisional and provisional_until:
+        try:
+            closed = datetime.now(PLANT_TIMEZONE).date() > date.fromisoformat(str(provisional_until)[:10])
+        except ValueError:
+            closed = False
+        if closed:
+            raise HTTPException(409, f"This spec is still provisional and releases on incomplete specs stopped after {provisional_until}. Complete the spec and approve it fully first.")
     if spec.get("seasonal_model"):
         if not float(planned_qty).is_integer():raise HTTPException(422,"Seasonal job-card quantities must be whole pieces")
         release_key = str(line.get("_season_operation_key") or f"release:{live_order.get('id')}:{line.get('id')}:{planned_qty}")
@@ -3475,12 +3505,15 @@ def _build_job_card_snapshots(
         spec = seasonal_bundle["spec"]
     spec_snapshot = _build_spec_snapshot(spec, priority=priority)
     if seasonal_bundle:
-        spec_snapshot.update(entry_model="V2", season=seasonal_bundle["season"], season_epoch=seasonal_bundle["season_epoch"], qc_profile=seasonal_bundle["qc_profile"], qc_setup_status="approved", missing_qc_setup=False, release_authorization_id=authorization["authorization_id"], release_bundle_hash=authorization["bundle_hash"])
+        qc_profile = _provisional_record_only(seasonal_bundle["qc_profile"]) if provisional else seasonal_bundle["qc_profile"]
+        spec_snapshot.update(entry_model="V2", season=seasonal_bundle["season"], season_epoch=seasonal_bundle["season_epoch"], qc_profile=qc_profile, qc_setup_status="approved", missing_qc_setup=False, release_authorization_id=authorization["authorization_id"], release_bundle_hash=authorization["bundle_hash"])
     else:
         # Older (pre-seasonal) specification: same batch-entry floor flow as every other card.
         if not float(planned_qty).is_integer():raise HTTPException(422,"Job-card quantities must be whole pieces")
         season, profile = _batch_entry_profile(spec, token, plant_id)
         spec_snapshot.update(entry_model="V2", season=season, qc_profile=profile, qc_setup_status="approved", missing_qc_setup=False, missing_profile_marker=False, qc_rules_source="PUBLISHED_STAGE_RULES")
+    spec_snapshot["provisional"] = provisional
+    spec_snapshot["provisional_until"] = provisional_until if provisional else None
     requires_slitting = _line_requires_slitting(line, spec_snapshot)
     spec_snapshot["requires_slitting"] = requires_slitting
     spec_snapshot["sales_order_line_id"] = str(line.get("id") or "")
@@ -3847,6 +3880,7 @@ def _serialize_job_card_response(job_card: JobCard) -> JobCardResponse:
         parent_job_card_id=getattr(job_card, "parent_job_card_id", None),
         split_kind=getattr(job_card, "split_kind", None),
         is_emergency=bool(getattr(job_card, "is_emergency", False)),
+        provisional=bool((getattr(job_card, "spec_snapshot", None) or {}).get("provisional")),
         close_mode=getattr(job_card, "close_mode", None),
         returned_qty=float(getattr(job_card, "returned_qty", 0.0) or 0.0),
         missed_slot_count=int(getattr(job_card, "missed_slot_count", 0) or 0),
@@ -5910,6 +5944,7 @@ def _queue_item_from_stage_row(
         sales_order_no=spec_snapshot.get("sales_order_order_no"),
         po_number=spec_snapshot.get("sales_order_po_number"),
         is_emergency=bool(getattr(job_card, "is_emergency", False)),
+        provisional=bool((getattr(job_card, "spec_snapshot", None) or {}).get("provisional")),
         missed_slot_open=bool(getattr(job_card, "missed_slot_open", False)),
         missed_slot_count=int(getattr(job_card, "missed_slot_count", 0) or 0),
         split_kind=getattr(job_card, "split_kind", None),
@@ -7132,6 +7167,7 @@ def list_planning_job_cards(
                 parent_job_card_id=getattr(job_card, "parent_job_card_id", None),
                 split_kind=getattr(job_card, "split_kind", None),
                 is_emergency=bool(getattr(job_card, "is_emergency", False)),
+                provisional=bool((getattr(job_card, "spec_snapshot", None) or {}).get("provisional")),
                 close_mode=getattr(job_card, "close_mode", None),
                 returned_qty=float(getattr(job_card, "returned_qty", 0.0) or 0.0),
                 missed_slot_count=int(getattr(job_card, "missed_slot_count", 0) or 0),
@@ -7568,6 +7604,7 @@ def get_planning_job_card(
         parent_job_card_id=getattr(job_card, "parent_job_card_id", None),
         split_kind=getattr(job_card, "split_kind", None),
         is_emergency=bool(getattr(job_card, "is_emergency", False)),
+        provisional=bool((getattr(job_card, "spec_snapshot", None) or {}).get("provisional")),
         close_mode=getattr(job_card, "close_mode", None),
         returned_qty=float(getattr(job_card, "returned_qty", 0.0) or 0.0),
         missed_slot_count=int(getattr(job_card, "missed_slot_count", 0) or 0),

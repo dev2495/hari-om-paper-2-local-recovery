@@ -52,6 +52,9 @@ function makeSeasonApi(client: Pick<typeof api,"get"|"post"|"put">) { return {
   confirm: (id: string, season: Season, body: any) => client.post(`/api/spec/specifications/${id}/recipes/${season}/confirm`, body),
   review: (id: string, body: any) => client.post(`/api/spec/specifications/${id}/season-review`, body),
   approve: (id: string, body: any) => client.post(`/api/spec/specifications/${id}/season-approve`, body),
+  /** Client 4 Dec 2026: approve on customer + tube + papers + glue so job cards can release until the cut-off date. */
+  provisionalApprove: (id: string, body: any) => client.post(`/api/spec/specifications/${id}/provisional-approve`, body),
+  provisionalSpecs: () => client.get("/api/spec/season/provisional-specs"),
   returnToDraft: (id: string, body: any) => client.post(`/api/spec/specifications/${id}/return-to-draft`, body),
   blockers: (id: string) => client.get(`/api/spec/specifications/${id}/season-blockers`),
   qcOverview: (id: string) => client.get(`/api/spec/specifications/${id}/qc-overview`),

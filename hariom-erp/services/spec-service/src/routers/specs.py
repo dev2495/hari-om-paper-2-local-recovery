@@ -51,6 +51,7 @@ def _require_qc_approver(current_user: dict) -> None:
     raise HTTPException(status_code=403, detail="Operation not permitted for your role")
 from .. import spec_math
 from ..packing import packing_blockers
+from ..provisional import provisional_until
 from ..services.approval import ApprovalService
 from ..utils.auth import (
     apply_plant_scope,
@@ -74,6 +75,7 @@ from ..qc_profile import (
     profile_status,
     project_qc_read_contract,
 )
+
 
 router = APIRouter(prefix="/specs", tags=["specifications"])
 settings = get_settings()
@@ -253,6 +255,8 @@ class SpecResponse(BaseModel):
     active: bool
     created_by: Optional[str]
     approved_by: Optional[str]
+    provisional: bool = False
+    provisional_until: Optional[str] = None
     plant_id: str
     created_at: datetime
     updated_at: Optional[datetime] = None  # 30 Nov 2026 Stream B: job card back footer
@@ -656,6 +660,8 @@ def _serialize_spec(spec: SpecificationSheet) -> dict:
         "active": spec.active,
         "created_by": spec.created_by,
         "approved_by": spec.approved_by,
+        "provisional": bool(getattr(spec, "provisional", False)),
+        "provisional_until": provisional_until().isoformat() if getattr(spec, "provisional", False) else None,
         "plant_id": spec.plant_id,
         "created_at": spec.created_at,
         # 30 Nov 2026 Stream B: the job card back's footer prints the spec's "Last updated".

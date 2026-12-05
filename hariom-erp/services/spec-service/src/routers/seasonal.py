@@ -17,6 +17,7 @@ from ..utils.auth import get_current_user, get_current_plant, get_current_plant_
 from .. import spec_math
 from ..calculators import generate_bom, calculate_yield, calculate_weights
 from ..packing import packing_blockers
+from ..provisional import provisional_blockers, provisional_open, provisional_until
 from .specs import SpecCreate, SpecUpdate, _serialize_spec, _dynamic_field_map, _upsert_dynamic_values, _upsert_compat_dynamic_values, _compat_dynamic_values_from_payload, _validate_recipe_profile_limits, _replacement_spec_from_payload, _merged_dynamic_fields_for_replacement, _enforce_live_spec_edit_lock
 from ..final_limits import merge_canonical_into_payload
 from ..reasons import ReasonChoice, reason_input, resolve_reason, token_of
@@ -856,7 +857,10 @@ def save_document_command(payload, db, plant, user, spec_id=None):
     if previous:
         previous=load_spec(db,spec_id,plant,True); version_check(previous.write_revision,expected)
         if previous.status=="review": raise HTTPException(409,"This specification is waiting for approval. Use “Return to draft” before editing it.")
-        if previous.status=="draft":
+        in_place_provisional=previous.status=="approved" and bool(getattr(previous,"provisional",False))
+        if previous.status=="draft" or in_place_provisional:
+            # A provisional spec is completed in place (client 4 Dec 2026): same spec, its job cards and order
+            # lines stay on it; full approval then clears the provisional mark.
             spec=previous
             for k,v in base.model_dump(exclude_unset=True).items():
                 if k in SpecificationSheet.__table__.columns and k not in ("status","id","plant_id","version","write_revision"):
@@ -904,7 +908,11 @@ def save_document_command(payload, db, plant, user, spec_id=None):
                     recipe.layers.clear();db.flush()
                     fill_layers(recipe,patch.get("layers",[]),plant); recipe.sheet_rows=patch.get("sheet_rows",[]); recipe.notes=patch.get("notes",recipe.notes); recipe.row_version+=1; db.flush(); recipe.content_hash=recipe_hash(recipe)
         else: recipe=db.get(RecipeHeader,binding.recipe_id)
-        binding.approved=False
+        if previous and spec.id==previous.id and spec.status=="approved" and getattr(spec,"provisional",False):
+            # Still released provisionally: the edited recipe stays the approved one for the floor.
+            recipe.status="approved";recipe.approved_by=recipe.approved_by or user["sub"];binding.approved=True;binding.approved_context=confirmation_hash(spec,recipe)
+        else:
+            binding.approved=False
         if patch and patch.get("confirm"):
             binding.confirmed_hash=confirmation_hash(spec,recipe); binding.confirmed_by=user["sub"]; binding.confirmed_at=datetime.utcnow()
     db.flush()
@@ -994,7 +1002,8 @@ def approve_spec(spec_id: uuid.UUID,payload: Command,db: Session=Depends(get_db)
     lock_state(db);key=f"approve:{plant}:{payload.request_id}";prior=receipt(db,key,payload.model_dump())
     if prior:return prior
     spec=load_spec(db,spec_id,plant,True);version_check(spec.write_revision,payload.expected_version)
-    if spec.status!="review":raise HTTPException(409,"Spec must be in review")
+    finishing_provisional=spec.status=="approved" and bool(getattr(spec,"provisional",False))
+    if spec.status!="review" and not finishing_provisional:raise HTTPException(409,"Spec must be in review")
     blockers=seasonal_blockers(db,spec)
     if blockers:raise HTTPException(409,{"code":"SPEC_NOT_READY","blockers":blockers})
     previous=db.get(SpecificationSheet,spec.supersedes_spec_id) if spec.supersedes_spec_id else None
@@ -1006,7 +1015,7 @@ def approve_spec(spec_id: uuid.UUID,payload: Command,db: Session=Depends(get_db)
         previous.active=False;previous.status="obsolete";previous.updated_at=datetime.utcnow()
     for binding in db.query(RecipeBinding).filter_by(spec_id=spec.id).all():
         recipe=db.get(RecipeHeader,binding.recipe_id); recipe.status="approved";recipe.approved_by=user["sub"];binding.approved=True;binding.approved_context=confirmation_hash(spec,recipe)
-    spec.status="approved";spec.approved_by=user["sub"]
+    spec.status="approved";spec.approved_by=user["sub"];spec.provisional=False
     roy=db.query(RecipeBinding).filter_by(spec_id=spec.id,season="ROY").one()
     trial=db.query(TrialResult).filter_by(recipe_id=roy.recipe_id,approved=True).order_by(TrialResult.tested_at.desc()).first()
     spec.approved_cs=float(trial.actual_cs) if trial and trial.actual_cs is not None else spec.required_cs
@@ -1047,6 +1056,47 @@ def return_to_draft(spec_id: uuid.UUID,payload: Command,db: Session=Depends(get_
     if spec.status!="review":raise HTTPException(409,"Only a specification waiting for approval can return to draft")
     spec.status="draft";spec.updated_at=datetime.utcnow()
     return complete(db,key,payload.model_dump(),document_dict(db,spec),user,"spec_returned_to_draft",payload.note,spec_ids=[spec.id])
+
+
+@router.post("/specs/{spec_id}/provisional-approve")
+def provisional_approve(spec_id: uuid.UUID,payload: Command,db: Session=Depends(get_db),plant: str=Depends(get_current_plant),user: dict=Depends(require_role(["Owner","Admin"]))):
+    """Approve on the client's minimum (customer, tube, papers, glue) so job cards can be released while the
+    rest is filled in (client 4 Dec 2026). Open until PROVISIONAL_SPEC_UNTIL, then it locks by itself."""
+    lock_state(db);key=f"provisional:{plant}:{payload.request_id}";prior=receipt(db,key,payload.model_dump())
+    if prior:return prior
+    spec=load_spec(db,spec_id,plant,True);version_check(spec.write_revision,payload.expected_version)
+    if not provisional_open():raise HTTPException(409,f"Provisional approval closed on {provisional_until():%d %b %Y}. Complete the spec and send it for approval.")
+    if spec.status not in ("draft","review"):raise HTTPException(409,"Only a draft or a spec waiting for approval can be approved provisionally")
+    if spec.supersedes_spec_id:
+        previous=db.get(SpecificationSheet,spec.supersedes_spec_id)
+        if previous and previous.active and previous.status=="approved":raise HTTPException(409,"This is a revision of a live spec: the live version keeps releasing. Approve the revision fully instead.")
+    roy=db.query(RecipeBinding).filter_by(spec_id=spec.id,season="ROY").first()
+    blockers=provisional_blockers(spec,db.get(RecipeHeader,roy.recipe_id) if roy else None,_dynamic_field_map(spec))
+    if blockers:raise HTTPException(409,{"code":"SPEC_NOT_READY","blockers":blockers})
+    duplicate=duplicate_approved(db,spec,plant)
+    if duplicate:raise HTTPException(409,f"An approved specification (v{duplicate.version}) already has this customer, tube size, weight and C.S. Edit that one instead.")
+    for binding in db.query(RecipeBinding).filter_by(spec_id=spec.id).all():
+        recipe=db.get(RecipeHeader,binding.recipe_id)
+        if not recipe.layers and roy and binding.season!="ROY":
+            # A season left empty follows the rest-of-year papers until the spec is completed.
+            binding.recipe_id=roy.recipe_id;recipe=db.get(RecipeHeader,roy.recipe_id)
+        recipe.status="approved";recipe.approved_by=user["sub"];binding.approved=True;binding.approved_context=confirmation_hash(spec,recipe)
+    spec.status="approved";spec.active=True;spec.approved_by=user["sub"]
+    spec.provisional=True;spec.provisional_by=user["sub"];spec.provisional_at=datetime.utcnow();spec.updated_at=datetime.utcnow()
+    spec.approved_cs=spec.required_cs
+    return complete(db,key,payload.model_dump(),document_dict(db,spec),user,"spec_provisionally_approved",payload.note,spec_ids=[spec.id])
+
+
+@router.get("/season/provisional-specs")
+def list_provisional(db: Session=Depends(get_db),plant: dict=Depends(get_current_plant_scope),user: dict=Depends(get_current_user)):
+    """Specs still provisional, with what each still needs for full approval."""
+    query=apply_plant_scope(db.query(SpecificationSheet),SpecificationSheet.plant_id,plant).filter(SpecificationSheet.active==True,SpecificationSheet.provisional==True)
+    rows=[]
+    for spec in query.order_by(SpecificationSheet.updated_at.desc()).limit(500).all():
+        try:missing=seasonal_blockers(db,spec)
+        except (ValueError,TypeError,RuleError,HTTPException) as exc:missing=[f"Specification data is incomplete: {getattr(exc,'detail',exc)}"]
+        rows.append({"id":str(spec.id),"customer_name":spec.customer_name,"version":spec.version,"provisional_at":spec.provisional_at,"provisional_by":spec.provisional_by,"missing":missing})
+    return {"until":provisional_until().isoformat(),"open":provisional_open(),"specs":rows}
 
 
 @router.get("/specs/{spec_id}/season-blockers")
@@ -1181,13 +1231,18 @@ def acknowledge_release(authorization_id:uuid.UUID,payload:AuthorizationAck,db:S
 def release_blockers(db,spec,season):
     """Everything that stops a job card being released from this spec now, in one list."""
     blockers=[] if spec.status=="approved" and spec.active else ["Specification must be approved and live"]
-    blockers+=common_release_blockers(spec)
+    provisional=bool(getattr(spec,"provisional",False))
+    if provisional and not provisional_open():
+        blockers.append(f"Provisional spec: releases on incomplete specs stopped after {provisional_until():%d %b %Y}. Complete the spec and approve it fully.")
+    # A provisional spec (client 4 Dec 2026) releases on the minimum: footer and QC gaps are listed on the card, not blockers.
+    if not provisional:blockers+=common_release_blockers(spec)
     season_name="Monsoon" if season=="MONSOON" else "Rest of year"
     binding=db.query(RecipeBinding).filter_by(spec_id=spec.id,season=season,approved=True).first()
     recipe=db.get(RecipeHeader,binding.recipe_id) if binding else None
     if not binding:blockers.append(f"{season_name}: approved paper recipe required (add it as a recipe revision on the spec sheet)")
     elif recipe.status!='approved' or binding.approved_context!=confirmation_hash(spec,recipe):blockers.append(f"{season_name}: approve the selected recipe for the current specification before release")
     profile=resolved(db,spec,season)
+    if provisional:return blockers,profile,binding,recipe
     for item in profile["unresolved"]:blockers.append(f"QC {item['stage'].title()} {item['parameter']}: missing {', '.join(item['refs'])} on the specification")
     for item in profile["conflicts"]:blockers.append(f"QC {item['stage'].title()} {item['parameter']}: minimum {item['min']:g} is above maximum {item['max']:g}")
     return blockers,profile,binding,recipe
@@ -1235,7 +1290,15 @@ def authorize_release(spec_id: uuid.UUID,payload: Authorize,db: Session=Depends(
     frozen_recipe=recipe_dict(recipe)
     labels={str(r['paper_id']):{'code':r.get('code'),'variety':r.get('variety')} for r in recipe.sheet_rows or []}
     frozen_recipe['sheet_rows']=canonical_recipe_rows(spec,frozen_recipe['layers'],labels)
-    bundle=jsonable_encoder({"schema_version":2,"entry_model":"V2","season":state.active_season,"season_epoch":state.epoch,"spec":data,"recipe":frozen_recipe,"qc_profile":profile,"bom":generate_bom(str(recipe.id),None,None,db,spec_override=spec),"yield":calculate_yield(str(spec.id),None,db),"quantity":payload.quantity,"sales_order_line_id":str(payload.sales_order_line_id)})
+    if getattr(spec,"provisional",False):
+        # Provisional spec (client 4 Dec 2026): theory may be incomplete; the card is marked, never blocked.
+        try:bom=generate_bom(str(recipe.id),None,None,db,spec_override=spec)
+        except (ValueError,TypeError,ZeroDivisionError,HTTPException):bom=None
+        try:yld=calculate_yield(str(spec.id),None,db)
+        except (ValueError,TypeError,ZeroDivisionError,HTTPException):yld=None
+    else:
+        bom=generate_bom(str(recipe.id),None,None,db,spec_override=spec);yld=calculate_yield(str(spec.id),None,db)
+    bundle=jsonable_encoder({"schema_version":2,"entry_model":"V2","season":state.active_season,"season_epoch":state.epoch,"spec":data,"recipe":frozen_recipe,"qc_profile":profile,"bom":bom,"yield":yld,"provisional":bool(getattr(spec,"provisional",False)),"quantity":payload.quantity,"sales_order_line_id":str(payload.sales_order_line_id)})
     auth=ReleaseAuthorization(plant_id=plant,operation_key=payload.request_id,request_hash=request_hash,spec_id=spec.id,season=state.active_season,epoch=state.epoch,bundle=bundle,bundle_hash=fingerprint(bundle),authorized_by=user["sub"])
     db.add(auth);db.flush(); result={"authorization_id":str(auth.id),"bundle":bundle,"bundle_hash":auth.bundle_hash}
     return complete(db,f"authorization:{plant}:{payload.request_id}",payload.model_dump(),result,user,"season_release_authorized")

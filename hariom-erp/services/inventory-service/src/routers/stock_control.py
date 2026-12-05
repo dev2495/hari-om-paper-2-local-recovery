@@ -351,6 +351,7 @@ class OpeningLoadLinePayload(BaseModel):
     vendor_ref: Optional[str] = Field(default=None, max_length=120)
     physical_form: Optional[str] = Field(default=None, max_length=10)
     location_id: Optional[uuid.UUID] = None
+    coil_count: Optional[int] = Field(default=None, ge=0, le=5000)
     stock_status: str = "UNRESTRICTED"
     on_hold: bool = False
     hold_reason: Optional[str] = Field(default=None, max_length=300)

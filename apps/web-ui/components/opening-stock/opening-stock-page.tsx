@@ -35,10 +35,10 @@ const NOT_OPENING = new Set(["FINISHED_GOOD"])
 
 type OpeningCat = "ALL" | "RAW_PAPER" | "ADHESIVE" | "PARCHMENT" | "PACKAGING" | "OTHER" | "TOOL"
 const OPENING_CATS: Array<{ key: OpeningCat; label: string; kind: RowKind; tip: string }> = [
-  { key: "ALL", label: "All materials", kind: "REEL", tip: "Enter reels/coils or bulk lots across all categories, or pick a category tab to stay focused." },
-  { key: "RAW_PAPER", label: "Paper Reels (kg)", kind: "REEL", tip: "1 row per physical paper reel / coil in net kg. Enter existing AIT no. (e.g. 6243 or AIT 06243) or leave blank to auto-assign the next serial." },
+  { key: "ALL", label: "All materials", kind: "REEL", tip: "Enter paper rolls (reel or coil) or bulk lots across all categories, or pick a category tab to stay focused." },
+  { key: "RAW_PAPER", label: "Paper Reels (kg)", kind: "REEL", tip: "1 row per physical paper roll in net kg: pick Reel (goes to slitting) or Coil (straight to the winder). Enter existing AIT no. (e.g. 6243 or AIT 06243) or leave blank to auto-assign the next serial." },
   { key: "ADHESIVE", label: "Adhesive Barrels (kg)", kind: "BULK", tip: "1 row = 1 physical adhesive barrel in net kg (whole-barrel issue only, no returns). Enter the barrel's AIT no. (e.g. 546 or AIT 00546) or leave blank to auto-assign the next barrel serial. Prints 1 QR per barrel." },
-  { key: "PARCHMENT", label: "Parchment (kg)", kind: "BULK", tip: "1 row = 1 batch in kg for that Colour + Vendor. Enter any existing manual series/number for current stock (AIT not compulsory) or leave blank to auto-assign the next Parchment serial (configurable in Number series). Prints 1 QR per batch." },
+  { key: "PARCHMENT", label: "Parchment (kg)", kind: "BULK", tip: "1 row = 1 batch in kg for that Colour + Vendor. Enter any existing manual series/number for current stock (AIT not compulsory) or leave blank to auto-assign the next Parchment serial (configurable in Number series). Coils (optional): when entered, 1 QR label prints per coil." },
   { key: "PACKAGING", label: "Packing (Box / Plastic / Fadda)", kind: "BULK", tip: "Boxes are entered in PCS; Plastic Sheets & Fadda are entered in KG (all auto-consume per job card at Process step)." },
   { key: "OTHER", label: "Spares & Consumables", kind: "BULK", tip: "Enter opening stock in each item's base unit (PCS / KG / L). Spares are QC-exempt by default unless enabled in Masters." },
   { key: "TOOL", label: "Physical Tools (pcs)", kind: "BULK", tip: "Enter opening quantity in PCS. Posting automatically registers individual QR-tracked Tool Assets in Masters › Physical tools." },
@@ -190,7 +190,7 @@ function GoLiveStrip({ data }: { data: OpeningOverview }) {
         <p className="mt-1.5 text-[12px] leading-4 text-muted-foreground">{opening.state === "NOT_STARTED" ? "The first batch you post fixes the go-live date for this plant." : opening.message}</p>
       </div>
       <Stat label="Batches posted" value={totals.batches.toLocaleString("en-IN")} icon={Layers} tone="blue" detail={totals.value > 0 ? `Value ${rupees(totals.value)}` : "No rate entered yet"} />
-      <Stat label="Reels and lots" value={`${totals.reels.toLocaleString("en-IN")} · ${totals.lots.toLocaleString("en-IN")}`} icon={PackagePlus} tone="emerald" detail={`${plural(totals.reels, "reel / coil", "reels / coils")}, ${plural(totals.lots, "bulk lot")}${totals.held ? ` · ${totals.held} on hold` : ""}`} />
+      <Stat label="Reels and lots" value={`${totals.reels.toLocaleString("en-IN")} · ${totals.lots.toLocaleString("en-IN")}`} icon={PackagePlus} tone="emerald" detail={`${plural(totals.reels, "paper roll")}, ${plural(totals.lots, "bulk lot")}${totals.held ? ` · ${totals.held} on hold` : ""}`} />
       <Stat label="Posted at go-live" value={totals.units.length ? unitTotalsText(totals.units) : "—"} icon={Scale} tone="violet" detail="As posted, before any issue. Kg and pieces are never added together." />
     </section>
   )
@@ -238,7 +238,8 @@ function EntryPanel({ data, plant, onPosted }: { data: OpeningOverview; plant: s
     try {
       const saved = JSON.parse(window.localStorage.getItem(DRAFT_KEY(plant)) || "null")
       if (saved && Array.isArray(saved.rows) && saved.rows.length && saved.rows.some((row: DraftRow) => !isBlank(row))) {
-        setRows(saved.rows)
+        // Drafts typed before 4 Dec 2026 have no form / coils: they start blank and the row asks for them.
+        setRows(saved.rows.map((row: DraftRow) => ({ ...row, form: row.form || "", coils: row.coils || "" })))
         if (!fixedDay && typeof saved.day === "string") setDay(saved.day)
         setRestored(true)
       }
@@ -397,7 +398,7 @@ function EntryPanel({ data, plant, onPosted }: { data: OpeningOverview; plant: s
             ) : activeCat === "PARCHMENT" ? (
               <button type="button" className="erp-btn-secondary !h-11" onClick={() => add("BULK")} data-testid="opening-add-bulk"><Plus className="h-4 w-4" aria-hidden="true" />Add parchment batch</button>
             ) : activeCat === "RAW_PAPER" ? (
-              <button type="button" className="erp-btn-secondary !h-11" onClick={() => add("REEL")} data-testid="opening-add-reel"><Plus className="h-4 w-4" aria-hidden="true" />Add paper reel / coil</button>
+              <button type="button" className="erp-btn-secondary !h-11" onClick={() => add("REEL")} data-testid="opening-add-reel"><Plus className="h-4 w-4" aria-hidden="true" />Add paper roll</button>
             ) : (
               <>
                 <button type="button" className="erp-btn-secondary !h-11" onClick={() => add("REEL")} data-testid="opening-add-reel"><Plus className="h-4 w-4" aria-hidden="true" />Add reel / coil</button>
@@ -433,7 +434,7 @@ function EntryPanel({ data, plant, onPosted }: { data: OpeningOverview; plant: s
               </li>
             ))}
           </ul>
-          <p className="text-muted-foreground">{preview ? `${plural(preview.totals.reels, "reel / coil", "reels / coils")}, ${plural(preview.totals.lots, "bulk lot")}${preview.totals.held ? `; ${preview.totals.held} on hold` : "; all cleared for the floor"}.` : null}</p>
+          <p className="text-muted-foreground">{preview ? `${plural(preview.totals.reels, "paper roll")}, ${plural(preview.totals.lots, "bulk lot")}${preview.totals.held ? `; ${preview.totals.held} on hold` : "; all cleared for the floor"}.` : null}</p>
           {postError && !postErrorTitle ? <Notice tone="rose" testId="opening-post-error">{postError}</Notice> : null}
         </div>
       </Sheet>
@@ -486,7 +487,7 @@ function RowsEditor({ rows, items, itemById, places, defaultPlace, checked, acti
           ? `Manual or ${fmt?.example || "AIT-P 00001"}`
           : `New if blank (${fmt?.example || "AIT 00001"})`
         const server = checked.get(row.key)
-        const local = rowProblems(row, uom)
+        const local = rowProblems(row, uom, item?.type)
         const fieldsWithError = new Set([...local, ...(server?.errors || [])].map((error) => error.field))
         const bad = (field: string) => fieldsWithError.has(field)
         const errorCls = "!border-signal-rose-line !bg-signal-rose-soft focus:!ring-signal-rose-line/40"
@@ -508,9 +509,12 @@ function RowsEditor({ rows, items, itemById, places, defaultPlace, checked, acti
               </div>
               <label className="col-span-1 block">
                 <span className={label}>Type</span>
-                <select className={cn(fieldClass, "mt-1 lg:mt-0", bad("kind") && errorCls)} value={row.kind} aria-label={`Row ${index + 1} type`}
-                  onChange={(event) => onChange(row.key, { kind: event.target.value as RowKind, item_id: item && kindOf(item) !== event.target.value ? "" : row.item_id, note: "" })}>
-                  <option value="REEL">Reel / coil</option>
+                {/* Every paper roll says what it is (client 4 Dec 2026): a reel goes to slitting, a coil straight to the winder. */}
+                <select className={cn(fieldClass, "mt-1 lg:mt-0", (bad("kind") || bad("form")) && errorCls)} value={row.kind === "BULK" ? "BULK" : row.form} aria-label={`Row ${index + 1} type`} data-testid="opening-row-type"
+                  onChange={(event) => { const value = event.target.value; const kind: RowKind = value === "BULK" ? "BULK" : "REEL"; onChange(row.key, { kind, form: value === "REEL" || value === "COIL" ? value : "", item_id: item && kindOf(item) !== kind ? "" : row.item_id, note: "" }) }}>
+                  {row.kind === "REEL" && !row.form ? <option value="">Reel or coil?</option> : null}
+                  <option value="REEL">Reel</option>
+                  <option value="COIL">Coil</option>
                   <option value="BULK">Bulk lot</option>
                 </select>
               </label>
@@ -535,6 +539,13 @@ function RowsEditor({ rows, items, itemById, places, defaultPlace, checked, acti
                     onChange={(event) => onChange(row.key, { qty: event.target.value.replace(/[^\d.]/g, "") })} />
                   <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[12.5px] text-muted-foreground">{uom ? unitWord(uom) : ""}</span>
                 </span>
+                {row.kind === "BULK" && (String(item?.type || (row.item_id ? "" : activeCat)).toUpperCase() === "PARCHMENT") ? (
+                  <span className="relative mt-1 block">
+                    <input className={cn(fieldClass, "pr-14 tabular-nums", bad("coils") && errorCls)} inputMode="numeric" value={row.coils} placeholder="Coils" aria-label={`Row ${index + 1} number of coils`} data-testid="opening-row-coils"
+                      onChange={(event) => onChange(row.key, { coils: event.target.value.replace(/\D/g, "") })} />
+                    <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[12.5px] text-muted-foreground">coils</span>
+                  </span>
+                ) : null}
               </label>
               <label className="col-span-2 block sm:col-span-2 lg:col-span-1">
                 <span className={label}>Location</span>
@@ -634,7 +645,7 @@ function ReviewPanel({ filled, preview, checking, errorRows, warnings, day, canP
       {!filled.length ? <EmptyBlock icon={PackagePlus} title="No rows yet" message="Add reels and lots above, or paste them from Excel." /> : (
         <div className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-3">
-            <Stat label="Reels / coils" value={(totals?.reels ?? 0).toLocaleString("en-IN")} icon={Layers} tone="blue" testId="opening-review-reels" />
+            <Stat label="Paper rolls" value={(totals?.reels ?? 0).toLocaleString("en-IN")} icon={Layers} tone="blue" testId="opening-review-reels" />
             <Stat label="Bulk lots" value={(totals?.lots ?? 0).toLocaleString("en-IN")} icon={PackagePlus} tone="emerald" testId="opening-review-lots" />
             <Stat label="On hold" value={(totals?.held ?? 0).toLocaleString("en-IN")} icon={PauseCircle} tone={totals?.held ? "amber" : "slate"} detail={totals?.held ? "Incoming QC clears these before use." : "Everything is cleared for the floor."} testId="opening-review-held" />
           </div>
@@ -648,7 +659,7 @@ function ReviewPanel({ filled, preview, checking, errorRows, warnings, day, canP
                   {totals.items.map((item) => (
                     <tr key={`${item.item_id}-${item.uom}`}>
                       <td className="px-3 py-2"><span className="font-semibold text-foreground">{item.item_name}</span><span className="block text-[12px] text-muted-foreground">{item.item_code}<span className="sm:hidden"> · {item.reels ? plural(item.reels, "reel") : plural(item.lots, "lot")}</span></span></td>
-                      <td className="hidden px-3 py-2 text-muted-foreground sm:table-cell">{item.reels ? plural(item.reels, "reel / coil", "reels / coils") : plural(item.lots, "lot")}{item.held ? ` · ${item.held} on hold` : ""}</td>
+                      <td className="hidden px-3 py-2 text-muted-foreground sm:table-cell">{item.reels ? plural(item.reels, "paper roll") : plural(item.lots, "lot")}{item.held ? ` · ${item.held} on hold` : ""}</td>
                       <td className="px-3 py-2 text-right font-semibold tabular-nums text-foreground">{qtyText(item.qty, item.uom)}</td>
                     </tr>
                   ))}
@@ -704,7 +715,7 @@ function PasteSheet({ open, onOpenChange, items, places, loading, onAdd }: {
   useEffect(() => { if (!open) setText("") }, [open])
   return (
     <Sheet open={open} onOpenChange={onOpenChange} wide title="Paste from Excel" testId="opening-paste"
-      description="Copy the rows in Excel and paste them here. Columns in this order: item code or name, type (reel / coil / bulk), weight or qty, location, old mark, vendor, rate, series / AIT no. (paper reel, adhesive barrel, or parchment batch). A header row is skipped."
+      description="Copy the rows in Excel and paste them here. Columns in this order: item code or name, type (reel, coil or bulk), weight or qty, location, old mark, vendor, rate, series / AIT no. (paper reel, adhesive barrel, or parchment batch). A header row is skipped."
       footer={<>
         <button type="button" className="erp-btn-secondary !h-11" onClick={() => onAdd(parsed, true)} disabled={!parsed.length || loading}>Replace rows</button>
         <button type="button" className="erp-btn-primary !h-11" onClick={() => onAdd(parsed, false)} disabled={!parsed.length || loading} data-testid="opening-paste-add">{loading ? "Loading materials…" : `Add ${plural(parsed.length, "row")}`}</button>
@@ -733,7 +744,7 @@ function PostedNotice({ batch, onNext }: { batch: OpeningBatch; onNext: () => vo
         <Link href={`/inventory/opening-stock/labels?batch=${encodeURIComponent(batch.id)}`} className="erp-btn-primary !h-11" data-testid="opening-print-all"><Printer className="h-4 w-4" aria-hidden="true" />Print all {plural(labels, "label")}</Link>
         <button type="button" className="erp-btn-secondary !h-11" onClick={onNext} data-testid="opening-next-batch">Enter the next rack</button>
       </>}>
-      {plural(batch.reel_count, "reel / coil", "reels / coils")} and {plural(batch.lot_count, "bulk lot")} are in stock from {dayText(batch.effective_date)} ({unitTotalsText(batch.units)}){batch.held_count ? `; ${batch.held_count} on hold for incoming QC` : ", cleared for the floor"}. Stick a label on each before it moves.
+      {plural(batch.reel_count, "paper roll")} and {plural(batch.lot_count, "bulk lot")} are in stock from {dayText(batch.effective_date)} ({unitTotalsText(batch.units)}){batch.held_count ? `; ${batch.held_count} on hold for incoming QC` : ", cleared for the floor"}. Stick a label on each before it moves.
     </Notice>
   )
 }
@@ -750,7 +761,7 @@ function BatchList({ data }: { data: OpeningOverview }) {
                   <p className="text-[14px] font-semibold text-foreground">Batch {batch.batch_no} <span className="font-mono text-[12.5px] font-medium text-muted-foreground">· {batch.document_no}</span></p>
                   <p className="mt-0.5 text-[12.5px] text-muted-foreground">Dated {dayText(batch.effective_date)} · posted by <b className="font-semibold text-foreground">{personLabel(batch.created_by)}</b>{batch.created_at ? ` on ${timeText(batch.created_at)}` : ""}</p>
                   <div className="mt-2 flex flex-wrap gap-1.5">
-                    {batch.reel_count ? <Chip tone="blue">{plural(batch.reel_count, "reel / coil", "reels / coils")}</Chip> : null}
+                    {batch.reel_count ? <Chip tone="blue">{plural(batch.reel_count, "paper roll")}</Chip> : null}
                     {batch.lot_count ? <Chip tone="emerald">{plural(batch.lot_count, "bulk lot")}</Chip> : null}
                     {batch.held_count ? <Chip tone="amber" icon={PauseCircle}>{batch.held_count} on hold</Chip> : null}
                     <Chip tone="slate">{unitTotalsText(batch.units) || "—"}</Chip>

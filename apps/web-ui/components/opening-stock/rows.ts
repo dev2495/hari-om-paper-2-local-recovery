@@ -4,7 +4,7 @@
  * node unit tests load this file directly.
  *
  * Paste columns, in this order (a header row is skipped): item code or name, type (reel / coil / bulk),
- * weight or qty, location, old mark, vendor, rate. Tabs (Excel) or commas between cells. A name that fits
+ * weight or qty, location, old mark, vendor, rate, AIT no., coils (parchment). Type "reel" or "coil" says the paper roll's form. Tabs (Excel) or commas between cells. A name that fits
  * several materials or places is never guessed: the row stays red and lists them.
  */
 
@@ -33,6 +33,10 @@ export type DraftRow = {
   /** QC_HOLD code from Masters › Reason codes and its optional note (owner decision 4, 1 Nov 2026). */
   hold_reason_code: string
   hold_reason_note: string
+  /** Paper roll form for a reel row (client 4 Dec 2026): REEL goes to slitting, COIL straight to the winder. */
+  form: "" | "REEL" | "COIL"
+  /** Parchment: coils in the lot; one label prints per coil. */
+  coils: string
   /** A note from the paste, e.g. the typed type did not match how the material is kept. */
   note: string
   /** When a pasted cell fits several materials / places: their codes, so the row asks which one. */
@@ -47,7 +51,7 @@ export function rowKey(): string {
 }
 
 export function blankRow(kind: RowKind = "REEL", location_id = ""): DraftRow {
-  return { key: rowKey(), kind, item_id: "", item_text: "", qty: "", location_id, location_text: "", old_mark: "", serial: "", vendor_name: "", vendor_ref: "", rate: "", on_hold: false, hold_reason: "", hold_reason_code: "", hold_reason_note: "", note: "" }
+  return { key: rowKey(), kind, item_id: "", item_text: "", qty: "", location_id, location_text: "", old_mark: "", serial: "", vendor_name: "", vendor_ref: "", rate: "", on_hold: false, hold_reason: "", hold_reason_code: "", hold_reason_note: "", form: "", coils: "", note: "" }
 }
 
 const SERIAL_ITEM_TYPES = new Set(["RAW_PAPER", "ADHESIVE", "PARCHMENT"])
@@ -62,7 +66,7 @@ export function carriesSerial(row: Pick<DraftRow, "kind">, item?: Pick<ItemOptio
 
 /** A copy of the row under it: same material, place, vendor and rate; the old mark and weight are left to type. */
 export function duplicateRow(row: DraftRow): DraftRow {
-  return { ...row, key: rowKey(), qty: "", old_mark: "", serial: "", note: "" }
+  return { ...row, key: rowKey(), qty: "", old_mark: "", serial: "", coils: "", note: "" }
 }
 
 export function isBlank(row: DraftRow): boolean {
@@ -121,6 +125,14 @@ export function choicesText(codes: string[] | undefined, shown = 3): string {
   return list.slice(0, shown).join(", ") + (list.length > shown ? "…" : "")
 }
 
+/** "coil" / "c" → COIL, "reel" / "r" → REEL, anything else → "". */
+export function typedForm(text: string): "" | "REEL" | "COIL" {
+  const value = String(text || "").trim().toLowerCase()
+  if (/^(coil|coils|c)$/.test(value)) return "COIL"
+  if (/^(reel|reels|r)$/.test(value)) return "REEL"
+  return ""
+}
+
 function typedKind(text: string): RowKind | null {
   const value = text.trim().toLowerCase()
   if (!value) return null
@@ -157,7 +169,7 @@ export function parsePaste(text: string, items: ItemOption[], places: PlaceOptio
   const lines = String(text || "").replace(/\r/g, "").split("\n").filter((line) => line.trim())
   const rows: DraftRow[] = []
   lines.forEach((line, index) => {
-    const [itemCell = "", typeCell = "", qtyCell = "", placeCell = "", markCell = "", vendorCell = "", rateCell = "", serialCell = ""] = splitLine(line)
+    const [itemCell = "", typeCell = "", qtyCell = "", placeCell = "", markCell = "", vendorCell = "", rateCell = "", serialCell = "", coilsCell = ""] = splitLine(line)
     if (index === 0 && HEADER.test(itemCell) && !/\d/.test(qtyCell)) return
     const itemFound = findItem(itemCell, items)
     const placeFound = findPlace(placeCell, places)
@@ -177,6 +189,8 @@ export function parsePaste(text: string, items: ItemOption[], places: PlaceOptio
       old_mark: markCell,
       serial: carriesSerial({ kind }, item) ? serialCell.trim() : "",
       vendor_name: vendorCell,
+      form: kind === "REEL" ? typedForm(typeCell) : "",
+      coils: kind === "BULK" && /^\d+$/.test(coilsCell.trim()) ? coilsCell.trim() : "",
       rate: rateCell ? cleanNumber(rateCell) : "",
       note,
       item_matches: item ? undefined : itemFound.candidates.length > 1 ? itemFound.candidates.map((row) => row.item_code || row.name) : undefined,
@@ -196,8 +210,10 @@ const WHOLE_UNITS: Record<string, string> = { PCS: "pieces", NOS: "numbers", BOX
 
 /** Problems the page shows on the row before the server checks it (unmatched paste, numbers). Pass the
  * material's unit so a fraction of a piece is caught as it is typed. */
-export function rowProblems(row: DraftRow, uom?: string): Array<{ field: string; message: string }> {
+export function rowProblems(row: DraftRow, uom?: string, itemType?: string): Array<{ field: string; message: string }> {
   const problems: Array<{ field: string; message: string }> = []
+  // Client 4 Dec 2026: every paper roll is a Reel (to slitting) or a Coil (to the winder).
+  if (row.kind === "REEL" && row.item_id && !row.form) problems.push({ field: "form", message: "Pick Reel or Coil: a reel goes to slitting, a coil straight to the winder." })
   if (row.item_text && !row.item_id) {
     problems.push({ field: "item", message: row.item_matches?.length
       ? `"${row.item_text}" matches ${row.item_matches.length} materials (${choicesText(row.item_matches)}): pick one.`
@@ -232,5 +248,8 @@ export function toLine(row: DraftRow, item?: Pick<ItemOption, "type"> | null) {
     hold_reason_code: row.on_hold ? row.hold_reason_code.trim().toUpperCase() || undefined : undefined,
     hold_reason_note: row.on_hold ? row.hold_reason_note.trim() || undefined : undefined,
     unit_cost: row.rate.trim() && Number(row.rate) >= 0 ? Number(row.rate) : undefined,
+    // Only sent when set, so older rows keep the exact same payload.
+    ...(row.kind === "REEL" && row.form ? { physical_form: row.form } : {}),
+    ...(row.kind === "BULK" && Number(row.coils) >= 1 ? { coil_count: Math.floor(Number(row.coils)) } : {}),
   }
 }

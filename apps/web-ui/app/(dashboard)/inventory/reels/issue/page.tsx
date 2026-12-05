@@ -614,11 +614,11 @@ export default function ReelAndCoilIssuePage() {
             {today.length ? (
               <div className="overflow-x-auto">
                 <table className="tube-grid w-full min-w-[560px]">
-                  <thead><tr><th>Reel / coil</th><th>Went to</th><th>Shift · time</th><th className="text-right">Weight</th><th>Slitting card</th></tr></thead>
+                  <thead><tr><th>Paper roll</th><th>Went to</th><th>Shift · time</th><th className="text-right">Weight</th><th>Slitting card</th></tr></thead>
                   <tbody>
                     {today.map((row) => (
                       <tr key={row.id}>
-                        <td className="font-medium">{row.reel_code}<span className="block text-[12px] font-normal text-muted-foreground">{row.paper_code || ""}</span></td>
+                        <td className="font-medium">{row.physical_form ? <span className="mr-1 text-muted-foreground">{String(row.physical_form).toUpperCase() === "COIL" ? "Coil" : "Reel"}</span> : null}{row.reel_code}<span className="block text-[12px] font-normal text-muted-foreground">{row.paper_code || ""}</span></td>
                         <td>{row.issue_section === "SLITTING_SECTION" ? "Slitter" : "Winders"}</td>
                         <td>
                           {row.backdated ? shiftWords(row.shift, row.issue_date).replace(/ · .*$/, "") : `${shiftWords(row.shift, row.issue_date).replace(/ · .*$/, "")} · ${istTime(row.issued_at || row.created_at)}`}

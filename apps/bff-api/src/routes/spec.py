@@ -83,6 +83,7 @@ async def seasonal_spec_import(request: Request, token: str = Depends(get_token)
 @router.api_route("/specifications/{spec_id}/season-document", methods=["GET"])
 @router.api_route("/specifications/{spec_id}/season-review", methods=["POST"])
 @router.api_route("/specifications/{spec_id}/season-approve", methods=["POST"])
+@router.api_route("/specifications/{spec_id}/provisional-approve", methods=["POST"])
 @router.api_route("/specifications/{spec_id}/qc-resolved", methods=["GET"])
 async def seasonal_spec_command(spec_id: str, request: Request, token: str = Depends(get_token)):
     endpoint = request.url.path.split(f"/specifications/{spec_id}/", 1)[1]
