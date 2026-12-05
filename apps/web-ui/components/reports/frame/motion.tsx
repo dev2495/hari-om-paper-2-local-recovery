@@ -2,12 +2,12 @@
 
 // 30 Nov 2026 Reports R0: the motion kit of the report frame. CSS keyframes in ./frame.css, no new package.
 // - <Reveal> / <Stagger>: fade and rise when the block scrolls into view (Stagger: its children 40 ms apart).
-// - useCountUp / <CountUp>: a number counts from its previous value to the new one (~600 ms).
+// - useCountUp / <CountUp>: a number counts from its previous value to the new one (~900 ms).
 // - useChartMotion(): recharts animation props (off when the person asked for less motion).
 // - <Refreshing>: keeps the old figures on screen, dimmed, while the next period loads, then cross-fades.
 // - <Skeleton>: the loading shimmer (the app's .skeleton).
 // - useSlidingIndicator(): the moving pill under the selected segment / tab.
-// Everything is instant under prefers-reduced-motion and nothing moves in print.
+// Under prefers-reduced-motion nothing moves (fades and counting numbers stay); nothing animates in print.
 import {
   createContext,
   createElement,
@@ -116,7 +116,9 @@ const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3)
  */
 export function useCountUp(value: number | null | undefined, options?: { duration?: number; from?: number }): number | null {
   const reduced = usePrefersReducedMotion()
-  const duration = options?.duration ?? 600
+  // 5 Dec 2026: a counting number changes text, it does not move, so it also runs when the person asked for less
+  // motion (a little quicker there).
+  const duration = (options?.duration ?? 900) * (reduced ? 0.5 : 1)
   const target = value === null || value === undefined || !Number.isFinite(Number(value)) ? null : Number(value)
   const [shown, setShown] = useState<number | null>(target === null ? null : options?.from ?? 0)
   const shownRef = useRef<number | null>(shown)
@@ -128,7 +130,7 @@ export function useCountUp(value: number | null | undefined, options?: { duratio
       return
     }
     const start = shownRef.current ?? options?.from ?? 0
-    if (reduced || start === target || typeof window === "undefined" || typeof window.requestAnimationFrame !== "function") {
+    if (start === target || typeof window === "undefined" || typeof window.requestAnimationFrame !== "function") {
       setShown(target)
       return
     }

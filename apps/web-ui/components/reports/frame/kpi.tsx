@@ -157,7 +157,7 @@ export function KpiTile({
         ) : notMeasured ? (
           <div className="pointer-events-auto relative z-10"><NotMeasured compact {...notMeasured} /></div>
         ) : (
-          <>
+          <div className="rf-swap">
             <p className={cn("rf-kpi-value whitespace-nowrap text-[21px] font-bold leading-7 tracking-tight tabular-nums", tone === "alert" && "text-signal-rose-ink")}>
               {parts ? parts.main : "—"}
               {parts && shownUnit ? <small className="ml-1 text-[12.5px] font-semibold text-muted-foreground">{shownUnit}</small> : null}
@@ -167,7 +167,7 @@ export function KpiTile({
             {note ? (
               <p className={cn("text-[11.5px] font-semibold", noteTone === "warn" ? "text-signal-amber-ink" : noteTone === "alert" ? "text-signal-rose-ink" : "text-muted-foreground")}>{note}</p>
             ) : null}
-          </>
+          </div>
         )}
       </div>
       {visual && measured ? <div className="rf-kpi-visual pointer-events-none relative z-[1] mt-auto pt-1.5">{visual}</div> : null}

@@ -2,6 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react"
 import { getStoredPlant, setStoredPlant } from "@/lib/api"
+import { clearLastFigures } from "@/lib/last-figures"
 import { canonicalPlantScopeValue } from "@/lib/plant-scope"
 import { setDraftOwner } from "@/components/production/card/draft-store"
 
@@ -186,6 +187,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const availableRoles = [normalizedUser.role, ...(normalizedUser.roles || [])].filter(Boolean).map((role) => String(role))
     const nextRole = availableRoles[0] || null
     resetActivity()
+    clearLastFigures()
     setUser(normalizedUser)
     setActivePlantState(nextPlant)
     setActiveRoleState(nextRole)
@@ -201,6 +203,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setActivePlantState(null)
     setActiveRoleState(null)
     setStoredPlant(null)
+    clearLastFigures()
     try {
       window.localStorage.removeItem(ACTIVE_ROLE_STORAGE_KEY)
     } catch {

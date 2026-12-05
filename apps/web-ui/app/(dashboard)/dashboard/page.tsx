@@ -21,5 +21,7 @@ export default function DashboardPage() {
     }
   }, [landingRole, router])
 
+  // 5 Dec 2026: roles that move on to their own landing do not draw (and load) this desk first.
+  if (landingRole === "Owner" || landingRole === "Admin" || landingRole === "QC" || landingRole === "Watchman") return null
   return <RoleLanding landingRole={landingRole} />
 }

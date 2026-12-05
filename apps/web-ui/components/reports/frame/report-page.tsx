@@ -130,7 +130,7 @@ export function ReportPage({
             {plant ? ` · ${plant}` : ""}
           </nav>
           <h1 className="text-[23px] font-semibold tracking-tight">{title}</h1>
-          <p className="max-w-[680px] text-[13px] text-muted-foreground">{purpose}</p>
+          <p className="max-w-[680px] text-[13px] text-muted-foreground max-sm:line-clamp-2">{purpose}</p>
         </div>
         <div className="rf-print-hide ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">
           {period ? <PeriodPicker period={period} presets={periodPresets} /> : null}
@@ -151,7 +151,7 @@ export function ReportPage({
           </span>
         ) : null}
         <span className="rf-print-hide ml-auto inline-flex items-center gap-2">
-          {updated ? <span>Updated {updated}</span> : refreshing ? <span>Loading…</span> : null}
+          {refreshing ? <span className="animate-pulse">{updated ? "Updating…" : "Loading…"}</span> : updated ? <span>Updated {updated}</span> : null}
           {onRefresh ? (
             <button type="button" onClick={onRefresh} disabled={refreshing} aria-label="Refresh the figures" className="erp-btn-secondary inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] max-sm:min-h-11">
               <RotateCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} aria-hidden="true" />

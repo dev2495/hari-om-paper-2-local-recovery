@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 
 import { api } from "@/lib/api"
+import { readLastFigures, saveLastFigures } from "@/lib/last-figures"
 
 function withDefinedParams(params?: Record<string, any>) {
   if (!params) return undefined
@@ -328,13 +329,18 @@ export function useSchedulerStatus(options?: { enabled?: boolean; refetchInterva
 }
 
 export function useOwnerPack(params?: any, options?: { enabled?: boolean }) {
+  const queryKey = ["analytics", "owner-pack", params || {}] as const
   return useQuery({
-    ...KEEP,
-    queryKey: ["analytics", "owner-pack", params || {}],
+    queryKey,
     queryFn: async () => {
       const { data } = await analyticsApi.getOwnerPack(params)
+      saveLastFigures(queryKey, data)
       return data
     },
+    // 5 Dec 2026: a period or plant switch keeps the old figures (dimmed); a fresh visit opens with the figures
+    // this browser last showed for the same period and plant, then counts to the new ones (lib/last-figures).
+    placeholderData: (previous: any) => previous ?? readLastFigures(queryKey),
+    staleTime: 60_000,
     enabled: options?.enabled !== false,
   })
 }

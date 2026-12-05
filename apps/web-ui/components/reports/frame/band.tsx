@@ -1,7 +1,7 @@
 "use client"
 
 // 30 Nov 2026 Reports R0: the headline band ("today in one line" + 3–4 key chips) and the missing-data line.
-import type { ReactNode } from "react"
+import type { CSSProperties, ReactNode } from "react"
 import Link from "next/link"
 
 import { DataLine, type DataNote } from "@/components/reports/kpi-info"
@@ -43,7 +43,7 @@ export function HeadlineBand({ title, sentence, chips, state, className }: {
     <section aria-label={typeof title === "string" ? title : "Headline"} className={cn("rf-band flex min-w-0 flex-wrap overflow-hidden rounded-xl border border-border bg-card", className)}>
       <div className="flex min-w-[220px] flex-[1_1_260px] flex-col justify-center gap-0.5 border-border bg-accent/70 px-4 py-2.5 max-sm:border-b sm:border-r">
         <p className="text-[13.5px] font-bold text-accent-foreground">{title}</p>
-        {state?.loading ? <Skeleton className="h-3.5 w-56 rounded" /> : sentence ? <p className="text-[12.5px] leading-5 text-foreground/80">{sentence}</p> : null}
+        {state?.loading ? <Skeleton className="h-3.5 w-56 rounded" /> : sentence ? <p className="rf-swap text-[12.5px] leading-5 text-foreground/80">{sentence}</p> : null}
       </div>
       {state?.error ? (
         <div className="flex flex-[3_1_400px] items-center px-4 py-2.5"><PartError compact reason={state.error} onRetry={state.retry} /></div>
@@ -55,7 +55,7 @@ export function HeadlineBand({ title, sentence, chips, state, className }: {
               {state?.loading ? (
                 <Skeleton className="mt-1 h-5 w-20 rounded" />
               ) : (
-                <span className={cn("block whitespace-nowrap text-[16px] font-extrabold tabular-nums", chip.tone === "alert" && "text-signal-rose-ink", chip.tone === "warn" && "text-signal-amber-ink", chip.tone === "good" && "text-signal-emerald-ink")}>
+                <span style={{ "--rf-delay": `${index * 60}ms` } as CSSProperties} className={cn("rf-swap block whitespace-nowrap text-[16px] font-extrabold tabular-nums", chip.tone === "alert" && "text-signal-rose-ink", chip.tone === "warn" && "text-signal-amber-ink", chip.tone === "good" && "text-signal-emerald-ink")}>
                   {chip.value}
                   {chip.unit ? <small className="ml-1 text-[12px] font-semibold text-muted-foreground">{chipUnit(chip)}</small> : null}
                 </span>

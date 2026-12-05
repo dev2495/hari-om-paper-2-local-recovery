@@ -56,6 +56,15 @@ function KpiGroup({ title, hint, children }: { title: string; hint: string; chil
   )
 }
 
+/** The owner-pack query of the pack's period (5 Dec 2026): the Owner desk header asks with exactly these, so the
+ * desk and the pack share one request instead of asking the server for the same month twice. */
+export function useOwnerPackParams() {
+  const period = useReportPeriod()
+  const { plantId, allPlants } = useReportPlant()
+  const plant = allPlants ? "ALL" : plantId || undefined
+  return useMemo(() => ({ ...period.params, compare: "previous", ...(plant ? { plant } : {}) }), [period.params, plant])
+}
+
 export function OwnerPack({ embedded = false }: { embedded?: boolean }) {
   const period = useReportPeriod()
   const { plantName, plantId, allPlants } = useReportPlant()
@@ -65,7 +74,7 @@ export function OwnerPack({ embedded = false }: { embedded?: boolean }) {
   const closeDrawer = useCallback(() => setDrawer(null), [])
 
   const plant = allPlants ? "ALL" : plantId || undefined
-  const params = useMemo(() => ({ ...period.params, compare: "previous", ...(plant ? { plant } : {}) }), [period.params, plant])
+  const params = useOwnerPackParams()
   const todayParams = useMemo(() => ({ start_date: period.today, end_date: period.today, granularity: "day", compare: "previous", ...(plant ? { plant } : {}) }), [period.today, plant])
   const q = useOwnerPack(params)
   const today = useOwnerPack(todayParams)

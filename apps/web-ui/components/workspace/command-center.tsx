@@ -36,7 +36,7 @@ import { useRouter } from "next/navigation"
 import { useQueryClient } from "@tanstack/react-query"
 
 import { ReportBoundary } from "@/components/reports/frame"
-import { OwnerPack } from "@/components/reports/owner/owner-pack"
+import { OwnerPack, useOwnerPackParams } from "@/components/reports/owner/owner-pack"
 import { ActionCenter } from "@/components/workspace/action-center"
 import { invalidateInbox } from "@/components/workspace/notification-center"
 import { WorkQueue } from "@/components/workspace/work-queue"
@@ -250,7 +250,14 @@ const ANALYTICS_KPIS: KpiKey[] = ["orderBook", "bookedValue", "dispatchedValue",
 const ANALYTICS_CHARTS: ChartKey[] = ["orderFlow", "output", "orderStatus", "stageDonut", "commercial", "pipeline", "machines", "quality", "inventory", "customers"]
 const OWNER_KPIS: KpiKey[] = ["orderBook", "bookedValue", "dispatchedValue", "otif", "dispatchQty", "produced", "leadTime", "activeCards", "overdue", "blocked", "adherence", "utilization", "qcPass", "qcHolds", "inventoryValue", "lowStock", "dispatchReady", "expired", "holdQty"]
 
-export function CommandCenter({ role, testId, variant = "landing", header }: { role: LandingRole; testId?: string; variant?: "landing" | "analytics"; header?: ReactNode }) {
+type CommandCenterProps = { role: LandingRole; testId?: string; variant?: "landing" | "analytics"; header?: ReactNode }
+
+/** The desk reads the report period from the address, so it sits in the Suspense boundary Next needs for that. */
+export function CommandCenter(props: CommandCenterProps) {
+  return <ReportBoundary><CommandCenterBody {...props} /></ReportBoundary>
+}
+
+function CommandCenterBody({ role, testId, variant = "landing", header }: CommandCenterProps) {
   const analytics = variant === "analytics"
   const ownerTabs = role === "Owner" && !analytics
   const [focus, setFocus] = useState<"kpis" | "actions">("kpis")
@@ -261,7 +268,10 @@ export function CommandCenter({ role, testId, variant = "landing", header }: { r
   // The owner pack needs analytics:view (Owner, Admin, Planner, PlantManager); other roles never ask for it,
   // so an Operator's landing and floor pages show no 403 (fixed 2026-10-30). Their pack KPIs are not shown.
   const packReadable = [user?.role, ...(user?.roles || [])].some((role) => ["Owner", "Admin", "Planner", "PlantManager"].includes(String(role)))
-  const packQuery = useOwnerPack(packParams, { enabled: packReadable })
+  // 5 Dec 2026: on the Owner desk the header reads the pack's own request (same period and plant), so the page
+  // asks the server once, not twice; elsewhere it keeps its own period.
+  const ownerDeskParams = useOwnerPackParams()
+  const packQuery = useOwnerPack(ownerTabs ? ownerDeskParams : packParams, { enabled: packReadable })
   const salesQuery = useSalesOrderAggregates()
   const jobsReadable = canReadJobCardAggregates([user?.role, ...(user?.roles || [])])
   const jobsQuery = useJobCardAggregates(jobsReadable)
@@ -646,7 +656,7 @@ export function CommandCenter({ role, testId, variant = "landing", header }: { r
       ) : (
       <section data-testid="page-header" className="cc-hero relative overflow-hidden rounded-2xl border border-border bg-card px-5 py-5 shadow-[var(--shadow-premium)] animate-enter-up sm:px-6">
         <div className="relative flex flex-wrap items-end justify-between gap-4">
-          <div className="min-w-0">
+          <div className={cn("min-w-0", (!packReadable || ownerTabs) && "max-sm:pr-12")}>
             <p className="mb-2 flex flex-wrap items-center gap-2"><span className="tube-page-eyebrow !mb-0">{LANDING_LABELS[role]}</span><span className="text-[12px] text-muted-foreground">{dayjs().format("dddd, D MMMM")}</span></p>
             <h1 className="text-balance text-[24px] font-semibold tracking-tight sm:text-[28px]">{greeting()}{greetName ? `, ${greetName}` : ""}</h1>
             <p className="mt-1 max-w-2xl text-[13.5px] leading-6 text-muted-foreground">
@@ -659,7 +669,8 @@ export function CommandCenter({ role, testId, variant = "landing", header }: { r
               </div>
             ) : null}
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          {/* On a phone a lone Refresh sits in the card's top corner instead of taking a row of its own. */}
+          <div className={cn("flex flex-wrap items-center gap-2", (!packReadable || ownerTabs) && "max-sm:absolute max-sm:right-0 max-sm:top-0")}>
             {packReadable && !ownerTabs ? <div className="tube-segment max-sm:[&>button]:!h-11" role="group" aria-label="Period">
               {PERIODS.map(([value, label]) => (
                 <button key={value} type="button" aria-pressed={period === value} onClick={() => setPeriod(value)}>{label}</button>

@@ -5,7 +5,8 @@
  */
 
 /* ── entrance: fade and rise ─────────────────────────────────────────────────────────────────── */
-@keyframes rf-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes rf-rise { from { opacity: 0; transform: translateY(14px) scale(.985); } to { opacity: 1; transform: none; } }
+@keyframes rf-pop { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes rf-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes rf-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
 @keyframes rf-grow-x { from { transform: scaleX(0); } to { transform: scaleX(1); } }
@@ -17,28 +18,28 @@
 @keyframes rf-sheet-down { from { transform: none; } to { transform: translateY(100%); } }
 @keyframes rf-fade-out { from { opacity: 1; } to { opacity: 0; } }
 
-.rf-reveal { opacity: 0; transform: translateY(8px); }
-.rf-reveal.is-in { animation: rf-rise 280ms var(--ease-workspace) both; animation-delay: var(--rf-delay, 0ms); opacity: 1; transform: none; }
+.rf-reveal { opacity: 0; transform: translateY(14px); }
+.rf-reveal.is-in { animation: rf-rise 460ms var(--ease-workspace) both; animation-delay: var(--rf-delay, 0ms); opacity: 1; transform: none; }
 
 /* Stagger: direct children rise one after the other, 40 ms apart (the first 12; the rest with the 12th). */
 .rf-stagger:not(.is-in) > * { opacity: 0; }
-.rf-stagger.is-in > * { animation: rf-rise 280ms var(--ease-workspace) both; }
-.rf-stagger.is-in > :nth-child(2) { animation-delay: 40ms; }
-.rf-stagger.is-in > :nth-child(3) { animation-delay: 80ms; }
-.rf-stagger.is-in > :nth-child(4) { animation-delay: 120ms; }
-.rf-stagger.is-in > :nth-child(5) { animation-delay: 160ms; }
-.rf-stagger.is-in > :nth-child(6) { animation-delay: 200ms; }
-.rf-stagger.is-in > :nth-child(7) { animation-delay: 240ms; }
-.rf-stagger.is-in > :nth-child(8) { animation-delay: 280ms; }
-.rf-stagger.is-in > :nth-child(9) { animation-delay: 320ms; }
-.rf-stagger.is-in > :nth-child(10) { animation-delay: 360ms; }
-.rf-stagger.is-in > :nth-child(11) { animation-delay: 400ms; }
-.rf-stagger.is-in > :nth-child(n + 12) { animation-delay: 440ms; }
+.rf-stagger.is-in > * { animation: rf-rise 460ms var(--ease-workspace) both; }
+.rf-stagger.is-in > :nth-child(2) { animation-delay: 55ms; }
+.rf-stagger.is-in > :nth-child(3) { animation-delay: 110ms; }
+.rf-stagger.is-in > :nth-child(4) { animation-delay: 165ms; }
+.rf-stagger.is-in > :nth-child(5) { animation-delay: 220ms; }
+.rf-stagger.is-in > :nth-child(6) { animation-delay: 275ms; }
+.rf-stagger.is-in > :nth-child(7) { animation-delay: 330ms; }
+.rf-stagger.is-in > :nth-child(8) { animation-delay: 385ms; }
+.rf-stagger.is-in > :nth-child(9) { animation-delay: 440ms; }
+.rf-stagger.is-in > :nth-child(10) { animation-delay: 495ms; }
+.rf-stagger.is-in > :nth-child(11) { animation-delay: 550ms; }
+.rf-stagger.is-in > :nth-child(n + 12) { animation-delay: 605ms; }
 
 /* ── data change: keep the old numbers, dim them a little, cross-fade to the new ones ─────────── */
 .rf-refresh { transition: opacity 220ms ease; }
 .rf-refresh[aria-busy="true"] { opacity: .58; }
-.rf-swap { animation: rf-fade 260ms ease both; }
+.rf-swap { animation: rf-pop 420ms var(--ease-workspace) both; animation-delay: var(--rf-delay, 0ms); }
 
 /* ── hover lift on clickable cards and rows ──────────────────────────────────────────────────── */
 .rf-lift { transition: transform 160ms var(--ease-workspace), box-shadow 160ms ease, border-color 160ms ease, background-color 160ms ease; }
@@ -101,10 +102,13 @@
 }
 
 /* ── reduced motion: instant ─────────────────────────────────────────────────────────────────── */
+/* 5 Dec 2026: nothing moves or grows, but content still fades in (a fade is not motion), so the page never
+   looks frozen on a PC with Windows animation effects turned off. */
 @media (prefers-reduced-motion: reduce) {
-  .rf-reveal, .rf-reveal.is-in, .rf-stagger > *, .rf-stagger.is-in > *, .rf-swap, .rf-spark-line, .rf-spark-area, .rf-bar-x, .rf-bar-y, .rf-ring-arc,
+  .rf-spark-line, .rf-spark-area, .rf-bar-x, .rf-bar-y, .rf-ring-arc,
   .rf-backdrop, .rf-drawer { animation: none !important; opacity: 1; transform: none; }
-  .rf-stagger:not(.is-in) > * { opacity: 1; }
+  .rf-reveal, .rf-reveal.is-in, .rf-stagger.is-in > *, .rf-swap { animation-name: rf-fade !important; animation-duration: 320ms !important; transform: none !important; }
+  .rf-reveal:not(.is-in) { opacity: 0; }
   .rf-lift, .rf-lift:hover, .rf-seg-indicator, .rf-tab-indicator, .rf-refresh, .rf-row, .rf-collapse-body, .rf-collapse-chev { transition: none !important; transform: none; }
 }
 
