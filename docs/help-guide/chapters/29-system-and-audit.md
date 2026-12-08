@@ -118,6 +118,7 @@ Each guide shows its flow, the **Field rules**, **Control checks**, **Actions an
 ### How to design the job card (Owner or Admin, 30 Nov 2026)
 1. Open **Settings › Job card layout** (/system/job-card-layout). Pick one plant; with **All plants** the page is read only.
 2. **Header**: 12 boxes in 2 rows. Change the field in any box (Date, Customer, Denier, Vendor, Mandrel, Lot no. / Size, Weight, C.S, Colour, Qty, No. of bamboos, or others).
+   Each box also has its own **label** (leave empty for the standard one), **text size** (S, M, L, XL), **alignment** (L, C, R), **bold** (B) and **write space** (none, small, large) to write by hand under the value. **All 12 boxes** sets the size or alignment of every box at once. The Lot no. box has small write space unless you turn it off; the Mandrel box prints the mandrel size only.
 3. **Rows**: set how many reading rows each stage has (Winder, Oven, Process line). Choose whether **target ranges** print inside the reading cells or stay **blank**, whether the **combination box** is empty or shows the recipe, where the **dispatch place** goes (front, back or off), and whether the stage-close row prints.
 4. **Back page blocks**: tick the blocks you want (size strip, paper, wet/dry ID-OD, adhesive, parchment, notch & packing, drawing, dispatch). Pick the language: English or English + Hindi.
 5. The **live preview** shows a real card of this plant. **Preview PDF** prints exactly what a card will look like.

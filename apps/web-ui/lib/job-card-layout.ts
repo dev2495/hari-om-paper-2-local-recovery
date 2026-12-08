@@ -9,7 +9,11 @@ import { api } from "./api"
 export type HeaderField =
   | "date" | "customer" | "denier" | "vendor" | "mandrel" | "mandrel_od" | "lot_no" | "size" | "weight" | "cs"
   | "colour" | "qty" | "bamboo_count" | "pcs_per_bamboo" | "order_no" | "due_date" | "spec_no" | "machine" | "blank"
-export type HeaderBox = { field: HeaderField; label?: string }
+export type BoxSize = "S" | "M" | "L" | "XL"
+export type BoxAlign = "LEFT" | "CENTER" | "RIGHT"
+export type BoxWrite = "NONE" | "SMALL" | "LARGE"
+/** One header box. Text options (client 8 Dec 2026) are stored only when they differ from the default. */
+export type HeaderBox = { field: HeaderField; label?: string; size?: BoxSize; align?: BoxAlign; bold?: boolean; write?: BoxWrite }
 export type BackBlock =
   | "size_strip" | "paper" | "wet_dry" | "adhesive" | "parchment" | "notch_packing" | "drawing" | "dispatch" | "bamboo_allowance"
 export type JobCardLayoutConfig = {
@@ -85,6 +89,39 @@ export const BACK_BLOCK_LABELS: Record<BackBlock, string> = {
 export const BACK_BLOCK_ORDER = Object.keys(BACK_BLOCK_LABELS) as BackBlock[]
 
 export const ROW_LIMITS = { winder: [2, 8], oven: [2, 6], process: [2, 8] } as const
+
+// Header box text options, the same as production-service job_card_layout.
+export const BOX_SIZE_PT: Record<BoxSize, number> = { S: 9, M: 11, L: 13, XL: 16 }
+export const BOX_WRITE_MM: Record<BoxWrite, number> = { NONE: 0, SMALL: 8, LARGE: 14 }
+const BOX_SIZE_EXTRA_MM: Record<BoxSize, number> = { S: 0, M: 0, L: 1, XL: 2.5 }
+const HEADER_SPARE_MM = 4
+/** The lot box keeps room to write by hand unless the layout says otherwise. */
+export const defaultWrite = (field: HeaderField): BoxWrite => (field === "lot_no" ? "SMALL" : "NONE")
+export const boxSize = (box: HeaderBox): BoxSize => (box.size && BOX_SIZE_PT[box.size] ? box.size : "M")
+export const boxAlign = (box: HeaderBox): BoxAlign => (box.align === "CENTER" || box.align === "RIGHT" ? box.align : "LEFT")
+export const boxWrite = (box: HeaderBox): BoxWrite => (box.write && box.write in BOX_WRITE_MM ? box.write : defaultWrite(box.field))
+export const boxBold = (box: HeaderBox) => box.bold !== false
+/** Keeps only the options that differ from the default, like the server does. */
+export function cleanBox(box: HeaderBox): HeaderBox {
+  const out: HeaderBox = { field: box.field }
+  if (box.label && box.label.trim()) out.label = box.label.slice(0, LABEL_MAX)
+  if (boxSize(box) !== "M") out.size = boxSize(box)
+  if (boxAlign(box) !== "LEFT") out.align = boxAlign(box)
+  if (!boxBold(box)) out.bold = false
+  if (boxWrite(box) !== defaultWrite(box.field)) out.write = boxWrite(box)
+  return out
+}
+function headerExtraMm(config: JobCardLayoutConfig) {
+  let extra = 0
+  for (const start of [0, 6]) {
+    let rowExtra = 0
+    for (const box of config.header.slice(start, start + 6)) {
+      rowExtra = Math.max(rowExtra, Math.max(0, (BOX_WRITE_MM[boxWrite(box)] ? BOX_WRITE_MM[boxWrite(box)] + 0.8 : 0) - HEADER_SPARE_MM) + BOX_SIZE_EXTRA_MM[boxSize(box)])
+    }
+    extra += rowExtra
+  }
+  return extra
+}
 export const LABEL_MAX = 30
 
 /** The client preset ("Client design (Nov 2026)"): what a plant prints until it saves a layout. */
@@ -104,7 +141,7 @@ export const CLIENT_LAYOUT: JobCardLayoutConfig = {
 // Front height in mm, the same model as production-service job_card_layout.front_height_mm.
 const FRONT_BUDGET_MM = 287 / 0.9
 export function frontHeightMm(config: JobCardLayoutConfig) {
-  let total = 134.5
+  let total = 134.5 + headerExtraMm(config)
   if (config.reading_ranges === "PRINT") total += 12.4
   if (config.dispatch === "FRONT") total += 35.8
   if (!config.stage_close) total -= 7
@@ -129,7 +166,7 @@ export function withDefaults(config: Partial<JobCardLayoutConfig> | null | undef
   const value = config || {}
   const header = Array.from({ length: 12 }, (_, index) => {
     const box = Array.isArray(value.header) ? value.header[index] : undefined
-    return box && HEADER_FIELD_LABELS[box.field as HeaderField] ? { field: box.field as HeaderField, ...(box.label ? { label: String(box.label).slice(0, LABEL_MAX) } : {}) } : CLIENT_LAYOUT.header[index]
+    return box && HEADER_FIELD_LABELS[box.field as HeaderField] ? cleanBox({ ...box, field: box.field as HeaderField, ...(box.label ? { label: String(box.label) } : {}) }) : CLIENT_LAYOUT.header[index]
   })
   return {
     ...CLIENT_LAYOUT,

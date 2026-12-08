@@ -42,6 +42,22 @@ HEADER_FIELDS: tuple[str, ...] = (
 HEADER_BOXES = 12
 LABEL_MAX = 30
 
+# Per-box text options (client 8 Dec 2026): value size, alignment, bold, and room to write by hand under the value.
+# Only a choice that differs from the default is stored, so older saved layouts read the same as before.
+BOX_SIZES = ("S", "M", "L", "XL")
+BOX_ALIGN = ("LEFT", "CENTER", "RIGHT")
+BOX_WRITE = ("NONE", "SMALL", "LARGE")
+_BOX_WRITE_MM = {"NONE": 0.0, "SMALL": 8.8, "LARGE": 14.8}
+_BOX_SIZE_EXTRA_MM = {"S": 0.0, "M": 0.0, "L": 1.0, "XL": 2.5}
+# A header row already leaves room for a second value line (long customer names wrap), so writing space only adds
+# what goes beyond that line.
+_HEADER_SPARE_MM = 4.0
+
+
+def default_write(field: str) -> str:
+    """The lot box keeps room to write by hand unless the layout says otherwise (client 8 Dec 2026)."""
+    return "SMALL" if field == "lot_no" else "NONE"
+
 READING_RANGES = ("BLANK", "PRINT")
 COMBINATION = ("EMPTY", "RECIPE", "RECIPE_ADHESIVE")
 DISPATCH = ("FRONT", "BACK", "OFF")
@@ -182,11 +198,28 @@ def _clean_label(value: Any) -> str:
     return " ".join(str(value or "").split())[:LABEL_MAX]
 
 
+def header_extra_mm(config: dict[str, Any]) -> float:
+    """Extra height of the two header rows from bigger text and writing space."""
+    header = config.get("header") or []
+    extra = 0.0
+    for start in (0, 6):
+        row_extra = 0.0
+        for box in header[start:start + 6]:
+            if not isinstance(box, dict):
+                continue
+            field = str(box.get("field") or "blank")
+            write = _BOX_WRITE_MM.get(str(box.get("write") or default_write(field)).upper(), 0.0)
+            size = _BOX_SIZE_EXTRA_MM.get(str(box.get("size") or "M").upper(), 0.0)
+            row_extra = max(row_extra, max(0.0, write - _HEADER_SPARE_MM) + size)
+        extra += row_extra
+    return extra
+
+
 def front_height_mm(config: dict[str, Any]) -> float:
     """Estimated printed height of the front in mm, for the one-sheet check."""
     rows = config.get("rows") or {}
     runs = config.get("run_rows") or {}
-    total = _FIXED_MM
+    total = _FIXED_MM + header_extra_mm(config)
     if config.get("reading_ranges") == "PRINT":
         total += _RANGE_ROWS_MM
     if config.get("dispatch") == "FRONT":
@@ -224,6 +257,17 @@ def normalize_layout(raw: Any, base: dict[str, Any] | None = None) -> tuple[dict
         label = _clean_label(box.get("label"))
         if label:
             clean["label"] = label
+        size = _choice(box.get("size"), BOX_SIZES, "M")
+        if size != "M":
+            clean["size"] = size
+        align = _choice(box.get("align"), BOX_ALIGN, "LEFT")
+        if align != "LEFT":
+            clean["align"] = align
+        if box.get("bold") is False:
+            clean["bold"] = False
+        write = _choice(box.get("write"), BOX_WRITE, default_write(field))
+        if write != default_write(field):
+            clean["write"] = write
         header.append(clean)
     if isinstance(header_raw, list) and len(header_raw) > HEADER_BOXES:
         notes.append(f"Only {HEADER_BOXES} header boxes fit; the rest were dropped.")

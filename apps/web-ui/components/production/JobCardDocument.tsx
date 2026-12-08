@@ -2,7 +2,7 @@
 
 import { NotchDiagramPanel } from "@/components/specs/NotchDiagramPanel"
 import { JobCardBack } from "@/components/production/print/JobCardBack"
-import { CLIENT_LAYOUT, HEADER_FIELD_LABELS, jobCardLayoutApi, readLayoutDraft, withDefaults, type JobCardLayoutConfig } from "@/lib/job-card-layout"
+import { BOX_SIZE_PT, BOX_WRITE_MM, CLIENT_LAYOUT, HEADER_FIELD_LABELS, boxAlign, boxBold, boxSize, boxWrite, jobCardLayoutApi, readLayoutDraft, withDefaults, type JobCardLayoutConfig } from "@/lib/job-card-layout"
 import Link from "next/link"
 import { ArrowLeftRight, CheckCircle2, ExternalLink, Printer, Save, Smartphone } from "lucide-react"
 import { QRCodeSVG } from "qrcode.react"
@@ -3928,7 +3928,7 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
     const weightPerPc = Number(clientSpec?.tube_weight?.avg || card?.spec_snapshot?.target_tube_weight || 0) || tubeDryWeightG
     const bambooCount = pcsPerBamboo > 0 && releaseQty > 0 ? Math.ceil(releaseQty / pcsPerBamboo) : 0
     // Header boxes follow the plant's job card layout (12 boxes, 2 rows). Vendor is the parchment maker of the
-    // card's colour (owner decision 1, from the print facts); Mandrel prints the code and the OD.
+    // card's colour (owner decision 1, from the print facts); Mandrel prints the size only (8 Dec 2026).
     const facts = printFacts?.header
     const machineId = facts?.machine_id || header.assigned_winder_machine_id || ""
     const headerValue = (field: string): string => {
@@ -3937,7 +3937,8 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
         case "customer": return customerName
         case "denier": return blankDash(header.denier || "")
         case "vendor": return facts?.vendor || ""
-        case "mandrel": return facts?.mandrel || mandrelSize
+        // Top box shows the mandrel size only (client 8 Dec 2026: no "OD110" code in the box).
+        case "mandrel": return facts?.mandrel_od || mandrelSize
         case "mandrel_od": return facts?.mandrel_od || mandrelSize
         case "lot_no": return jobCardNumber
         case "size": return blankDash(header.product_size_label || "")
@@ -4117,12 +4118,20 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
             <tbody>
               {[0, 6].map((start) => (
                 <tr key={start} className="jc-row-head">
-                  {headerFields.slice(start, start + 6).map(([en, hi, value], offset) => (
-                    <td key={`${start + offset}-${en}`} className="jc-head-cell" data-testid={`print-head-${printLayout.header[start + offset]?.field || "blank"}`}>
-                      <div className="jc-head-label"><L en={en} hi={hi} /></div>
-                      <div className="jc-sys">{value || ""}</div>
-                    </td>
-                  ))}
+                  {headerFields.slice(start, start + 6).map(([en, hi, value], offset) => {
+                    // Text size, alignment, bold and writing space per box come from the layout (client 8 Dec 2026);
+                    // the lot box keeps room to write by hand unless the layout turns it off.
+                    const box = printLayout.header[start + offset] || { field: "blank" as const }
+                    const align = boxAlign(box).toLowerCase() as "left" | "center" | "right"
+                    const writeMm = BOX_WRITE_MM[boxWrite(box)]
+                    return (
+                      <td key={`${start + offset}-${en}`} className="jc-head-cell" style={{ textAlign: align }} data-testid={`print-head-${box.field || "blank"}`}>
+                        <div className="jc-head-label"><L en={en} hi={hi} /></div>
+                        <div className="jc-sys" style={{ fontSize: `${BOX_SIZE_PT[boxSize(box)]}pt`, fontWeight: boxBold(box) ? 900 : 500 }}>{value || ""}</div>
+                        {writeMm ? <div className="jc-write-space" style={{ height: `${writeMm}mm` }} data-testid={box.field === "lot_no" ? "print-lot-write-space" : `print-write-space-${start + offset}`} /> : null}
+                      </td>
+                    )
+                  })}
                 </tr>
               ))}
             </tbody>
@@ -4753,6 +4762,7 @@ export default function JobCardDocument({ jobCardId, mode, materialPreparationOn
           .jc-jcno { font-size: 11pt; font-family: "SFMono-Regular", Menlo, Consolas, monospace; }
           .jc-head-cell { vertical-align: top !important; padding: 0.5mm 1.2mm !important; }
           .jc-head-label .jc-en, .jc-head-label .jc-hi { display: inline; margin-right: 1.2mm; }
+          .jc-write-space { height: 8mm; margin-top: 0.8mm; border-bottom: 0.7pt dotted #444; }
           .jc-sys { margin-top: 0.8mm; font-size: 11pt; font-weight: 900; line-height: 1.05; color: #000; overflow-wrap: anywhere; }
           .jc-actual { font-size: 11pt !important; font-weight: 800 !important; color: #000; }
           .jc-req-value { display: inline; font-size: 8.8pt; font-weight: 900; color: #000; margin-right: 1mm; }

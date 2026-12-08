@@ -2497,10 +2497,12 @@ export function SpecSheetDocument({ mode, specId, embedded = false }: SpecSheetD
   const handleProvisionalApprove = async () => {
     if (!specId) return
     if (editBlockReason) { showToast(editBlockReason, "error"); return }
-    if (!window.confirm("Release this spec provisionally? Job cards can be released on it until 31 Dec 2026 while the rest is filled in. Its job cards are marked PROVISIONAL and their theory numbers are not final.")) return
+    // A revision of a spec that cannot release (8 Dec 2026) takes over from it at once, like a full approval.
+    const takesOver = Boolean(seasonBlockersQuery.data?.supersedes_spec_id)
+    if (!window.confirm(`Release this spec provisionally? Job cards can be released on it until 31 Dec 2026 while the rest is filled in. Its job cards are marked PROVISIONAL and their theory numbers are not final.${takesOver ? " The previous version (which cannot release) is retired and its open order lines move to this version." : ""}`)) return
     try {
       await provisionalApprove.mutateAsync({ specId })
-      showToast("Released provisionally: it now appears in Sales Orders. Complete it and approve fully before 31 Dec 2026.", "success")
+      showToast(takesOver ? "Released provisionally: the previous version is retired and its open order lines now use this version. Complete it and approve fully before 31 Dec 2026." : "Released provisionally: it now appears in Sales Orders. Complete it and approve fully before 31 Dec 2026.", "success")
       void refetchDocument(); void seasonBlockersQuery.refetch(); router.refresh()
     } catch (error: any) {
       showToast(error?.response ? errorText(error) : error?.message || "Could not release the spec provisionally.", "error")
@@ -3021,7 +3023,7 @@ export function SpecSheetDocument({ mode, specId, embedded = false }: SpecSheetD
                   Approve &amp; Go Live
                 </button>
               ) : null}
-              {!isCreate && isSeasonalSpec && (currentStatus === "draft" || currentStatus === "review") && canApproveAsSuperUser && !isEditable && !seasonBlockersQuery.data?.supersedes_spec_id ? (
+              {!isCreate && isSeasonalSpec && (currentStatus === "draft" || currentStatus === "review") && canApproveAsSuperUser && !isEditable && (!seasonBlockersQuery.data?.supersedes_spec_id || seasonBlockersQuery.data?.provisional_revision_allowed) ? (
                 <button
                   type="button"
                   data-testid="spec-provisional-approve"
@@ -3144,7 +3146,7 @@ export function SpecSheetDocument({ mode, specId, embedded = false }: SpecSheetD
                     <p className="font-semibold">{status === "draft" ? "All checks pass — submit for review." : canApprove ? "All checks pass — ready to approve." : approveBlockedReason}</p>
                   )}
                   {seasonBlockersQuery.data?.supersedes_spec_id ? (
-                    <p className="mt-1 text-xs">This is a revision. The current live version stays available for sales orders until this one is approved.</p>
+                    <p className="mt-1 text-xs">{seasonBlockersQuery.data?.provisional_revision_allowed ? "This is a revision. The current live version cannot release job cards (no approved papers or glue), so “Release provisionally” makes this version live now and moves its open order lines here." : "This is a revision. The current live version stays available for sales orders until this one is approved."}</p>
                   ) : null}
                 </div>
               )

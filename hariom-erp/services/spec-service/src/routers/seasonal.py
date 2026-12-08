@@ -1067,14 +1067,22 @@ def provisional_approve(spec_id: uuid.UUID,payload: Command,db: Session=Depends(
     spec=load_spec(db,spec_id,plant,True);version_check(spec.write_revision,payload.expected_version)
     if not provisional_open():raise HTTPException(409,f"Provisional approval closed on {provisional_until():%d %b %Y}. Complete the spec and send it for approval.")
     if spec.status not in ("draft","review"):raise HTTPException(409,"Only a draft or a spec waiting for approval can be approved provisionally")
+    previous=None
     if spec.supersedes_spec_id:
         previous=db.get(SpecificationSheet,spec.supersedes_spec_id)
-        if previous and previous.active and previous.status=="approved":raise HTTPException(409,"This is a revision of a live spec: the live version keeps releasing. Approve the revision fully instead.")
+        if previous and (previous.plant_id!=plant or not previous.active or previous.status!="approved"):previous=None
+        if previous and live_version_releases(db,previous):raise HTTPException(409,"This is a revision of a live spec: the live version keeps releasing. Approve the revision fully instead.")
     roy=db.query(RecipeBinding).filter_by(spec_id=spec.id,season="ROY").first()
     blockers=provisional_blockers(spec,db.get(RecipeHeader,roy.recipe_id) if roy else None,_dynamic_field_map(spec))
     if blockers:raise HTTPException(409,{"code":"SPEC_NOT_READY","blockers":blockers})
-    duplicate=duplicate_approved(db,spec,plant)
+    duplicate=duplicate_approved(db,spec,plant,exclude=previous.id if previous else None)
     if duplicate:raise HTTPException(409,f"An approved specification (v{duplicate.version}) already has this customer, tube size, weight and C.S. Edit that one instead.")
+    if previous:
+        # The live version cannot release (client 8 Dec 2026: imported specs approved without papers or glue), so the
+        # provisional revision takes over at once, exactly as a full approval would: open order lines move to it and
+        # the old version is retired.
+        hand_over_sales_lines(previous,spec,user,plant)
+        previous.active=False;previous.status="obsolete";previous.updated_at=datetime.utcnow()
     for binding in db.query(RecipeBinding).filter_by(spec_id=spec.id).all():
         recipe=db.get(RecipeHeader,binding.recipe_id)
         if not recipe.layers and roy and binding.season!="ROY":
@@ -1084,7 +1092,22 @@ def provisional_approve(spec_id: uuid.UUID,payload: Command,db: Session=Depends(
     spec.status="approved";spec.active=True;spec.approved_by=user["sub"]
     spec.provisional=True;spec.provisional_by=user["sub"];spec.provisional_at=datetime.utcnow();spec.updated_at=datetime.utcnow()
     spec.approved_cs=spec.required_cs
-    return complete(db,key,payload.model_dump(),document_dict(db,spec),user,"spec_provisionally_approved",payload.note,spec_ids=[spec.id])
+    return complete(db,key,payload.model_dump(),document_dict(db,spec),user,"spec_provisionally_approved",payload.note,spec_ids=[spec.id]+([previous.id] if previous else []))
+
+
+def live_version_releases(db,spec):
+    """True when this approved version can release a job card in the active season now."""
+    state=db.get(SeasonState,"ORGANIZATION");season=state.active_season if state else "ROY"
+    try:return not release_blockers(db,spec,season)[0]
+    except (HTTPException,ValueError,TypeError,RuleError):return False
+
+
+def provisional_revision_allowed(db,spec):
+    """A draft revision may be approved provisionally when the version it replaces cannot release (8 Dec 2026)."""
+    if not spec.supersedes_spec_id or spec.status not in ("draft","review") or not provisional_open():return False
+    previous=db.get(SpecificationSheet,spec.supersedes_spec_id)
+    if not previous or previous.plant_id!=spec.plant_id or not previous.active or previous.status!="approved":return True
+    return not live_version_releases(db,previous)
 
 
 @router.get("/season/provisional-specs")
@@ -1107,7 +1130,7 @@ def read_blockers(spec_id: uuid.UUID,db: Session=Depends(get_db),plant: dict=Dep
     except (ValueError,TypeError,RuleError) as exc:blockers=[f"Specification data is incomplete: {exc}"]
     open_revision=db.query(SpecificationSheet).filter(SpecificationSheet.supersedes_spec_id==spec.id,SpecificationSheet.active==True,SpecificationSheet.status.in_(["draft","review"])).first()
     readiness={r.season:{"ready":r.ready,**(r.details or {})} for r in db.query(SpecReadiness).filter_by(spec_id=spec.id).all()}
-    return {"spec_id":str(spec.id),"status":spec.status,"seasonal_model":True,"blockers":blockers,"ready_to_submit":not blockers,"open_revision":{"id":str(open_revision.id),"version":open_revision.version,"status":open_revision.status} if open_revision else None,"supersedes_spec_id":str(spec.supersedes_spec_id) if spec.supersedes_spec_id else None,"production":readiness}
+    return {"spec_id":str(spec.id),"status":spec.status,"seasonal_model":True,"blockers":blockers,"ready_to_submit":not blockers,"open_revision":{"id":str(open_revision.id),"version":open_revision.version,"status":open_revision.status} if open_revision else None,"supersedes_spec_id":str(spec.supersedes_spec_id) if spec.supersedes_spec_id else None,"provisional_revision_allowed":provisional_revision_allowed(db,spec),"production":readiness}
 
 
 @router.get("/specs/{spec_id}/recipes/{season}/history")

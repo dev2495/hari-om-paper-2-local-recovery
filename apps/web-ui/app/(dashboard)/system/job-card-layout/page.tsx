@@ -22,12 +22,21 @@ import {
   HEADER_FIELD_ORDER,
   LABEL_MAX,
   ROW_LIMITS,
+  boxAlign,
+  boxBold,
+  boxSize,
+  boxWrite,
+  cleanBox,
   fitsOneSheet,
   jobCardLayoutApi,
   maxRowsFor,
   withDefaults,
   writeLayoutDraft,
   type BackBlock,
+  type BoxAlign,
+  type BoxSize,
+  type BoxWrite,
+  type HeaderBox,
   type HeaderField,
   type JobCardLayoutConfig,
   type JobCardLayoutVersion,
@@ -37,6 +46,9 @@ import { dayText, errorText, who } from "@/lib/stock-format"
 import { cn } from "@/lib/utils"
 
 type Choice<T extends string> = { value: T; label: string }
+const SIZE_CHOICES: Choice<BoxSize>[] = [{ value: "S", label: "Size S" }, { value: "M", label: "Size M" }, { value: "L", label: "Size L" }, { value: "XL", label: "Size XL" }]
+const WRITE_CHOICES: Choice<BoxWrite>[] = [{ value: "NONE", label: "No space" }, { value: "SMALL", label: "Space S" }, { value: "LARGE", label: "Space L" }]
+const ALIGN_CHOICES: (Choice<BoxAlign> & { short: string })[] = [{ value: "LEFT", label: "Left", short: "L" }, { value: "CENTER", label: "Centre", short: "C" }, { value: "RIGHT", label: "Right", short: "R" }]
 
 function Segmented<T extends string>({ label, value, choices, onChange, disabled }: { label: string; value: T; choices: Choice<T>[]; onChange: (value: T) => void; disabled?: boolean }) {
   return (
@@ -139,8 +151,18 @@ export default function JobCardLayoutPage() {
   }
   const setBox = (index: number, field: HeaderField, label?: string) => {
     if (!draft) return
-    const header = draft.header.map((box, at) => (at === index ? { field, ...(field === "blank" && label ? { label: label.slice(0, LABEL_MAX) } : {}) } : box))
+    // A new field keeps the box's text options; its own label is cleared unless it is a blank box.
+    const header = draft.header.map((box, at) => (at === index ? cleanBox({ ...box, field, label: field === "blank" && label ? label.slice(0, LABEL_MAX) : undefined, write: undefined }) : box))
     update({ header })
+  }
+  // Text options per box (client 8 Dec 2026): size, alignment, bold, writing space and its own label.
+  const patchBox = (index: number, patch: Partial<HeaderBox>) => {
+    if (!draft) return
+    update({ header: draft.header.map((box, at) => (at === index ? cleanBox({ ...box, ...patch }) : box)) })
+  }
+  const patchAllBoxes = (patch: Partial<HeaderBox>) => {
+    if (!draft) return
+    update({ header: draft.header.map((box) => cleanBox({ ...box, ...patch })) })
   }
   const moveBox = (from: number, to: number) => {
     if (!draft || to < 0 || to >= draft.header.length || from === to) return
@@ -233,16 +255,33 @@ export default function JobCardLayoutPage() {
                       >
                         {HEADER_FIELD_ORDER.map((field) => <option key={field} value={field}>{HEADER_FIELD_LABELS[field].en}</option>)}
                       </select>
-                      {box.field === "blank" ? (
-                        <input
-                          aria-label={`Header box ${index + 1} label`}
-                          className={cn(fieldClass, "h-8 px-2 text-[12px] max-sm:h-11")}
-                          value={box.label || ""}
-                          maxLength={LABEL_MAX}
-                          placeholder="Your label"
-                          onChange={(event) => setBox(index, "blank", event.target.value)}
-                        />
-                      ) : box.label ? <p className="truncate px-1 text-[11px] text-muted-foreground" title={box.label}>Prints “{box.label}”</p> : null}
+                      <input
+                        aria-label={`Header box ${index + 1} label`}
+                        className={cn(fieldClass, "h-8 px-2 text-[12px] max-sm:h-11")}
+                        value={box.label || ""}
+                        maxLength={LABEL_MAX}
+                        placeholder={box.field === "blank" ? "Your label" : `Label: ${HEADER_FIELD_LABELS[box.field].en}`}
+                        title="Leave empty to print the standard label"
+                        onChange={(event) => patchBox(index, { label: event.target.value })}
+                      />
+                      <div className="grid grid-cols-2 gap-1">
+                        <select aria-label={`Header box ${index + 1} text size`} title="Text size" className={cn(fieldClass, "h-8 px-1.5 text-[12px] max-sm:h-11")} value={boxSize(box)} onChange={(event) => patchBox(index, { size: event.target.value as BoxSize })}>
+                          {SIZE_CHOICES.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
+                        </select>
+                        <select aria-label={`Header box ${index + 1} writing space`} title="Space to write by hand under the value" className={cn(fieldClass, "h-8 px-1.5 text-[12px] max-sm:h-11")} value={boxWrite(box)} onChange={(event) => patchBox(index, { write: event.target.value as BoxWrite })}>
+                          {WRITE_CHOICES.map((choice) => <option key={choice.value} value={choice.value}>{choice.label}</option>)}
+                        </select>
+                      </div>
+                      <div className="flex items-center justify-between gap-1">
+                        <div role="group" aria-label={`Header box ${index + 1} alignment`} className="inline-flex overflow-hidden rounded-md border border-border">
+                          {ALIGN_CHOICES.map((choice) => (
+                            <button key={choice.value} type="button" aria-pressed={boxAlign(box) === choice.value} title={`Align ${choice.label.toLowerCase()}`} onClick={() => patchBox(index, { align: choice.value })} className={cn("h-7 px-1.5 text-[11px] font-semibold max-sm:h-11 max-sm:px-2.5", boxAlign(box) === choice.value ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted")}>
+                              {choice.short}
+                            </button>
+                          ))}
+                        </div>
+                        <button type="button" aria-pressed={boxBold(box)} aria-label={`Header box ${index + 1} bold`} title="Bold value" onClick={() => patchBox(index, { bold: !boxBold(box) })} className={cn("h-7 rounded-md border border-border px-2 text-[12px] font-black max-sm:h-11 max-sm:px-3", boxBold(box) ? "bg-foreground text-background" : "text-muted-foreground hover:bg-muted")}>B</button>
+                      </div>
                       <div className="flex justify-between">
                         <button type="button" aria-label={`Move box ${index + 1} left`} className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-muted disabled:opacity-30 max-sm:h-11 max-sm:w-11" disabled={index === 0} onClick={() => moveBox(index, index - 1)}><ArrowLeft className="h-3.5 w-3.5" /></button>
                         <button type="button" aria-label={`Move box ${index + 1} right`} className="grid h-7 w-7 place-items-center rounded-md text-muted-foreground hover:bg-muted disabled:opacity-30 max-sm:h-11 max-sm:w-11" disabled={index === draft.header.length - 1} onClick={() => moveBox(index, index + 1)}><ArrowRight className="h-3.5 w-3.5" /></button>
@@ -250,7 +289,12 @@ export default function JobCardLayoutPage() {
                     </li>
                   ))}
                 </ol>
-                <p className="mt-1 text-[12px] text-muted-foreground">Also available: Pcs / bamboo, Order no., Due date, Spec no., Machine, and a blank box with your own label.</p>
+                <p className="mt-1 text-[12px] text-muted-foreground">Also available: Pcs / bamboo, Order no., Due date, Spec no., Machine, and a blank box with your own label. Each box can have its own label, text size (S, M, L, XL), alignment, bold and space to write by hand.</p>
+                <div className="mt-2 flex flex-wrap items-center gap-2" data-testid="layout-all-boxes">
+                  <span className="text-[12px] font-semibold text-foreground">All 12 boxes:</span>
+                  <Segmented label="Text size for all boxes" value={draft.header.every((box) => boxSize(box) === boxSize(draft.header[0])) ? boxSize(draft.header[0]) : ("" as BoxSize)} onChange={(value) => patchAllBoxes({ size: value })} choices={SIZE_CHOICES.map((choice) => ({ value: choice.value, label: choice.value }))} />
+                  <Segmented label="Alignment for all boxes" value={draft.header.every((box) => boxAlign(box) === boxAlign(draft.header[0])) ? boxAlign(draft.header[0]) : ("" as BoxAlign)} onChange={(value) => patchAllBoxes({ align: value })} choices={ALIGN_CHOICES.map((choice) => ({ value: choice.value, label: choice.label }))} />
+                </div>
               </div>
 
               <div className="mt-3">

@@ -80,6 +80,31 @@ def test_rows_are_trimmed_so_the_front_fits_one_sheet():
         assert config["rows"][stage] >= low
 
 
+def test_box_text_options_store_only_changes_and_count_in_the_height():
+    base = layouts.preset_config(layouts.PRESET_CLIENT)
+    header = copy.deepcopy(base["header"])
+    header[0].update({"size": "xl", "align": "center", "bold": False, "write": "large", "label": "Card date"})
+    header[1].update({"size": "M", "align": "LEFT", "bold": True, "write": "NONE"})
+    header[5].update({"write": "NONE"})
+    config, _ = layouts.normalize_layout({**base, "header": header})
+    assert config["header"][0] == {"field": "date", "label": "Card date", "size": "XL", "align": "CENTER", "bold": False, "write": "LARGE"}
+    assert config["header"][1] == {"field": "customer"}
+    # The lot box keeps writing room by default; turning it off is stored.
+    assert config["header"][5] == {"field": "lot_no", "write": "NONE"}
+    assert layouts.normalize_layout(base)[0]["header"][5] == {"field": "lot_no"}
+    assert layouts.front_height_mm(config) > layouts.front_height_mm(base)
+    bad, _ = layouts.normalize_layout({**base, "header": [{"field": "date", "size": "huge", "align": "up", "write": "x"}]})
+    assert bad["header"][0] == {"field": "date"}
+
+
+def test_large_text_everywhere_still_fits_one_sheet():
+    base = layouts.preset_config(layouts.PRESET_PREVIOUS)
+    header = [{**box, "size": "XL", "write": "LARGE"} for box in base["header"]]
+    config, notes = layouts.normalize_layout({**base, "header": header})
+    assert layouts.front_height_mm(config) <= layouts.FRONT_BUDGET_MM
+    assert any("fits one A4 sheet" in note for note in notes)
+
+
 # ── Print facts ───────────────────────────────────────────────────────────────────────────────────────────────
 
 VENDORS = [{"id": "v1", "name": "AMMA"}, {"id": "v2", "name": "Sagar Polyfilms"}]
